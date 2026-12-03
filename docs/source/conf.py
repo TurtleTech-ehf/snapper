@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from xml.etree import ElementTree
 
 project = "snapper"
 copyright = '2026--present, <a href="https://rgoswami.me">Rohit Goswami</a>'
@@ -26,22 +27,100 @@ html_static_path = ["_static"]
 html_favicon = "_static/favicon.ico"
 html_css_files = ["custom.css"]
 
-site_url = "https://snapper.turtletech.us/docs/"
-html_baseurl = site_url if language == "en" else f"{site_url}{language}/"
-sitemap_locales = ["en", "is", "pl"]
+# Public site: English is /docs/, translations are /docs/<lang>/.
+# Directory indexes end with "/". Leaf pages are extensionless and have no
+# trailing slash. Those are the URLs that answer HTTP 200.
+DOCS_SITE = "https://snapper.turtletech.us/docs/"
+PUBLISHED_LOCALES = ("en", "is", "pl")
+SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+XHTML_NS = "http://www.w3.org/1999/xhtml"
+
+# sphinx-sitemap reads this root and inserts {lang} itself. html_baseurl is the
+# locale root and is realigned to Sphinx's effective language in config-inited,
+# including a `-D language` override of the value imported above.
+site_url = DOCS_SITE
+html_baseurl = DOCS_SITE if language == "en" else f"{DOCS_SITE}{language}/"
+sitemap_locales = list(PUBLISHED_LOCALES)
+sitemap_url_scheme = "{lang}{link}"
 
 
-def use_published_english_urls(app, error):
-    # The sitemap extension prefixes every language. English lives at /docs/.
-    if error is None and app.builder.name == "html":
-        sitemap = Path(app.outdir) / app.config.sitemap_filename
-        if sitemap.is_file():
-            xml = sitemap.read_text(encoding="utf-8")
-            sitemap.write_text(xml.replace(f"{site_url}en/", site_url), encoding="utf-8")
+def published_page_path(pagename):
+    """Path of one page under its locale root."""
+    if pagename == "index" or pagename.endswith("/index"):
+        return pagename[: -len("index")]
+    return pagename
+
+
+def published_url(language, pagename):
+    """Absolute public URL of one page in one locale."""
+    code = language or "en"
+    root = DOCS_SITE if code == "en" else f"{DOCS_SITE}{code}/"
+    return root + published_page_path(pagename)
+
+
+def apply_effective_language(app, config):
+    config.html_baseurl = published_url(config.language, "index")
+
+
+def publish_page_urls(app, pagename, templatename, context, doctree):
+    """Canonical, hreflang, and the language selector share one URL per locale."""
+    if app.builder.name != "html":
+        return
+    context["pageurl"] = published_url(app.config.language, pagename)
+    context["languages"] = [
+        (label, published_url(code, pagename), code)
+        for label, _pattern, code in context.get("languages") or ()
+    ]
+
+    def i18n_link(pattern):
+        return pattern
+
+    context["i18n_link"] = i18n_link
+
+
+def _language_and_pagename(url):
+    if not url.startswith(DOCS_SITE):
+        return None
+    rest = url[len(DOCS_SITE) :]
+    code = "en"
+    for locale in PUBLISHED_LOCALES:
+        prefix = f"{locale}/"
+        if rest.startswith(prefix):
+            code = locale
+            rest = rest[len(prefix) :]
+            break
+    if rest.endswith(".html"):
+        rest = rest[: -len(".html")]
+    return code, rest
+
+
+def publish_sitemap_urls(app, exception):
+    """Map sitemap loc and alternates onto the same URLs as the HTML."""
+    if exception is not None or app.builder.name != "html":
+        return
+    sitemap = Path(app.outdir) / app.config.sitemap_filename
+    if not sitemap.is_file():
+        return
+    ElementTree.register_namespace("", SITEMAP_NS)
+    ElementTree.register_namespace("xhtml", XHTML_NS)
+    tree = ElementTree.parse(sitemap)
+    for loc in tree.findall(f".//{{{SITEMAP_NS}}}loc"):
+        parsed = _language_and_pagename(loc.text or "")
+        if parsed is not None:
+            loc.text = published_url(*parsed)
+    for link in tree.findall(f".//{{{XHTML_NS}}}link"):
+        parsed = _language_and_pagename(link.get("href") or "")
+        if parsed is not None:
+            link.set("href", published_url(*parsed))
+    tree.write(sitemap, xml_declaration=True, encoding="utf-8")
 
 
 def setup(app):
-    app.connect("build-finished", use_published_english_urls, priority=900)
+    app.connect("config-inited", apply_effective_language)
+    # After Shibuya and sphinx-sitemap fill the page context.
+    app.connect("html-page-context", publish_page_urls, priority=800)
+    # After sphinx-sitemap writes file links such as en/howto/pragmas.html.
+    app.connect("build-finished", publish_sitemap_urls, priority=900)
 
 
 html_theme_options = {
@@ -54,7 +133,8 @@ html_theme_options = {
     "og_image": "https://snapper.turtletech.us/snapper_logo.png",
 }
 
-# Shibuya native language selector (renders in nav bar automatically)
+# Shibuya language selector. publish_page_urls() replaces each pattern with
+# the public URL of the page being rendered.
 html_context = {
     "source_type": "github",
     "source_user": "TurtleTech-ehf",
@@ -62,9 +142,9 @@ html_context = {
     "source_version": "main",
     "source_docs_path": "/docs/source/",
     "languages": [
-        ("English", "/docs/%s/", "en"),
-        ("Islenska", "/docs/is/%s/", "is"),
-        ("Polski", "/docs/pl/%s/", "pl"),
+        ("English", "/docs/%s", "en"),
+        ("Islenska", "/docs/is/%s", "is"),
+        ("Polski", "/docs/pl/%s", "pl"),
     ],
 }
 

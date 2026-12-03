@@ -59,6 +59,9 @@ jobs:
           cache: true
           environments: docs
 
+      - name: Check published documentation URLs
+        run: pixi run -e docs python scripts/check_published_doc_urls.py
+
       - name: Install SvelteKit deps and link ttech-ui
         if: steps.ui.outputs.available == 'true'
         run: |
