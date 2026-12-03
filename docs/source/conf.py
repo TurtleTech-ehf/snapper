@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 project = "snapper"
 copyright = '2026--present, <a href="https://rgoswami.me">Rohit Goswami</a>'
@@ -25,7 +26,23 @@ html_static_path = ["_static"]
 html_favicon = "_static/favicon.ico"
 html_css_files = ["custom.css"]
 
-html_baseurl = "https://snapper.turtletech.us/docs/"
+site_url = "https://snapper.turtletech.us/docs/"
+html_baseurl = site_url if language == "en" else f"{site_url}{language}/"
+sitemap_locales = ["en", "is", "pl"]
+
+
+def use_published_english_urls(app, error):
+    # The sitemap extension prefixes every language. English lives at /docs/.
+    if error is None and app.builder.name == "html":
+        sitemap = Path(app.outdir) / app.config.sitemap_filename
+        if sitemap.is_file():
+            xml = sitemap.read_text(encoding="utf-8")
+            sitemap.write_text(xml.replace(f"{site_url}en/", site_url), encoding="utf-8")
+
+
+def setup(app):
+    app.connect("build-finished", use_published_english_urls, priority=900)
+
 
 html_theme_options = {
     "accent_color": "teal",
