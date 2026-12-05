@@ -457,7 +457,11 @@ fn byte_line_span(source: &str, start: usize, end: usize) -> (usize, usize) {
 
 fn byte_to_line(source: &str, byte: usize) -> usize {
     let byte = byte.min(source.len());
-    source[..byte].bytes().filter(|&b| b == b'\n').count() + 1
+    source.as_bytes()[..byte]
+        .iter()
+        .filter(|&&b| b == b'\n')
+        .count()
+        + 1
 }
 
 /// Pandoc reader/writer name for this config.
@@ -1494,6 +1498,20 @@ Delta, epsilon stands here. Zeta follows.\r\n";
             out,
             "**Note.**\nNext sentence here.\nThird one.\n\nThis is done.**\nNext starts here.\n"
         );
+    }
+}
+
+#[cfg(test)]
+mod byte_line_span_tests {
+    use super::byte_line_span;
+
+    #[test]
+    fn range_ending_after_multibyte_character_reports_line_without_panicking() {
+        let source = "Earlier\nAfter …\nlater";
+        let start = "Earlier\n".len();
+        let end = start + "After …".len();
+
+        assert_eq!(byte_line_span(source, start, end), (2, 2));
     }
 }
 
