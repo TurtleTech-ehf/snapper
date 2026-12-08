@@ -50,6 +50,10 @@ if grep -Eq 'npm[[:space:]]+install' "$repo_root/scripts/build_wasm_editors.sh";
   failed=1
 fi
 
+if ! bash "$repo_root/scripts/check_word_bundle.sh" --source-only; then
+  failed=1
+fi
+
 for pattern in "${required_patterns[@]}"; do
   if ! grep -Fq "$pattern" "${public_sources[@]}"; then
     printf 'public docs are missing required content: %s\n' "$pattern" >&2

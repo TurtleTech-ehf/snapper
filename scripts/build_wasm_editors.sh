@@ -7,6 +7,7 @@ wasm-pack build --target web --out-dir packages/snapper-wasm/pkg --no-default-fe
 (cd packages/snapper-wasm && npm ci && npm run build)
 mkdir -p editors/word/assets
 (cd editors/word && npm ci && npm run build)
+bash scripts/check_word_bundle.sh
 (cd editors/word && npm audit --audit-level=moderate)
 (cd editors/obsidian && npm ci && npm run build)
 (cd editors/obsidian && npm audit --audit-level=moderate)
