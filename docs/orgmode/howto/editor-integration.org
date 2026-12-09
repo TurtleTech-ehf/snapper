@@ -65,7 +65,7 @@ require("conform").setup({
 
 * VS Code extension (recommended)
 :PROPERTIES:
-:CUSTOM_ID: vscode
+:CUSTOM_ID: editor-integration-vscode
 :END:
 
 Install [[https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper][TurtleTech.snapper]] from the VS Code Marketplace.
@@ -208,7 +208,7 @@ args = ["lsp"]
 
 * Obsidian
 :PROPERTIES:
-:CUSTOM_ID: obsidian
+:CUSTOM_ID: editor-integration-obsidian
 :END:
 
 Development preview; not listed in Community Plugins.
@@ -227,7 +227,7 @@ Development builds use the source in =editors/obsidian= and the build sequence i
 
 * Microsoft Word
 :PROPERTIES:
-:CUSTOM_ID: word
+:CUSTOM_ID: editor-integration-word
 :END:
 
 The snapper Word add-in provides a task pane for formatting documents with semantic line breaks.

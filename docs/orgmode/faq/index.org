@@ -41,7 +41,7 @@ You can also add project-specific abbreviations via =extra_abbreviations= in the
 
 * What about non-English text?
 :PROPERTIES:
-:CUSTOM_ID: non-english
+:CUSTOM_ID: faq-non-english
 :END:
 
 Snapper supports non-English text in two ways:
@@ -87,7 +87,7 @@ let output = format_text(input, &config).unwrap();
 
 * How fast is it?
 :PROPERTIES:
-:CUSTOM_ID: performance
+:CUSTOM_ID: faq-performance
 :END:
 
 Snapper processes typical academic papers (10-50 pages) in under 10ms with the rule-based splitter.

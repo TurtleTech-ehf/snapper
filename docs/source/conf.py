@@ -128,9 +128,7 @@ html_theme_options = {
     "dark_code": True,
     "globaltoc_expand_depth": 2,
     "github_url": "https://github.com/TurtleTech-ehf/snapper",
-    "logo_url": "https://snapper.turtletech.us/",
-    "og_description": "Semantic line break formatter for Org-mode, LaTeX, Markdown, and plaintext. Clean git diffs for collaborative academic writing.",
-    "og_image": "https://snapper.turtletech.us/snapper_logo.png",
+    "logo_target": "https://snapper.turtletech.us/",
 }
 
 # Shibuya language selector. publish_page_urls() replaces each pattern with
@@ -147,6 +145,12 @@ html_context = {
         ("Polski", "/docs/pl/%s", "pl"),
     ],
 }
+
+# Anchors for the generated CLI reference, whose overview links to each
+# `## snapper <subcommand>` heading.
+myst_heading_anchors = 2
+# The changelog and the generated CLI reference skip heading levels by design.
+suppress_warnings = ["myst.header"]
 
 myst_enable_extensions = [
     "colon_fence",

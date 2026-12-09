@@ -543,5 +543,3 @@ All notable changes to this project will be documented in this file. See [conven
 ## v0.7.6 - 2026-04-09
 #### Bug Fixes
 - (**markdown**) join list-item continuation lines before sentence splitting - (8e45528) - *HaoZeke*
-
-- - -

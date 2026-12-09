@@ -3,7 +3,7 @@
 
 * Overview
 :PROPERTIES:
-:CUSTOM_ID: overview
+:CUSTOM_ID: vale-integration-overview
 :END:
 
 Snapper ships a vale style package with two rules that flag lines needing semantic line breaks.
@@ -11,7 +11,7 @@ For precise enforcement, use =snapper --check= directly in CI.
 
 * Style package setup
 :PROPERTIES:
-:CUSTOM_ID: setup
+:CUSTOM_ID: vale-integration-setup
 :END:
 
 Add the snapper vale style to your =.vale.ini=:
@@ -59,7 +59,7 @@ This catches all cases the regex rules miss (abbreviations, inline tokens, etc.)
 
 * Combining vale and snapper
 :PROPERTIES:
-:CUSTOM_ID: combining
+:CUSTOM_ID: vale-integration-combining
 :END:
 
 A typical workflow:

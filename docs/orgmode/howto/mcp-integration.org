@@ -3,7 +3,7 @@
 
 * Overview
 :PROPERTIES:
-:CUSTOM_ID: overview
+:CUSTOM_ID: mcp-integration-overview
 :END:
 
 Published =snapper= / =snapper-fmt= binaries include an MCP (Model Context Protocol) server.

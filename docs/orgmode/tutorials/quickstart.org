@@ -62,7 +62,7 @@ If [[https://github.com/openSUSE/snapper][openSUSE snapper]] (Btrfs/LVM snapshot
 
 ** Basic usage
 :PROPERTIES:
-:CUSTOM_ID: basic-usage
+:CUSTOM_ID: quickstart-basic-usage
 :END:
 
 Format a file, printing to stdout:
@@ -254,7 +254,7 @@ Requires a Rust toolchain so pre-commit can build the hook from this repo.
 
 *** VS Code
 :PROPERTIES:
-:CUSTOM_ID: vscode
+:CUSTOM_ID: quickstart-vscode
 :END:
 
 Install [[https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper][TurtleTech.snapper]] from the Marketplace.
@@ -284,7 +284,7 @@ autocmd FileType org setlocal formatprg=snapper\ --native\ --format\ org
 
 *** Obsidian
 :PROPERTIES:
-:CUSTOM_ID: obsidian
+:CUSTOM_ID: quickstart-obsidian
 :END:
 
 Development preview; not listed in Community Plugins.
@@ -292,7 +292,7 @@ Use the source in =editors/obsidian= for development builds.
 
 *** Word
 :PROPERTIES:
-:CUSTOM_ID: word
+:CUSTOM_ID: quickstart-word
 :END:
 
 Development preview; not published in AppSource.

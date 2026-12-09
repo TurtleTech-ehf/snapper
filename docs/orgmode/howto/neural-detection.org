@@ -3,7 +3,7 @@
 
 * Overview
 :PROPERTIES:
-:CUSTOM_ID: overview
+:CUSTOM_ID: neural-detection-overview
 :END:
 
 Snapper includes a neural sentence boundary detector via [[https://github.com/bminixhofer/nnsplit][nnsplit]], a byte-level LSTM model running on [[https://github.com/sonos/tract][tract]] (pure Rust ONNX inference).
@@ -13,7 +13,7 @@ The neural detector handles languages where rule-based splitting falls short.
 
 * When to use neural
 :PROPERTIES:
-:CUSTOM_ID: when-to-use
+:CUSTOM_ID: neural-detection-when-to-use
 :END:
 
 - Non-English text (German, French, Chinese, Russian, Turkish, etc.)
@@ -24,7 +24,7 @@ For English academic papers, the rule-based detector produces better results (fa
 
 * Basic usage
 :PROPERTIES:
-:CUSTOM_ID: basic-usage
+:CUSTOM_ID: neural-detection-basic-usage
 :END:
 
 #+begin_src bash
@@ -36,7 +36,7 @@ Subsequent runs load from cache.
 
 * Non-English languages
 :PROPERTIES:
-:CUSTOM_ID: non-english
+:CUSTOM_ID: neural-detection-non-english
 :END:
 
 Use =--lang= to select a language model:
@@ -66,7 +66,7 @@ Custom models must follow the nnsplit ONNX format (byte-level input, sigmoid out
 
 * Performance comparison
 :PROPERTIES:
-:CUSTOM_ID: performance
+:CUSTOM_ID: neural-detection-performance
 :END:
 
 | Mode | Speed | Abbreviation handling | Best for |
@@ -79,7 +79,7 @@ The neural detector loads the model on first invocation (~100-500ms), then proce
 
 * Combining with format-aware parsing
 :PROPERTIES:
-:CUSTOM_ID: combining
+:CUSTOM_ID: neural-detection-combining
 :END:
 
 Neural detection replaces only the sentence splitting step.
