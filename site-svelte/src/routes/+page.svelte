@@ -42,6 +42,7 @@
 
   // Falls back to English for keys a translation has not caught up on.
   const tr = (key: string) => t[key] || I18N.en[key] || '';
+  const heroTitle = $derived((t.hero_title || I18N.en.hero_title).replace(/<\/?accent>/g, ''));
 
   const integrations = [
     { name: 'VS Code', key: 'int_vscode', href: 'https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper' },
@@ -108,7 +109,7 @@
 <HeroSection
   logoSrc="/snapper_logo.png"
   logoAlt="snapper - semantic line break formatter"
-  title="Snap your prose into clean, diff-friendly lines"
+  title={heroTitle}
   accentWord="diff-friendly"
   tagline={t.hero_tagline}
   primaryCta={{ text: t.cta_github, href: 'https://github.com/TurtleTech-ehf/snapper', icon: githubIcon }}

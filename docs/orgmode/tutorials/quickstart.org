@@ -126,6 +126,7 @@ Source blocks are code regions: fences stay fixed and configured language commen
 - =.md=, =.markdown= -- Markdown
 - =.rst=, =.rest= -- reStructuredText
 - =.typ=, =.typst= -- Typst
+- =.adoc=, =.asciidoc= -- AsciiDoc
 - =.txt= -- plaintext
 
 Unknown extensions (=.rs=, =.py=, no extension) are refused unless =--format= is explicit.
@@ -259,6 +260,14 @@ Requires a Rust toolchain so pre-commit can build the hook from this repo.
 
 Install [[https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper][TurtleTech.snapper]] from the Marketplace.
 Provides format-on-save, range formatting, diagnostics, and code actions out of the box.
+
+*** Android
+:PROPERTIES:
+:CUSTOM_ID: quickstart-android
+:END:
+
+Install [[https://play.google.com/store/apps/details?id=us.turtletech.snapper][Snapper on Google Play]].
+Runs formatting on-device with no ads and no account, includes a text-selection menu action in other apps, and supports optional neural splitting and built-in Pandoc conversion.
 
 *** Neovim
 :PROPERTIES:

@@ -4,7 +4,7 @@
 # Pass --update-po to regenerate docs/locale/*/LC_MESSAGES/*.po first.
 set -euo pipefail
 
-cd "$(git rev-parse --show-toplevel)"
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # 1. Export org -> RST
 emacs --batch -l docs/export.el
@@ -35,11 +35,11 @@ if [[ "${1:-}" == "--update-po" ]]; then
 fi
 
 # 4. Build English (default)
-sphinx-build -b html docs/source docs/build
+sphinx-build -W --keep-going -b html docs/source docs/build
 
 # 5. Build each translation
 for lang in is pl; do
-    SPHINX_LANGUAGE="$lang" sphinx-build -b html docs/source "docs/build/$lang" \
+    SPHINX_LANGUAGE="$lang" sphinx-build -W --keep-going -b html docs/source "docs/build/$lang" \
         -D "language=$lang"
 done
 

@@ -13,6 +13,7 @@
     -   [Pre-commit hook](#pre-commit-hook)
     -   [Emacs (Apheleia)](#emacs)
     -   [VS Code](#vscode)
+    -   [Android](#android)
     -   [Neovim](#neovim)
     -   [Vim](#vim)
     -   [Obsidian](#obsidian)
@@ -76,9 +77,8 @@ Pre-built binary (fastest):
     cargo binstall snapper-fmt
 
 `cargo binstall` fetches the archive for your platform from the [GitHub release](https://github.com/TurtleTech-ehf/snapper/releases/latest) and never compiles.
-Each release ships archives for Linux on x86_64 and aarch64 (glibc, and static musl for Alpine and minimal containers), macOS on x86_64 and Apple silicon, and Windows on x86_64 (a zip).
+Each release ships archives for Linux on x86\_64 and aarch64 (glibc, and static musl for Alpine and minimal containers), macOS on x86\_64 and Apple silicon, and Windows on x86\_64 (a zip).
 The static musl builds cannot load the optional in-process pandoc library, so `--use-pandoc` there runs the `pandoc` on `PATH`.
-
 Shell one-liner (Linux/macOS):
 
     curl -LsSf https://github.com/TurtleTech-ehf/snapper/releases/latest/download/snapper-fmt-installer.sh | sh
@@ -146,7 +146,6 @@ With no file arguments, `--changed` reads `git diff` and untracked prose files.
 The ref is compared through its merge base with HEAD.
 An edit inside a paragraph reflows that paragraph.
 A paragraph nobody has touched is left as it is.
-
 Limit line width (wrap long sentences at word boundaries):
 
     snapper --max-width 80 paper.org
@@ -159,9 +158,10 @@ With the default unlimited width this inserts a newline after every such mark th
 With `--max-width` set, overflowing sentences prefer those marks.
 A one-clause sentence stays one line.
 Split before a lowercase word after a terminator (`pass. pytest` becomes two lines).
-Abbreviations such as `e.g.` and `vs.` still join:
+Abbreviations such as `e.g.` and `vs.` still join.
 
     snapper --lowercase-starts paper.md
+
 Preview changes as a unified diff before committing:
 
     snapper --diff paper.org
@@ -290,6 +290,14 @@ Configuration guide (org source in-tree): `docs/orgmode/howto/mcp-integration.or
 
 Install [TurtleTech.snapper](https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper) from the VS Code Marketplace.
 The extension uses the built-in LSP server for format-on-save, range formatting, diagnostics, and code actions.
+
+
+<a id="android"></a>
+
+## Android
+
+Install [Snapper on Google Play](https://play.google.com/store/apps/details?id=us.turtletech.snapper) (`us.turtletech.snapper`).
+Formatting runs on-device with no ads and no account, supports Before/After views, an Android text-selection menu action, optional `nnsplit` neural splitting, and built-in Pandoc conversion.
 
 
 <a id="neovim"></a>

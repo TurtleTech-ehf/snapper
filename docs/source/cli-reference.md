@@ -40,11 +40,15 @@ Semantic line break formatter
 * `--stdin-filepath <STDIN_FILEPATH>` — Assume this filename when reading stdin (for format auto-detection)
 * `-o`, `--output <OUTPUT>` — Output file (stdout if omitted)
 * `-i`, `--in-place` — Modify files in place
-* `--break-hardlinks` — Replace one name of a hard-linked file, instead of refusing it. Without this flag, `--in-place` leaves a hard-linked file unchanged and exits non-zero. The error names that file. With this flag, the new text is synced to a temporary file in the same directory and renamed onto this path. The other names keep the previous text. On Unix the parent directory is opened once and the replacement uses that directory descriptor. Snapper protects against races on the target's own name and its parent directory entry. It does not defend against an attacker who controls ancestor directories above the parent. On Windows the replacement is best-effort and does not hold the parent directory open. A hard-link count that cannot be read is refused unless this flag is set
+* `--break-hardlinks` — Replace one name of a hard-linked file, instead of refusing it.
+
+   Without this flag, `--in-place` leaves a hard-linked file unchanged and exits non-zero. The error names that file. With this flag, the new text is synced to a temporary file in the same directory and renamed onto this path. The other names keep the previous text. On Unix the parent directory is opened once and the replacement uses that directory descriptor. Snapper protects against races on the target's own name and its parent directory entry. It does not defend against an attacker who controls ancestor directories above the parent. On Windows the replacement is best-effort and does not hold the parent directory open. A hard-link count that cannot be read is refused unless this flag is set.
 * `-w`, `--max-width <MAX_WIDTH>` — Maximum line width (0 = unlimited)
 
   Default value: `0`
 * `--clause-breaks` — Prefer soft breaks after independent-clause punctuation (comma, semicolon, colon, em dash). With `--max-width 0` (the default), insert a newline after every such mark that is already followed by whitespace. With `--max-width` set, prefer those marks when wrapping an overflowing sentence
+
+  Default value: `false`
 * `--lowercase-starts` — Open a sentence at a lowercase word after a terminator and a space. Abbreviations such as `e.g.` and `vs.` still join. Off by default (UAX #29 SB8). Also set with `lowercase_starts` in `.snapperrc.toml` (top level, or per format)
 
   Default value: `false`
@@ -57,14 +61,29 @@ Semantic line break formatter
 
   Default value: `auto`
 * `--check` — Exit with code 1 if any file would change
-* `--changed` — Limit `--check`, `--diff`, and reflow to paragraphs that contain a line added or modified since the `--changed-from` ref. With no file arguments, the paths come from `git diff` and untracked prose files. A file missing at the base ref is checked in full. Untouched paragraphs stay as they are
-* `--changed-from <REV>` — Git ref `--changed` compares against. Defaults to `HEAD`. The diff uses the merge base of this ref and `HEAD`. Ignored unless `--changed` is set
+* `--changed` — Limit `--check`, `--diff`, and reflow to paragraphs that contain a line added or modified since the `--changed-from` ref.
+
+   With no file arguments, the paths come from `git diff` and from untracked prose files. A file that does not exist at the base ref is checked in full. Paragraphs with no added or modified line stay as they are, including ones that would fail a whole-file check.
+* `--changed-from <REV>` — Git ref `--changed` compares against. Defaults to `HEAD`.
+
+   The diff is taken against the merge base of this ref and `HEAD`, so a commit that exists only on the ref is not a local edit. Ignored unless `--changed` is set.
 
   Default value: `HEAD`
-* `--strict-long` — Treat advisory `long` diagnostics as `--check` failures
-
-  Default value: `false`
 * `--diff` — Show a unified diff of what would change
+* `--color <WHEN>` — Control when colored output is used.
+
+   Possible values: - auto:   Display colors if the output goes to an interactive terminal and the `NO_COLOR` environment variable is unset - always: Always display colors - never:  Never display colors
+
+  Default value: `auto`
+
+  Possible values:
+  - `auto`:
+    Display colors if the output goes to an interactive terminal
+  - `always`:
+    Always display colors
+  - `never`:
+    Never display colors
+
 * `--config <CONFIG>` — Path to config file (default: .snapperrc.toml in current or parent dirs)
 * `--range <RANGE>` — Only format lines in this range (1-indexed, inclusive). Format: START:END
 * `--output-format <OUTPUT_FORMAT>` — Output format for --check mode
@@ -73,14 +92,14 @@ Semantic line break formatter
 
   Possible values: `text`, `json`, `sarif`
 
+* `--strict-long` — Treat advisory `long` diagnostics as `--check` failures.
+
+   `long` never fails the check on its own unless this flag is set.
+
+  Default value: `false`
 * `--format-code` — Pipe each code block's body through the per-language formatter configured under `[code.<lang>.formatter]` in `.snapperrc.toml`. The formatter runs after the in-block comment reflow. Missing binaries, non-zero exits, and timeouts surface as stderr diagnostics; snapper still exits 0
 
   Default value: `false`
-* `--color <WHEN>` — When to color `--diff` / `sdiff` / `git-diff` output: `auto` (default), `always`, or `never`. Global. `sdiff` and `git-diff` also accept `--no-color` as an alias for `--color never`
-
-  Default value: `auto`
-
-  Possible values: `auto`, `always`, `never`
 
 
 
@@ -113,7 +132,7 @@ Sentence-level diff between two files
 
   Possible values: `org`, `latex`, `markdown`, `rst`, `plaintext`, `typst`, `asciidoc`
 
-* `--no-color` — Disable colored output
+* `--no-color` — Disable colored output (alias for `--color never`)
 
 
 
@@ -136,7 +155,7 @@ Sentence-level diff against a git ref
 
   Possible values: `org`, `latex`, `markdown`, `rst`, `plaintext`, `typst`, `asciidoc`
 
-* `--no-color` — Disable colored output
+* `--no-color` — Disable colored output (alias for `--color never`)
 
 
 

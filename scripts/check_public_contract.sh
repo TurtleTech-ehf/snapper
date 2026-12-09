@@ -17,6 +17,7 @@ required_patterns=(
   "cargo install snapper-fmt --features mcp"
   "snapper mcp"
   "marketplace.visualstudio.com/items?itemName=TurtleTech.snapper"
+  "play.google.com/store/apps/details?id=us.turtletech.snapper"
   "Development preview; not listed in Community Plugins"
   "Development preview; not published in AppSource"
 )

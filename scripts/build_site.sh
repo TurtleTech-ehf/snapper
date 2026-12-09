@@ -15,7 +15,7 @@ fi
 ui_dir="$(cd "$ui_dir" && pwd)"
 
 cd "$repo_root/site-svelte"
-npm install --legacy-peer-deps --no-audit --no-fund
+npm install --no-package-lock --legacy-peer-deps --no-audit --no-fund
 mkdir -p node_modules/@turtletech
 rm -rf node_modules/@turtletech/ui
 ln -s "$ui_dir" node_modules/@turtletech/ui

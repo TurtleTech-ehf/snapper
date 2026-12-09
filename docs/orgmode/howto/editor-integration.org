@@ -254,6 +254,24 @@ The task pane provides:
 - "Format Selection" -- formats the selected text
 - Settings for max width, language, and extra abbreviations
 
+* Android
+:PROPERTIES:
+:CUSTOM_ID: editor-integration-android
+:END:
+
+Install [[https://play.google.com/store/apps/details?id=us.turtletech.snapper][Snapper on Google Play]] (=us.turtletech.snapper=).
+The app is free, carries no ads, requires no account, and runs formatting on-device.
+
+Supported formats in the app: Auto, Plain, Markdown, Org, LaTeX, reStructuredText, and Typst.
+
+Features:
+- Paste and tap Snap, or enable Snap as you type
+- Before and After views with quick Copy, Share, and Share-in from other apps
+- Android text-selection menu action to format selected prose inside other apps
+- On-device history for recent runs
+- Optional SHA-256-verified =nnsplit= neural model download (~4 MB)
+- Built-in Pandoc conversion (Org, LaTeX, reStructuredText, and Typst to Markdown; Markdown and plain text to Org)
+
 * Generic (any editor)
 :PROPERTIES:
 :CUSTOM_ID: generic

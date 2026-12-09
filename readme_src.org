@@ -1,4 +1,4 @@
-#+OPTIONS: num:nil toc:nil -:nil
+#+OPTIONS: num:nil toc:nil -:nil ^:nil
 file:branding/logo/snapper_logo.png
 #+TOC: headlines 2
 * About
@@ -198,6 +198,12 @@ Configuration guide (org source in-tree): =docs/orgmode/howto/mcp-integration.or
 :END:
 Install [[https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper][TurtleTech.snapper]] from the VS Code Marketplace.
 The extension uses the built-in LSP server for format-on-save, range formatting, diagnostics, and code actions.
+** Android
+:PROPERTIES:
+:CUSTOM_ID: android
+:END:
+Install [[https://play.google.com/store/apps/details?id=us.turtletech.snapper][Snapper on Google Play]] (=us.turtletech.snapper=).
+Formatting runs on-device with no ads and no account, supports Before/After views, an Android text-selection menu action, optional =nnsplit= neural splitting, and built-in Pandoc conversion.
 ** Neovim
 :PROPERTIES:
 :CUSTOM_ID: neovim
@@ -206,7 +212,7 @@ With =lazy.nvim= (rocks support):
 #+begin_src lua
 {
   "TurtleTech-ehf/snapper",
-  ft = { "org", "tex", "markdown", "rst" },
+  ft = { "org", "tex", "markdown", "rst", "typst", "asciidoc" },
   config = function()
     vim.opt.runtimepath:append(
       vim.fn.stdpath("data") .. "/lazy/snapper/editors/nvim"

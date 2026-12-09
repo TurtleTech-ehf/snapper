@@ -1,13 +1,15 @@
 # snapper
 
-> Semantic line break formatter for Org-mode, LaTeX, Markdown, and plaintext for clean git diffs in collaborative academic writing.
+> Semantic line break formatter for Org-mode, LaTeX, Markdown, reStructuredText, Typst, AsciiDoc, and plaintext for clean git diffs in collaborative academic writing.
 
 - Website: https://snapper.turtletech.us/
 - Documentation: https://snapper.turtletech.us/docs/
 - Repository: https://github.com/TurtleTech-ehf/snapper
+- VS Code extension: https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper
+- Android app: https://play.google.com/store/apps/details?id=us.turtletech.snapper
 - Author: Rohit Goswami
 
 ## Capabilities
 
-- Rust CLI, Python bindings, Neovim plugin, and WebAssembly build
+- Rust CLI, LSP server, MCP server, Python bindings, VS Code extension, Neovim/Vim plugins, Android app (on-device formatting, free, no ads), and WebAssembly build
 - Multilingual documentation (English, Icelandic, Polish)
