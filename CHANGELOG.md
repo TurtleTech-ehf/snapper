@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file. See [conven
 - (**cli** / **check**) `--changed` limits check, diff, and reflow to paragraphs that contain a line added or modified since a git ref
 - (**config**) `[[path]]` rules set width, breaks, abbreviations, format, and ignore for the first matching glob
 - (**asciidoc**) native reflow for `.adoc` and `.asciidoc`, including lists, admonitions, and example interiors
+- (**site**) unify the landing page on SvelteKit (`site-svelte`) and list editors and the Snapper Android app on Google Play
 #### Bug Fixes
 - (**cli** / **check**) `--changed` creates its replacement with a private name and the file's permission bits, and does not follow a symlink planted at the temporary path
 - (**cli** / **check**) a hard-linked file is left unchanged and the command exits non-zero; `--break-hardlinks` replaces that path only, and the other names keep the previous text
@@ -36,7 +37,10 @@ All notable changes to this project will be documented in this file. See [conven
 - (**markdown**) a long paragraph is reflowed in a single linear pass
 - (**mcp**) the server builds without the `lsp` feature
 - (**cli**) format, config, output, git-diff, files, and init argument handling reject inconsistent input instead of guessing
+- (**lsp** / **watch** / **mcp**) align project config discovery, ignore rules, CRLF preservation, and atomic file replacement across server and watch modes
+- (**build**) gate `tempfile` off `wasm32`, drop unused WASM dependencies, and split the `snapper-fmt` binary entry point
 - (**docs**) translated pages publish canonical, hreflang, and sitemap URLs that match their deployed paths
+- (**docs**) clear Sphinx build warnings across English, Icelandic, and Polish locales and switch analytics to Antics
 - (**site**) the deployed site serves the custom 404 page
 - (**word**) `icon-32.png` is 32x32
 

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-14 02:13-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: pl <LL@li.org>\n"
@@ -121,77 +121,113 @@ msgid "through Z. (for names like J. K. Rowling)."
 msgstr "od A. do Z. (dla nazwisk typu J. K. Rowling)."
 
 #: ../../source/reference/abbreviations.rst:76
-msgid "German abbreviations (``--lang de``)"
+msgid "Journal titles (every language)"
 msgstr ""
 
 #: ../../source/reference/abbreviations.rst:78
+msgid ""
+"Reference lists print journal titles in ISO 4 form, as a run of abbreviated "
+"words (``J. Chem. Phys.``, ``SIAM J. Sci. Comput.``, ``ACM Trans. Math. "
+"Softw.``). ISO 4 abbreviates the same words whatever the language, so this "
+"list applies under every ``--lang``:"
+msgstr ""
+
+#: ../../source/reference/abbreviations.rst:81
+msgid ""
+"Acad., Adv., Am., Anal., Angew., Annu., Appl., Arch., Astron., Astrophys., "
+"Biochem., Biol., Biophys., Bull., Catal., Chem., Chim., Clin., Comb., "
+"Commun., Comp., Comput., Crystallogr., Curr., Electrochem., Electron., Eng., "
+"Environ., Eur., Exp., Geophys., Ind., Inf., Inorg., Instrum., Int., Jpn., "
+"Lett., Lond., Macromol., Mater., Math., Mech., Med., Microsc., Mol., "
+"Nanotechnol., Natl., Nucl., Numer., Opt., Optim., Philos., Photochem., "
+"Phys., Polym., Proc., Psychol., Rep., Res., Sci., Ser., Simul., Soc., "
+"Softw., Spectrosc., Stat., Struct., Surf., Syst., Technol., Theor., "
+"Thermodyn."
+msgstr ""
+
+#: ../../source/reference/abbreviations.rst:83
+msgid ""
+"Words that also end ordinary sentences (``Front.``, ``Org.``, ``Ann.``) are "
+"left out. A run still holds across them: a capitalised word and its period "
+"stay joined to the next piece when that piece opens with a listed journal "
+"word, so ``Front. Chem. 8`` and ``J. Org. Chem.`` stay on one line. A title "
+"or a figure reference after the period still opens a sentence, so ``We used "
+"Python. Fig. 3 shows`` splits. Add a missing journal word with "
+"``extra_abbreviations``."
+msgstr ""
+
+#: ../../source/reference/abbreviations.rst:91
+msgid "German abbreviations (``--lang de``)"
+msgstr ""
+
+#: ../../source/reference/abbreviations.rst:93
 msgid ""
 "Hr., Fr., Dr., Prof., Abb., Bd., Hrsg., Kap., Nr., S., Verl., Aufl., Jg., "
 "Anm., Anh., Beil., Tab., Gl., Abschn., Bsp., Str., Pl., bzw., ca., etc., "
 "evtl., ggf., vgl., usw."
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:80
+#: ../../source/reference/abbreviations.rst:95
 msgid "Multi-word: z.B., d.h., u.a., o.g., s.o., u.U."
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:85
+#: ../../source/reference/abbreviations.rst:100
 msgid "French abbreviations (``--lang fr``)"
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:87
+#: ../../source/reference/abbreviations.rst:102
 msgid ""
 "M., Mme., Mlle., Dr., Prof., Me., fig., eq., chap., vol., p., pp., ed., "
 "trad., n., t., av., apr., env., cf., etc."
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:89
+#: ../../source/reference/abbreviations.rst:104
 msgid "Multi-word: c.-a-d., p.ex."
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:94
+#: ../../source/reference/abbreviations.rst:109
 msgid "Icelandic abbreviations (``--lang is``)"
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:96
+#: ../../source/reference/abbreviations.rst:111
 msgid "Hr., Fr., Dr., sbr., frk., sk., nr."
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:98
+#: ../../source/reference/abbreviations.rst:113
 msgid "Multi-word: m.a., o.fl."
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:103
+#: ../../source/reference/abbreviations.rst:118
 msgid "Polish abbreviations (``--lang pl``)"
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:105
+#: ../../source/reference/abbreviations.rst:120
 msgid ""
 "dr., mgr., prof., doc., rys., tab., wyd., red., t., s., nr., poz., zob., "
 "por., ul., al., pl., os."
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:107
+#: ../../source/reference/abbreviations.rst:122
 msgid "Multi-word: m.in., t.j., j.w., t.zw., b.r."
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:112
+#: ../../source/reference/abbreviations.rst:127
 msgid "Adding project-specific abbreviations"
 msgstr "Dodawanie skrótów specyficznych dla projektu"
 
-#: ../../source/reference/abbreviations.rst:114
+#: ../../source/reference/abbreviations.rst:129
 msgid "Create a ``.snapperrc.toml`` in your project root:"
 msgstr "Utwórz plik ``.snapperrc.toml`` w katalogu głównym projektu:"
 
-#: ../../source/reference/abbreviations.rst:120
+#: ../../source/reference/abbreviations.rst:135
 msgid "These merge with the built-in list at runtime."
 msgstr "Są one łączone z wbudowaną listą w czasie wykonywania."
 
-#: ../../source/reference/abbreviations.rst:125
+#: ../../source/reference/abbreviations.rst:140
 msgid "Inline token protection"
 msgstr "Ochrona tokenów inline"
 
-#: ../../source/reference/abbreviations.rst:127
+#: ../../source/reference/abbreviations.rst:142
 msgid ""
 "Periods inside inline tokens never trigger sentence breaks, regardless of "
 "abbreviation lists:"
@@ -199,53 +235,53 @@ msgstr ""
 "Kropki wewnątrz tokenów inline nigdy nie powodują podziału zdań, niezależnie "
 "od list skrótów:"
 
-#: ../../source/reference/abbreviations.rst:129
+#: ../../source/reference/abbreviations.rst:144
 msgid "Org links: ``[[https://example.com][Ex. Site]]``"
 msgstr "Linki Org: ``[[https://example.com][Ex. Site]]``"
 
-#: ../../source/reference/abbreviations.rst:131
+#: ../../source/reference/abbreviations.rst:146
 msgid "Org macros: ``{{{cite(Smith. 2020)}}}``, ``{{{title}}}``"
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:133
+#: ../../source/reference/abbreviations.rst:148
 msgid ""
 "Org radio / angle targets: ``<<<the Fourier. transform>>>``, ``<<sec. "
 "intro>>``"
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:135
+#: ../../source/reference/abbreviations.rst:150
 msgid ""
 "Org inline footnotes: ``[fn:: the Fourier. transform]``, ``[fn:note: the "
 "Fourier. transform]``"
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:137
+#: ../../source/reference/abbreviations.rst:152
 msgid ""
 "RST substitution references: ``|fig. 1|``, ``|version|``, ``|name|_``, ``|"
 "name|__``"
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:139
+#: ../../source/reference/abbreviations.rst:154
 msgid ""
 "LaTeX math: ``$x = 3.14$``, ``\\( x = 1. \\)``, ``\\(\\alpha. \\beta\\)``"
 msgstr ""
 
-#: ../../source/reference/abbreviations.rst:141
+#: ../../source/reference/abbreviations.rst:156
 #, fuzzy
 msgid "LaTeX commands: ``\\cite{smith.2024}``, ``\\sqrt[2]{a. b}``"
 msgstr "Polecenia LaTeX: ``\\cite{smith.2024}``"
 
-#: ../../source/reference/abbreviations.rst:143
+#: ../../source/reference/abbreviations.rst:158
 #, fuzzy
 msgid ""
 "Markdown links: ``[Example Inc.](url)``, ``[the Fourier. transform][wiki]``"
 msgstr "Linki Markdown: ``[Example Inc.](url)``"
 
-#: ../../source/reference/abbreviations.rst:145
+#: ../../source/reference/abbreviations.rst:160
 msgid "Inline code: ``~std.io.Read~``,"
 msgstr "Kod inline: ``~std.io.Read~``,"
 
-#: ../../source/reference/abbreviations.rst:147
+#: ../../source/reference/abbreviations.rst:162
 msgid ""
 "These tokens get replaced with safe placeholders before sentence detection "
 "and restored afterward."

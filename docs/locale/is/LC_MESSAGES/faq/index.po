@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  snapper\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: is\n"
@@ -132,9 +132,10 @@ msgstr ""
 
 #: ../../source/faq/index.rst:63
 msgid ""
-"The rule-based approach handles most academic text well and runs 18x faster. "
-"Use neural for languages where abbreviation rules fall short (Chinese, "
-"Turkish, etc.)."
+"The rule-based approach handles most academic text well and runs about 40x "
+"faster than neural (~5ms vs ~200ms per file; see the neural-detection "
+"howto). Use neural for languages where abbreviation rules fall short "
+"(Chinese, Turkish, etc.)."
 msgstr ""
 
 #: ../../source/faq/index.rst:69
@@ -164,22 +165,22 @@ msgstr ""
 "Já. Crate-ið (``snapper-fmt``) birtir ``format_text()`` og allar innri "
 "einingar:"
 
-#: ../../source/faq/index.rst:101
+#: ../../source/faq/index.rst:97
 msgid "How fast is it?"
 msgstr "Hversu hratt er það?"
 
-#: ../../source/faq/index.rst:103
+#: ../../source/faq/index.rst:99
 msgid ""
 "Snapper processes typical academic papers (10-50 pages) in under 10ms with "
 "the rule-based splitter. Neural mode adds ~200ms per file (model load + "
 "inference via tract, pure Rust ONNX). No external runtime dependencies."
 msgstr ""
 
-#: ../../source/faq/index.rst:110
+#: ../../source/faq/index.rst:106
 msgid "What about CRLF line endings?"
 msgstr "Hvað með CRLF línuendingar?"
 
-#: ../../source/faq/index.rst:112
+#: ../../source/faq/index.rst:108
 msgid ""
 "Snapper detects the input's line ending convention (LF or CRLF) and "
 "preserves it in the output. Internally, processing normalizes to LF and "
@@ -189,74 +190,81 @@ msgstr ""
 "hana í úttaki. Innbyrðis staðlar vinnslan á LF og umbreytir aftur áður en "
 "skrifað er."
 
-#: ../../source/faq/index.rst:118
+#: ../../source/faq/index.rst:114
 msgid "Can I skip formatting for specific sections?"
 msgstr ""
 
-#: ../../source/faq/index.rst:120
+#: ../../source/faq/index.rst:116
 msgid "Yes. Use ``snapper:off`` and ``snapper:on`` pragmas in comments:"
 msgstr ""
 
-#: ../../source/faq/index.rst:123
+#: ../../source/faq/index.rst:119
 msgid "Org: ``# snapper:off`` / ``# snapper:on``"
 msgstr ""
 
-#: ../../source/faq/index.rst:125
+#: ../../source/faq/index.rst:121
 msgid ""
 "LaTeX: ``% snapper:off`` / ``% snapper:on``; ``% snapper:no-preamble`` on "
 "``\\input`` chapters"
 msgstr ""
 
-#: ../../source/faq/index.rst:127
+#: ../../source/faq/index.rst:123
 msgid "Markdown: ``<!-- snapper:off -->`` / ``<!-- snapper:on -->``"
 msgstr ""
 
-#: ../../source/faq/index.rst:129
+#: ../../source/faq/index.rst:125
+msgid ""
+"Typst: ``// snapper:off`` / ``// snapper:on`` (or a one-line ``/* "
+"snapper:off */``)"
+msgstr ""
+
+#: ../../source/faq/index.rst:127
 msgid "RST/Plaintext: ``snapper:off`` / ``snapper:on`` on their own line"
 msgstr ""
 
-#: ../../source/faq/index.rst:131
+#: ../../source/faq/index.rst:129
 msgid ""
 "Text between these markers passes through unchanged. Useful for poetry, "
 "aligned text, or ASCII art."
 msgstr ""
 
-#: ../../source/faq/index.rst:137
+#: ../../source/faq/index.rst:135
 #, fuzzy
 msgid "What formats does snapper support?"
 msgstr "Af hverju klippir snapper \"Dr."
 
-#: ../../source/faq/index.rst:139
+#: ../../source/faq/index.rst:137
 msgid ""
-"Org-mode, LaTeX, Markdown, reStructuredText, and plaintext. Format auto-"
-"detects from the file extension (``.org``, ``.tex``, ``.md``, ``.rst``, "
-"``.txt``). Unknown extensions (``.rs``, ``.py``, no extension) are refused "
-"so source files are not treated as prose. Override with ``--format rst`` (or "
-"``org``, ``latex``, ``markdown``, ``plaintext``)."
+"Org-mode, LaTeX, Markdown, reStructuredText, Typst, AsciiDoc, and plaintext. "
+"Format auto-detects from the file extension (``.org``, ``.tex``, ``.md``, "
+"``.rst``, ``.typ``, ``.adoc``, ``.txt``). Unknown extensions (``.rs``, "
+"``.py``, no extension) are refused so source files are not treated as prose. "
+"Override with ``--format rst`` (or ``org``, ``latex``, ``markdown``, "
+"``typst``, ``asciidoc``, ``plaintext``)."
 msgstr ""
 
-#: ../../source/faq/index.rst:147
+#: ../../source/faq/index.rst:145
 msgid "How do I compare versions at the sentence level?"
 msgstr ""
 
-#: ../../source/faq/index.rst:149
+#: ../../source/faq/index.rst:147
 msgid "Use ``snapper sdiff`` to diff two files at sentence granularity:"
 msgstr ""
 
-#: ../../source/faq/index.rst:155
+#: ../../source/faq/index.rst:153
 msgid "Or diff against a git ref:"
 msgstr ""
 
-#: ../../source/faq/index.rst:161
+#: ../../source/faq/index.rst:159
 msgid ""
 "Whitespace reflow produces zero diff. Only actual content changes appear."
 msgstr ""
 
-#: ../../source/faq/index.rst:167
+#: ../../source/faq/index.rst:165
 msgid "How do I report a bug or request a feature?"
 msgstr "Hvernig tilkynni ég villu eða bið um nýjan eiginleika?"
 
-#: ../../source/faq/index.rst:169
+#: ../../source/faq/index.rst:167
 msgid ""
 "File an issue at `github.com/TurtleTech-ehf/snapper/issues <https://"
 "github.com/TurtleTech-ehf/snapper/issues>`_."

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: is <LL@li.org>\n"
@@ -53,9 +53,9 @@ msgstr "Einfaldasta CI samþættingin. Bættu við í ``.pre-commit-config.yaml`
 #: ../../source/howto/ci-enforcement.rst:46
 msgid ""
 "This runs ``snapper --in-place`` on changed files matching ``.org``, ``.tex=/"
-"``.latex=, ``.md=/``.markdown=, ``.rst``, and ``.txt`` (extension match; pre-"
-"commit identify has no ``org`` type). Requires a Rust toolchain to build the "
-"hook from this repo."
+"``.latex=, ``.md=/``.markdown=, ``.rst``, ``.typ=/``.typst=, ``.adoc=/"
+"``.asciidoc=, and ``.txt`` (extension match; pre-commit identify has no "
+"``org`` type). Requires a Rust toolchain to build the hook from this repo."
 msgstr ""
 
 #: ../../source/howto/ci-enforcement.rst:52
@@ -76,14 +76,22 @@ msgid "Preview changes in CI"
 msgstr "Forskoða breytingar í CI"
 
 #: ../../source/howto/ci-enforcement.rst:80
+msgid ""
+"Use ``--changed`` when a repository already contains paragraphs that are not "
+"one sentence per line. The check then reports only paragraphs that contain a "
+"line added or modified since the base ref. That base is the merge base of "
+"the ref and HEAD."
+msgstr ""
+
+#: ../../source/howto/ci-enforcement.rst:89
 msgid "Use ``--diff`` to show what would change:"
 msgstr "Notaðu ``--diff`` til að sýna hvað myndi breytast:"
 
-#: ../../source/howto/ci-enforcement.rst:90
+#: ../../source/howto/ci-enforcement.rst:99
 msgid "GitLab CI"
 msgstr "GitLab CI"
 
-#: ../../source/howto/ci-enforcement.rst:104
+#: ../../source/howto/ci-enforcement.rst:113
 msgid "Makefile integration"
 msgstr "Makefile samþætting"
 

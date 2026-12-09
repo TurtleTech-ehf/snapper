@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: pl <LL@li.org>\n"
@@ -44,10 +44,14 @@ msgid "Setup"
 msgstr "Konfiguracja"
 
 #: ../../source/howto/git-filter.rst:20
-msgid "Configure the filter in your local git config:"
-msgstr "Skonfiguruj filtr w lokalnej konfiguracji git:"
+msgid ""
+"``snapper init`` writes this filter into the local git config as ``snapper-"
+"fmt --native --stdin-filepath %f`` (extension auto-detect; ``snapper-fmt`` "
+"avoids openSUSE's Btrfs ``snapper``) plus a working pre-commit hook. To "
+"configure it by hand:"
+msgstr ""
 
-#: ../../source/howto/git-filter.rst:27
+#: ../../source/howto/git-filter.rst:28
 msgid ""
 "The ``smudge`` filter uses ``cat`` (passthrough), meaning checked-out files "
 "retain semantic line breaks. If you want to restore traditional wrapping on "
@@ -57,15 +61,21 @@ msgstr ""
 "pliki zachowują semantyczne podziały wierszy. Jeśli chcesz przywrócić "
 "tradycyjne zawijanie przy checkout, zastąp ``cat`` poleceniem zawijającym."
 
-#: ../../source/howto/git-filter.rst:33
+#: ../../source/howto/git-filter.rst:34
 msgid "Activate via .gitattributes"
 msgstr "Aktywacja przez .gitattributes"
 
-#: ../../source/howto/git-filter.rst:35
+#: ../../source/howto/git-filter.rst:36
 msgid "Add to your repository's ``.gitattributes``:"
 msgstr "Dodaj do pliku ``.gitattributes`` w swoim repozytorium:"
 
-#: ../../source/howto/git-filter.rst:43
+#: ../../source/howto/git-filter.rst:42
+msgid ""
+"Do not attach this ``--format org`` filter to ``\\*.tex`` or ``\\*.md``. "
+"Those extensions need their own clean command (see per-format filters below)."
+msgstr ""
+
+#: ../../source/howto/git-filter.rst:45
 msgid ""
 "Commit ``.gitattributes`` to share with collaborators. The filter only "
 "activates for people who have configured it locally."
@@ -73,26 +83,29 @@ msgstr ""
 "Zacommituj ``.gitattributes``, aby udostępnić go współpracownikom. Filtr "
 "aktywuje się tylko u osób, które skonfigurowały go lokalnie."
 
-#: ../../source/howto/git-filter.rst:49
+#: ../../source/howto/git-filter.rst:51
 msgid "Per-format filters"
 msgstr "Filtry według formatu"
 
-#: ../../source/howto/git-filter.rst:51
+#: ../../source/howto/git-filter.rst:53
 msgid "If you need different settings per format:"
 msgstr "Jeśli potrzebujesz różnych ustawień dla poszczególnych formatów:"
 
-#: ../../source/howto/git-filter.rst:69
+#: ../../source/howto/git-filter.rst:71
 msgid "Verifying the filter works"
 msgstr "Weryfikacja działania filtra"
 
-#: ../../source/howto/git-filter.rst:71
+#: ../../source/howto/git-filter.rst:73
 msgid "After setting up, stage a file and check the diff:"
 msgstr "Po skonfigurowaniu dodaj plik do indeksu i sprawdź diff:"
 
-#: ../../source/howto/git-filter.rst:77
+#: ../../source/howto/git-filter.rst:79
 msgid ""
 "The staged version should show sentence-per-line formatting even if the "
 "working copy uses traditional wrapping."
 msgstr ""
 "Wersja w indeksie powinna pokazywać formatowanie jedno-zdanie-na-linię, "
 "nawet jeśli kopia robocza używa tradycyjnego zawijania."
+
+#~ msgid "Configure the filter in your local git config:"
+#~ msgstr "Skonfiguruj filtr w lokalnej konfiguracji git:"

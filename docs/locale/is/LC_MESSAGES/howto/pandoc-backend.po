@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: is <LL@li.org>\n"
@@ -110,21 +110,24 @@ msgstr ""
 
 #: ../../source/howto/pandoc-backend.rst:46
 msgid ""
-"****CLI backend.**** Pandoc 2.x or 3.x on ``PATH``. The CLI default uses "
-"pandoc when an FFI writer or ``pandoc`` on ``PATH`` is available. Otherwise "
-"it keeps the native line parsers (no error, no silent all-prose). With ``--"
-"use-pandoc``, a missing or failing pandoc is an explicit error (no silent "
-"all-prose). Pass ``--native`` to force today's line parsers."
+"****CLI backend.**** Pandoc 2.x or 3.x on ``PATH``. The CLI default is the "
+"native line parsers. ``--use-pandoc``, or ``use_pandoc = true`` in "
+"``.snapperrc.toml``, opts into pandoc. With ``--use-pandoc``, a missing or "
+"failing pandoc is an explicit error (no silent all-prose). ``--native`` is "
+"accepted and selects the native parsers. Markdown on the pandoc path is read "
+"and written as ``gfm``. A render mismatch leaves the input unchanged and "
+"warns on stderr. A list item or blockquote at the end of the file still "
+"splits when the final newline is missing."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:53
+#: ../../source/howto/pandoc-backend.rst:56
 msgid ""
 "****Writer.**** The library ``libsnapper_pandoc`` is reader-only. The write "
 "step still needs ``pandoc`` on ``PATH`` (help and errors say so). A library "
 "that exports ``snapper_pandoc_write`` stays in-process for write too."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:58
+#: ../../source/howto/pandoc-backend.rst:61
 msgid ""
 "****FFI backend (dynamic).**** Build ``native/snapper-pandoc``, set "
 "``SNAPPER_PANDOC_LIB`` to ``libsnapper_pandoc.so`` (or put it on the search "
@@ -132,7 +135,7 @@ msgid ""
 "FFI library unavailable`` (fail-closed; never silent all-prose)."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:62
+#: ../../source/howto/pandoc-backend.rst:65
 msgid ""
 "****FFI backend (co-linked / one binary).**** Feature ``pandoc-colink`` is a "
 "**build** path: produce ``libsnapper_pandoc.a`` with ``native/snapper-pandoc/"
@@ -142,25 +145,24 @@ msgid ""
 "graph."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:73
+#: ../../source/howto/pandoc-backend.rst:76
 msgid "See ``native/snapper-pandoc/README.md``."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:78
+#: ../../source/howto/pandoc-backend.rst:81
 msgid "Usage"
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:92
+#: ../../source/howto/pandoc-backend.rst:96
 msgid ""
-"The CLI default uses pandoc (auto FFI, then CLI) when an in-process writer "
-"or ``pandoc`` on ``PATH`` is available. Otherwise it keeps the native line "
-"parsers (no error, no silent all-prose). Pass ``--native`` to force today's "
-"line parsers. Pass ``--use-pandoc`` to require the pandoc path (explicit "
-"error if FFI and ``pandoc`` are missing). The writer still needs ``pandoc`` "
-"on ``PATH`` unless the library exports a writer."
+"The CLI default is the native line parsers. ``--use-pandoc``, or "
+"``use_pandoc = true`` in ``.snapperrc.toml``, requires the pandoc path "
+"(explicit error if FFI and ``pandoc`` are missing). ``--native`` is accepted "
+"and selects those same native parsers. The writer still needs ``pandoc`` on "
+"``PATH`` unless the library exports a writer."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:98
+#: ../../source/howto/pandoc-backend.rst:101
 msgid ""
 "****Speed.**** Warm in-process FFI parse is a few times native cost; a cold "
 "``pandoc`` CLI process reloads the GHC RTS (tens of ms). The writer is that "
@@ -171,62 +173,63 @@ msgid ""
 "``SNAPPER_PANDOC_CACHE_DIR``."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:108
+#: ../../source/howto/pandoc-backend.rst:111
 msgid "When to use pandoc vs built-in parsers"
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:110
+#: ../../source/howto/pandoc-backend.rst:113
 msgid ""
-"****Pandoc**** (CLI default when available): structure from pandoc’s model "
-"and coverage of formats without a built-in parser."
-msgstr ""
-
-#: ../../source/howto/pandoc-backend.rst:112
-msgid ""
-"****Built-in**** (``--native``): fast, source-oriented parsers for Org / "
+"****Built-in**** (CLI default): fast, source-oriented parsers for Org / "
 "LaTeX / Markdown / RST (e.g. full ATX lines as structure)."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:114
+#: ../../source/howto/pandoc-backend.rst:115
+msgid ""
+"****Pandoc**** (``--use-pandoc`` or ``use_pandoc = true``): structure from "
+"pandoc’s model and coverage of formats without a built-in parser."
+msgstr ""
+
+#: ../../source/howto/pandoc-backend.rst:117
 msgid ""
 "The two paths are different pipelines, not two ways to fake the same source "
 "lines."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:119
+#: ../../source/howto/pandoc-backend.rst:122
 msgid "Limitations"
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:121
+#: ../../source/howto/pandoc-backend.rst:124
 msgid ""
 "Pandoc's reader deletes comments (RST ``..`` comments, HTML comments) and "
 "therefore ``snapper:off`` / ``snapper:on``."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:123
+#: ../../source/howto/pandoc-backend.rst:126
 msgid ""
 "``--use-pandoc`` shields RST ``..`` comments and ``snapper:off`` / "
 "``snapper:on`` so the written output still contains that text and exits 0."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:125
+#: ../../source/howto/pandoc-backend.rst:128
 msgid ""
 "Other HTML / Org / LaTeX comments that are not snapper pragmas may still be "
 "dropped."
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:127
+#: ../../source/howto/pandoc-backend.rst:130
 msgid ""
 "Round-trip is through the AST (not a perfect source-preserving rewrite of "
 "every markup character)"
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:129
+#: ../../source/howto/pandoc-backend.rst:132
 msgid "FFI library is optional; wasm/editor bundles do not embed GHC/pandoc"
 msgstr ""
 
-#: ../../source/howto/pandoc-backend.rst:131
+#: ../../source/howto/pandoc-backend.rst:134
 msgid ""
-"CLI pandoc versus editor native is the contract: the CLI default may use "
-"pandoc; VS Code, Obsidian, Word, wasm, and LSP stay on native parsers."
+"CLI pandoc versus editor native is the contract: the CLI default is native; "
+"``--use-pandoc`` opts into pandoc; VS Code, Obsidian, Word, wasm, and LSP "
+"stay on native parsers."
 msgstr ""
