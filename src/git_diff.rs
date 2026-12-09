@@ -6,10 +6,64 @@ use anyhow::{Context, Result};
 use crate::format::Format;
 use crate::sdiff::sentence_diff;
 
-/// Get the list of changed files between a git ref and the working tree.
-fn changed_files(git_ref: &str) -> Result<Vec<PathBuf>> {
+fn validate_git_ref(git_ref: &str) -> Result<()> {
+    if git_ref.is_empty() || git_ref.starts_with('-') {
+        anyhow::bail!("invalid git ref {git_ref:?}: ref must be non-empty and not start with '-'");
+    }
+    Ok(())
+}
+
+fn git_toplevel(dir: &Path) -> Result<PathBuf> {
     let output = Command::new("git")
-        .args(["diff", "--name-only", git_ref])
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .context("failed to run git rev-parse --show-toplevel")?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::bail!("git rev-parse --show-toplevel failed: {}", stderr.trim());
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let top = stdout
+        .lines()
+        .next()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .context("git rev-parse --show-toplevel returned empty path")?;
+    Ok(PathBuf::from(top))
+}
+
+fn repo_relative_path(top: &Path, cwd: &Path, path: &Path) -> Result<String> {
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.join(path)
+    };
+    let abs = std::path::absolute(&joined)
+        .with_context(|| format!("failed to resolve {}", path.display()))?;
+    if let Ok(rel) = abs.strip_prefix(top) {
+        return Ok(rel.to_string_lossy().replace('\\', "/"));
+    }
+    let abs_c = abs
+        .canonicalize()
+        .with_context(|| format!("failed to canonicalize {}", path.display()))?;
+    let top_c = top
+        .canonicalize()
+        .with_context(|| format!("failed to canonicalize {}", top.display()))?;
+    let rel = abs_c
+        .strip_prefix(&top_c)
+        .with_context(|| format!("{} is outside {}", path.display(), top.display()))?;
+    Ok(rel.to_string_lossy().replace('\\', "/"))
+}
+
+/// Get the list of changed files (repo-relative) between a git ref and the working tree.
+fn changed_files(top: &Path, git_ref: &str) -> Result<Vec<String>> {
+    validate_git_ref(git_ref)?;
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(top)
+        .args(["diff", "--name-only", git_ref, "--"])
         .output()
         .context("failed to run git diff --name-only")?;
     if !output.status.success() {
@@ -20,14 +74,17 @@ fn changed_files(git_ref: &str) -> Result<Vec<PathBuf>> {
     Ok(stdout
         .lines()
         .filter(|l| !l.is_empty())
-        .map(PathBuf::from)
+        .map(ToOwned::to_owned)
         .collect())
 }
 
 /// Get the contents of a file at a specific git ref.
-fn file_at_ref(git_ref: &str, path: &Path) -> Result<String> {
-    let spec = format!("{git_ref}:{}", path.display());
+fn file_at_ref(top: &Path, git_ref: &str, repo_rel: &str) -> Result<String> {
+    validate_git_ref(git_ref)?;
+    let spec = format!("{git_ref}:{repo_rel}");
     let output = Command::new("git")
+        .arg("-C")
+        .arg(top)
         .args(["show", &spec])
         .output()
         .with_context(|| format!("failed to run git show {spec}"))?;
@@ -45,28 +102,58 @@ pub fn run_git_diff(
     format: Option<Format>,
     color: bool,
 ) -> Result<bool> {
-    let files_to_diff = if files.is_empty() {
-        // Auto-detect changed files
-        let changed = changed_files(git_ref)?;
-        // Filter to prose file extensions
+    let cwd = std::env::current_dir().context("failed to read current directory")?;
+    run_git_diff_in(&cwd, git_ref, files, format, color)
+}
+
+fn run_git_diff_in(
+    cwd: &Path,
+    git_ref: &str,
+    files: &[PathBuf],
+    format: Option<Format>,
+    color: bool,
+) -> Result<bool> {
+    validate_git_ref(git_ref)?;
+    let top = git_toplevel(cwd)?;
+
+    // Tuples of (disk_path, repo_relative_path, display_label).
+    let targets: Vec<(PathBuf, String, String)> = if files.is_empty() {
+        let changed = changed_files(&top, git_ref)?;
         changed
             .into_iter()
-            .filter(|p| Format::recognized_from_path(p).is_some())
-            .collect::<Vec<_>>()
+            .filter(|rel| Format::recognized_from_path(Path::new(rel)).is_some())
+            .map(|rel| {
+                let disk = top.join(&rel);
+                (disk, rel.clone(), rel)
+            })
+            .collect()
     } else {
-        files.to_vec()
+        files
+            .iter()
+            .map(|p| {
+                let disk = if p.is_absolute() {
+                    p.clone()
+                } else {
+                    cwd.join(p)
+                };
+                let rel = repo_relative_path(&top, cwd, p)
+                    .unwrap_or_else(|_| p.to_string_lossy().replace('\\', "/"));
+                let label = p.display().to_string();
+                (disk, rel, label)
+            })
+            .collect()
     };
 
-    if files_to_diff.is_empty() {
+    if targets.is_empty() {
         eprintln!("No prose files changed.");
         return Ok(false);
     }
 
     let mut any_diff = false;
 
-    for path in &files_to_diff {
+    for (disk_path, repo_rel, label) in &targets {
         // Get the old version from git
-        let old_content = match file_at_ref(git_ref, path) {
+        let old_content = match file_at_ref(&top, git_ref, repo_rel) {
             Ok(c) => c,
             Err(_) => {
                 // File didn't exist at that ref (new file), skip
@@ -78,19 +165,19 @@ pub fn run_git_diff(
         let tmp = tempfile::NamedTempFile::new().context("failed to create temp file")?;
         std::fs::write(tmp.path(), &old_content)?;
 
-        let fmt = format.or_else(|| Format::recognized_from_path(path));
-        let diff_output = sentence_diff(tmp.path(), path, fmt, color)?;
+        let fmt = format.or_else(|| Format::recognized_from_path(disk_path));
+        let diff_output = sentence_diff(tmp.path(), disk_path, fmt, color)?;
 
         if !diff_output.is_empty() {
             // Replace temp path with git ref in the header
             let display = diff_output
                 .replace(
                     &format!("a/{}", tmp.path().display()),
-                    &format!("a/{} ({git_ref})", path.display()),
+                    &format!("a/{label} ({git_ref})"),
                 )
                 .replace(
-                    &format!("b/{}", tmp.path().display()),
-                    &format!("b/{}", path.display()),
+                    &format!("b/{}", disk_path.display()),
+                    &format!("b/{label}"),
                 );
             print!("{display}");
             any_diff = true;
@@ -102,4 +189,53 @@ pub fn run_git_diff(
     }
 
     Ok(any_diff)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_flag_like_git_ref() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = run_git_diff_in(dir.path(), "--output=/tmp/pwn", &[], None, false).unwrap_err();
+        assert!(err.to_string().contains("invalid git ref"), "got {err}");
+        let err = run_git_diff_in(dir.path(), "", &[], None, false).unwrap_err();
+        assert!(err.to_string().contains("invalid git ref"), "got {err}");
+    }
+
+    #[test]
+    fn resolves_paths_from_subdirectory() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let run_git = |args: &[&str]| {
+            let status = Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .env("GIT_AUTHOR_NAME", "test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed");
+        };
+        run_git(&["init", "-q"]);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/guide.md"), "First sentence.\n").unwrap();
+        run_git(&["add", "docs/guide.md"]);
+        run_git(&["commit", "-q", "-m", "initial"]);
+
+        std::fs::write(root.join("docs/guide.md"), "First sentence.\nSecond sentence.\n").unwrap();
+
+        let sub = root.join("docs");
+        assert!(
+            run_git_diff_in(&sub, "HEAD", &[], None, false).unwrap(),
+            "auto-detected changed file from subdirectory must report a diff"
+        );
+        assert!(
+            run_git_diff_in(&sub, "HEAD", &[PathBuf::from("guide.md")], None, false).unwrap(),
+            "explicit relative path from subdirectory must report a diff"
+        );
+    }
 }

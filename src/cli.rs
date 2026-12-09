@@ -64,7 +64,7 @@ pub struct Cli {
     pub stdin_filepath: Option<PathBuf>,
 
     /// Output file (stdout if omitted).
-    #[arg(short, long)]
+    #[arg(short, long, conflicts_with = "in_place")]
     pub output: Option<PathBuf>,
 
     /// Modify files in place.
@@ -393,6 +393,17 @@ mod tests {
     #[test]
     fn native_conflicts_with_use_pandoc() {
         let err = Cli::try_parse_from(["snapper", "--native", "--use-pandoc"]).unwrap_err();
+        let text = err.to_string();
+        assert!(
+            text.contains("cannot be used with") || text.contains("conflict"),
+            "expected clap conflict, got: {text}"
+        );
+    }
+
+    #[test]
+    fn output_conflicts_with_in_place() {
+        let err = Cli::try_parse_from(["snapper", "--in-place", "-o", "out.md", "in.md"])
+            .unwrap_err();
         let text = err.to_string();
         assert!(
             text.contains("cannot be used with") || text.contains("conflict"),

@@ -11,7 +11,9 @@ pub fn format_file(path: &str, max_width: usize) -> Result<String> {
     let content =
         std::fs::read_to_string(path).with_context(|| format!("failed to read {path}"))?;
     let fmt = Format::recognized_from_path(Path::new(path)).ok_or_else(|| {
-        anyhow::anyhow!("{path}: not a prose format; pass --format or use .org/.tex/.md/.rst/.txt")
+        anyhow::anyhow!(
+            "{path}: not a prose format; pass --format or use .org/.tex/.md/.rst/.typ/.adoc/.txt"
+        )
     })?;
     let config = FormatConfig {
         format: fmt,
@@ -30,7 +32,9 @@ pub fn format_file_with(
     let content =
         std::fs::read_to_string(path).with_context(|| format!("failed to read {path}"))?;
     let fmt = Format::recognized_from_path(Path::new(path)).ok_or_else(|| {
-        anyhow::anyhow!("{path}: not a prose format; pass --format or use .org/.tex/.md/.rst/.txt")
+        anyhow::anyhow!(
+            "{path}: not a prose format; pass --format or use .org/.tex/.md/.rst/.typ/.adoc/.txt"
+        )
     })?;
     let config = FormatConfig {
         format: fmt,
@@ -61,7 +65,11 @@ pub fn format_in_place(path: &str, max_width: usize) -> Result<bool> {
     if original == formatted {
         return Ok(false);
     }
-    std::fs::write(path, &formatted).with_context(|| format!("failed to write {path}"))?;
+    crate::changed::replace_file(
+        Path::new(path),
+        &formatted,
+        crate::changed::HardlinkPolicy::Refuse,
+    )?;
     Ok(true)
 }
 

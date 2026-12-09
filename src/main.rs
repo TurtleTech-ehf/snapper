@@ -167,7 +167,7 @@ fn run() -> Result<()> {
             &project_config,
         )?;
         let config =
-            build_format_config(&cli, &project_config, format, cli.stdin_filepath.as_deref());
+            build_format_config(&cli, &project_config, format, cli.stdin_filepath.as_deref())?;
 
         let output = if let Some(ref range_str) = cli.range {
             let (start, end) =
@@ -252,6 +252,9 @@ fn run() -> Result<()> {
         } else {
             &cli.files
         };
+        if cli.output.is_some() && file_args.len() > 1 {
+            anyhow::bail!("--output cannot be used with multiple input files");
+        }
         let use_parallel = file_args.len() > 1;
         let mut splitter_cache: HashMap<SplitterKey, Arc<dyn SentenceSplitter>> = HashMap::new();
 
@@ -261,6 +264,17 @@ fn run() -> Result<()> {
             .filter(|path| !should_skip_path(path, &cli, &project_config))
             .collect();
 
+        // Cache git toplevel once per unique parent directory instead of
+        // spawning `git rev-parse` once per file.
+        let mut git_top_cache: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
+        for path in &paths {
+            let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+            let parent = abs.parent().unwrap_or(Path::new(".")).to_path_buf();
+            git_top_cache
+                .entry(parent.clone())
+                .or_insert_with(|| git_toplevel_for_dir(&parent));
+        }
+
         // Always pre-warm the cache on the main thread (Sync model load).
         for path in &paths {
             let format = resolve_format(
@@ -268,7 +282,7 @@ fn run() -> Result<()> {
                 Some(path),
                 &project_config,
             )?;
-            let config = build_format_config(&cli, &project_config, format, Some(path));
+            let config = build_format_config(&cli, &project_config, format, Some(path))?;
             let key = SplitterKey::from_config(&config);
             if let std::collections::hash_map::Entry::Vacant(e) = splitter_cache.entry(key) {
                 let s = build_splitter(&config).context("failed to build sentence splitter")?;
@@ -280,12 +294,12 @@ fn run() -> Result<()> {
         let processed: Vec<Result<FileOutcome>> = if use_parallel {
             paths
                 .par_iter()
-                .map(|path| process_file(path, &cli, &project_config, &cache))
+                .map(|path| process_file(path, &cli, &project_config, &cache, &git_top_cache))
                 .collect()
         } else {
             paths
                 .iter()
-                .map(|path| process_file(path, &cli, &project_config, &cache))
+                .map(|path| process_file(path, &cli, &project_config, &cache, &git_top_cache))
                 .collect()
         };
         let mut results = Vec::new();
@@ -322,7 +336,7 @@ fn run() -> Result<()> {
                     Some(path),
                     &project_config,
                 )?;
-                let config = build_format_config(&cli, &project_config, format, Some(path));
+                let config = build_format_config(&cli, &project_config, format, Some(path))?;
                 let key = SplitterKey::from_config(&config);
                 let splitter = cache
                     .get(&key)
@@ -479,13 +493,14 @@ fn process_file(
     cli: &Cli,
     project_config: &ProjectConfig,
     splitter_cache: &HashMap<SplitterKey, Arc<dyn SentenceSplitter>>,
+    git_top_cache: &HashMap<PathBuf, Option<PathBuf>>,
 ) -> Result<FileOutcome> {
-    let path_str = repo_relative_display(path);
+    let path_str = repo_relative_display(path, git_top_cache);
     let input =
         fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
 
     let format = resolve_format(cli.format.map(Format::from_arg), Some(path), project_config)?;
-    let config = build_format_config(cli, project_config, format, Some(path));
+    let config = build_format_config(cli, project_config, format, Some(path))?;
     let key = SplitterKey::from_config(&config);
     let splitter = splitter_cache
         .get(&key)
@@ -523,12 +538,8 @@ fn process_file(
     })
 }
 
-/// Path printed for a file. Inside a git checkout this is relative to the
-/// repository root, so a run from a subdirectory does not print an absolute path.
-fn repo_relative_display(path: &Path) -> String {
-    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let start = abs.parent().unwrap_or(Path::new("."));
-    let top = process::Command::new("git")
+fn git_toplevel_for_dir(start: &Path) -> Option<PathBuf> {
+    process::Command::new("git")
         .arg("-C")
         .arg(start)
         .args(["rev-parse", "--show-toplevel"])
@@ -543,20 +554,31 @@ fn repo_relative_display(path: &Path) -> String {
                 .map(str::trim)
                 .filter(|line| !line.is_empty())
                 .map(PathBuf::from)
-        });
+        })
+}
+
+/// Path printed for a file. Inside a git checkout this is relative to the
+/// repository root, so a run from a subdirectory does not print an absolute path.
+fn repo_relative_display(path: &Path, git_top_cache: &HashMap<PathBuf, Option<PathBuf>>) -> String {
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let start = abs.parent().unwrap_or(Path::new("."));
+    let top = match git_top_cache.get(start) {
+        Some(cached) => cached.as_ref(),
+        None => return path.display().to_string(),
+    };
     if let Some(top) = top {
-        if let Ok(rel) = abs.strip_prefix(&top) {
+        if let Ok(rel) = abs.strip_prefix(top) {
             let text = rel.to_string_lossy().replace('\\', "/");
             if !text.is_empty() {
                 return text;
             }
         }
-        if let (Ok(abs_c), Ok(top_c)) = (abs.canonicalize(), top.canonicalize()) {
-            if let Ok(rel) = abs_c.strip_prefix(&top_c) {
-                let text = rel.to_string_lossy().replace('\\', "/");
-                if !text.is_empty() {
-                    return text;
-                }
+        if let (Ok(abs_c), Ok(top_c)) = (abs.canonicalize(), top.canonicalize())
+            && let Ok(rel) = abs_c.strip_prefix(&top_c)
+        {
+            let text = rel.to_string_lossy().replace('\\', "/");
+            if !text.is_empty() {
+                return text;
             }
         }
     }
@@ -568,7 +590,7 @@ fn build_format_config(
     project_config: &ProjectConfig,
     format: Format,
     file_path: Option<&Path>,
-) -> FormatConfig {
+) -> Result<FormatConfig> {
     let format_key = format.config_key();
     let max_width = resolve_max_width(
         cli.max_width,
@@ -587,7 +609,32 @@ fn build_format_config(
     let lowercase_starts =
         cli.lowercase_starts || project_config.lowercase_starts_for_path(format_key, file_path);
 
-    FormatConfig {
+    #[cfg(feature = "pandoc")]
+    let pandoc_backend = cli
+        .pandoc_backend
+        .parse()
+        .map_err(|e: String| anyhow::anyhow!(e))?;
+
+    #[cfg(not(feature = "pandoc"))]
+    if !matches!(
+        cli.pandoc_backend.to_ascii_lowercase().as_str(),
+        "auto"
+            | "default"
+            | "ffi"
+            | "lib"
+            | "inprocess"
+            | "in-process"
+            | "cli"
+            | "subprocess"
+            | "command"
+    ) {
+        anyhow::bail!(
+            "unknown pandoc backend '{}' (expected 'auto', 'ffi', or 'cli')",
+            cli.pandoc_backend
+        );
+    }
+
+    Ok(FormatConfig {
         format,
         max_width,
         use_neural: cli.neural,
@@ -599,16 +646,13 @@ fn build_format_config(
         latex_verbatim_commands: project_config.latex_verbatim_commands(),
         use_pandoc: cli.resolve_use_pandoc_config(project_config.use_pandoc),
         #[cfg(feature = "pandoc")]
-        pandoc_backend: cli
-            .pandoc_backend
-            .parse()
-            .unwrap_or(snapper_fmt::parser::pandoc::PandocBackend::Cli),
+        pandoc_backend,
         code: project_config.code.clone(),
         format_code: cli.format_code,
         clause_breaks,
         lowercase_starts,
         ..Default::default()
-    }
+    })
 }
 
 fn resolve_format(
@@ -645,15 +689,16 @@ fn resolve_format(
         );
     }
 
-    Ok(project_config
-        .default_format
-        .as_deref()
-        .and_then(Format::recognized_from_extension)
-        .unwrap_or(Format::Plaintext))
+    if let Some(name) = project_config.default_format.as_deref() {
+        return Format::from_config_key(name)
+            .with_context(|| format!("unknown format {name:?} in .snapperrc.toml"));
+    }
+
+    Ok(Format::Plaintext)
 }
 
 fn should_skip_path(path: &Path, cli: &Cli, project_config: &ProjectConfig) -> bool {
-    (cli.check || cli.in_place) && project_config.file_skipped(path)
+    (cli.check || cli.in_place || cli.diff) && project_config.file_skipped(path)
 }
 
 /// Resolve max_width: CLI flag > project config > editorconfig > 0 (unlimited).
@@ -744,5 +789,38 @@ mod tests {
         assert!(!resolve_color(ColorWhen::Never, false));
         // Always without no_color is always on (independent of TTY)
         assert!(resolve_color(ColorWhen::Always, false));
+    }
+
+    #[test]
+    fn unknown_pandoc_backend_is_rejected() {
+        let cli = Cli::parse_from(["snapper", "--pandoc-backend", "bogus"]);
+        let config = ProjectConfig::default();
+        let err = build_format_config(&cli, &config, Format::Markdown, None)
+            .err()
+            .expect("unknown pandoc backend must fail");
+        assert!(
+            err.to_string().contains("unknown pandoc backend"),
+            "got {err}"
+        );
+    }
+
+    #[test]
+    fn should_skip_path_honors_diff_flag() {
+        let mut config = ProjectConfig::default();
+        config.ignore_patterns.push("*.md".to_string());
+        let cli = Cli::parse_from(["snapper", "--diff", "draft.md"]);
+        assert!(should_skip_path(Path::new("draft.md"), &cli, &config));
+    }
+
+    #[test]
+    fn resolve_format_accepts_plaintext_default_format() {
+        let mut config = ProjectConfig::default();
+        config.default_format = Some("plaintext".to_string());
+        assert_eq!(
+            resolve_format(None, None, &config).unwrap(),
+            Format::Plaintext
+        );
+        config.default_format = Some("bogus".to_string());
+        assert!(resolve_format(None, None, &config).is_err());
     }
 }

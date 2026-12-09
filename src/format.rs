@@ -24,7 +24,7 @@ impl Format {
     /// touch" (`.rs`, `.py`, no extension). `.txt` is plaintext; unknown
     /// extensions are not silently treated as prose.
     pub fn recognized_from_extension(ext: &str) -> Option<Self> {
-        match ext {
+        match ext.to_ascii_lowercase().as_str() {
             "org" => Some(Format::Org),
             "tex" | "latex" | "ltx" | "sty" | "cls" => Some(Format::Latex),
             "md" | "markdown" | "mkd" | "mdx" => Some(Format::Markdown),
@@ -79,7 +79,7 @@ impl Format {
     /// Extension aliases (`md`, `tex`, `typ`, `txt`) are accepted. An unknown
     /// name is `None` so a typo in a path rule can be reported.
     pub fn from_config_key(name: &str) -> Option<Self> {
-        match name {
+        match name.to_ascii_lowercase().as_str() {
             "org" => Some(Format::Org),
             "latex" | "tex" => Some(Format::Latex),
             "markdown" | "md" => Some(Format::Markdown),
@@ -168,5 +168,25 @@ mod tests {
         assert_eq!(Format::recognized_from_path(Path::new("main.rs")), None);
         assert_eq!(Format::recognized_from_path(Path::new("app.py")), None);
         assert_eq!(Format::recognized_from_path(Path::new("README")), None);
+    }
+
+    #[test]
+    fn extensions_and_config_keys_ignore_ascii_case() {
+        assert_eq!(
+            Format::recognized_from_path(Path::new("README.MD")),
+            Some(Format::Markdown)
+        );
+        assert_eq!(
+            Format::recognized_from_path(Path::new("PAPER.TEX")),
+            Some(Format::Latex)
+        );
+        assert_eq!(
+            Format::recognized_from_path(Path::new("DOC.ADOC")),
+            Some(Format::AsciiDoc)
+        );
+        assert_eq!(Format::recognized_from_extension("ASC"), None);
+        assert_eq!(Format::from_config_key("Plaintext"), Some(Format::Plaintext));
+        assert_eq!(Format::from_config_key("ORG"), Some(Format::Org));
+        assert_eq!(Format::from_config_key("AsciiDoc"), Some(Format::AsciiDoc));
     }
 }

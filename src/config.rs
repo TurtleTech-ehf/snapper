@@ -230,11 +230,26 @@ impl ProjectConfig {
 
     fn parse(toml_str: &str) -> Result<Self> {
         let config: ProjectConfig = toml::from_str(toml_str)?;
+        if let Some(ref name) = config.default_format
+            && crate::format::Format::from_config_key(name).is_none()
+        {
+            bail!(
+                "unknown format {name:?} in top-level `format` (expected org, latex, markdown, rst, typst, asciidoc, or plaintext)"
+            );
+        }
         for (index, rule) in config.paths.iter().enumerate() {
             let has_glob = rule.patterns().any(|pattern| !pattern.trim().is_empty());
             if !has_glob {
                 bail!(
                     "[[path]] rule {} has no glob (set `glob` or `globs` to a non-empty pattern)",
+                    index + 1
+                );
+            }
+            if let Some(ref name) = rule.format
+                && crate::format::Format::from_config_key(name).is_none()
+            {
+                bail!(
+                    "unknown format {name:?} in [[path]] rule {} (expected org, latex, markdown, rst, typst, asciidoc, or plaintext)",
                     index + 1
                 );
             }
@@ -439,9 +454,13 @@ impl ProjectConfig {
 
     #[cfg(any(feature = "cli", feature = "watch"))]
     pub fn is_ignored(&self, path: &Path) -> bool {
+        let candidates = self.relative_candidates(path);
         self.ignore_patterns.iter().any(|pattern| {
             Pattern::new(pattern).ok().is_some_and(|compiled| {
                 compiled.matches_path(path)
+                    || candidates
+                        .iter()
+                        .any(|cand| compiled.matches_path(Path::new(cand)))
                     || std::env::current_dir()
                         .ok()
                         .and_then(|cwd| path.strip_prefix(&cwd).ok())
@@ -1005,5 +1024,28 @@ ignore = true
         assert!(unsupported_glob_reason("docs/[abc]/*.md").is_some());
         assert!(unsupported_glob_reason("**.md").is_some());
         assert!(unsupported_glob_reason(r"docs/\*.md").is_some());
+    }
+
+    #[test]
+    fn unknown_format_is_rejected_on_parse() {
+        let err = ProjectConfig::parse("format = \"bogus\"\n").unwrap_err();
+        assert!(err.to_string().contains("unknown format"), "got {err}");
+        let err = ProjectConfig::parse("[[path]]\nglob = \"*.md\"\nformat = \"bogus\"\n")
+            .unwrap_err();
+        assert!(err.to_string().contains("unknown format"), "got {err}");
+    }
+
+    #[cfg(any(feature = "cli", feature = "watch"))]
+    #[test]
+    fn ignore_patterns_match_relative_to_config_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("docs/generated")).unwrap();
+        let file = root.join("docs/generated/api.md");
+        std::fs::write(&file, "One. Two.\n").unwrap();
+        let cfg_path = root.join(".snapperrc.toml");
+        std::fs::write(&cfg_path, "ignore = [\"docs/generated/*\"]\n").unwrap();
+        let config = ProjectConfig::load(&cfg_path).unwrap();
+        assert!(config.is_ignored(&file));
     }
 }
