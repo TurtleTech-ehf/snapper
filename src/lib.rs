@@ -35,6 +35,9 @@
 //! ```
 
 pub mod abbreviations;
+#[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
+#[doc(hidden)]
+pub mod app;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod changed;
 pub mod check;
