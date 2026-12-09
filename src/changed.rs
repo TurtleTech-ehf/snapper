@@ -162,11 +162,22 @@ pub fn changed_prose_files(base: &str) -> Result<Vec<PathBuf>> {
 /// is an error. The file's own toplevel is not enough: that would format a
 /// foreign repository as if it had been requested here.
 pub fn touch_for_path(base: &str, path: &Path) -> Result<Touch> {
-    validate_ref(base)?;
-    let abs = std::path::absolute(path)
-        .with_context(|| format!("failed to resolve {}", path.display()))?;
     let cwd = std::env::current_dir().context("failed to read the current directory")?;
-    let cwd_top = toplevel(&cwd)?;
+    touch_for_path_in(&cwd, base, path)
+}
+
+/// Like [`touch_for_path`], resolving relative paths and the enclosing git
+/// repository against `cwd` instead of the process working directory.
+pub fn touch_for_path_in(cwd: &Path, base: &str, path: &Path) -> Result<Touch> {
+    validate_ref(base)?;
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.join(path)
+    };
+    let abs = std::path::absolute(&joined)
+        .with_context(|| format!("failed to resolve {}", path.display()))?;
+    let cwd_top = toplevel(cwd)?;
     let file_start = abs.parent().unwrap_or(Path::new("."));
     let top = match toplevel(file_start) {
         Ok(top) if same_directory(&top, &cwd_top) => top,
@@ -1531,7 +1542,18 @@ index 111..222 100644
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("script.md");
         std::fs::write(&dest, "Two sentences. Here.\n").unwrap();
-        std::os::unix::fs::chown(&dest, None, Some(4)).unwrap();
+        let initial_gid = file_gid(&std::fs::metadata(&dest).unwrap());
+        if let Ok(output) = Command::new("id").arg("-G").output()
+            && output.status.success()
+        {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            for group in stdout.split_whitespace().filter_map(|s| s.parse::<u32>().ok()) {
+                if group != initial_gid && std::os::unix::fs::chown(&dest, None, Some(group)).is_ok()
+                {
+                    break;
+                }
+            }
+        }
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o7755)).unwrap();
         let before = std::fs::metadata(&dest).unwrap();
         let uid = file_uid(&before);
@@ -2042,11 +2064,16 @@ index 111..222 100644
     #[cfg(unix)]
     #[test]
     fn a_dangling_symlink_is_not_outside_the_repository() {
-        let root = std::env::current_dir().unwrap();
-        let dir = tempfile::tempdir_in(&root).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let init = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(init.success(), "git init failed");
         let link = dir.path().join("missing.md");
         std::os::unix::fs::symlink("no-such-target.md", &link).unwrap();
-        let err = touch_for_path("HEAD", &link).unwrap_err();
+        let err = touch_for_path_in(dir.path(), "HEAD", &link).unwrap_err();
         let text = format!("{err:#}");
         assert!(
             !text.contains("outside the git repository"),

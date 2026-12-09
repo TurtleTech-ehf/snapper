@@ -711,11 +711,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_canonicalize_failure_is_not_classified_as_outside() {
-        let root = std::env::current_dir().unwrap();
-        let dir = tempfile::tempdir_in(&root).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let init = process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(init.success(), "git init failed");
         let link = dir.path().join("missing.md");
         std::os::unix::fs::symlink("no-such-target.md", &link).unwrap();
-        let err = snapper_fmt::changed::touch_for_path("HEAD", &link).unwrap_err();
+        let err = snapper_fmt::changed::touch_for_path_in(dir.path(), "HEAD", &link).unwrap_err();
         assert!(
             !outside_repo(&err),
             "a canonicalize failure must not be skipped as outside, got {err:#}"
