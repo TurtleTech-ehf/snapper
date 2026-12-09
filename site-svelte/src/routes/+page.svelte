@@ -40,6 +40,18 @@
     })),
   );
 
+  // Falls back to English for keys a translation has not caught up on.
+  const tr = (key: string) => t[key] || I18N.en[key] || '';
+
+  const integrations = [
+    { name: 'VS Code', key: 'int_vscode', href: 'https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper' },
+    { name: 'Android', key: 'int_android', href: 'https://play.google.com/store/apps/details?id=us.turtletech.snapper' },
+    { name: 'Neovim', key: 'int_nvim', href: 'https://github.com/TurtleTech-ehf/snapper/tree/main/editors/nvim' },
+    { name: 'Vim', key: 'int_vim', href: 'https://github.com/TurtleTech-ehf/snapper/tree/main/editors/vim' },
+    { name: 'Obsidian', key: 'int_obsidian', href: 'https://github.com/TurtleTech-ehf/snapper/tree/main/editors/obsidian' },
+    { name: 'Word', key: 'int_word', href: 'https://github.com/TurtleTech-ehf/snapper/tree/main/editors/word' },
+  ];
+
   const installOptions = [
     {
       title: 'Cargo',
@@ -125,6 +137,26 @@
   </div>
 </section>
 
+<section class="integrations-section">
+  <div class="container">
+    <ScrollReveal>
+      <SectionHeader label={tr('int_label')} title={tr('int_title')} subtitle={tr('int_subtitle')} />
+    </ScrollReveal>
+    <ScrollReveal>
+      <ul class="integrations">
+        {#each integrations as item}
+          <li>
+            <a href={item.href}>
+              <span class="integration-name">{item.name}</span>
+              <span class="integration-desc">{tr(item.key)}</span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </ScrollReveal>
+  </div>
+</section>
+
 <section class="install-section">
   <div class="container">
     <ScrollReveal>
@@ -150,6 +182,42 @@
     border-top: 1px solid transparent;
     background-clip: padding-box;
     border-image: linear-gradient(90deg, transparent, rgba(0,77,64,0.15), transparent) 1;
+  }
+  .integrations-section {
+    background: var(--bg);
+  }
+  .integrations {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: 1rem;
+  }
+  .integrations a {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    height: 100%;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid rgba(0,77,64,0.15);
+    border-radius: 8px;
+    background: var(--cream-light);
+    color: var(--text);
+    text-decoration: none;
+    transition: border-color 0.18s ease;
+  }
+  .integrations a:hover,
+  .integrations a:focus-visible {
+    border-color: var(--primary);
+  }
+  .integration-name {
+    font-weight: 600;
+    color: var(--primary);
+  }
+  .integration-desc {
+    font-size: 0.9rem;
+    color: var(--text-muted);
   }
   .install-section {
     background: var(--bg);

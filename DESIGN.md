@@ -33,7 +33,7 @@ components:
 
 **Creative North Star: "The forest page"**
 
-(Inferred from `site/index.html`.) The static page sets its own custom properties: deep teal, coral, cream, and forest greens, with Atkinson Hyperlegible Next for text and JetBrains Mono for code.
+(Inferred from `site-svelte/`.) The landing page sets its own custom properties: deep teal, coral, cream, and forest greens, with Atkinson Hyperlegible Next for text and JetBrains Mono for code.
 
 **Key Characteristics:**
 
@@ -69,7 +69,7 @@ components:
 
 ## Layout
 
-`section` padding is `6rem 0` in `site/index.html`. The recorded spacing value is that same `6rem 0`.
+`section` padding is `6rem 0` in `site-svelte/`. The recorded spacing value is that same `6rem 0`.
 
 ## Shapes
 
@@ -85,7 +85,7 @@ The logo uses a 28px radius. Controls use 8px. Panels and the demo close at 12px
 
 ### Do:
 
-- **Do** keep `#004D40` and Atkinson Hyperlegible Next as written in `site/index.html`.
+- **Do** keep `#004D40` and Atkinson Hyperlegible Next as written in `site-svelte/`.
 
 ### Don't:
 

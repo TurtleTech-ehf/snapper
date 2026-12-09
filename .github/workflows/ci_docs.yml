@@ -62,38 +62,30 @@ jobs:
       - name: Check published documentation URLs
         run: pixi run -e docs python scripts/check_published_doc_urls.py
 
-      - name: Install SvelteKit deps and link ttech-ui
+      # One build path for CI and for a manual `pixi run -e docs deploy`:
+      # scripts/build_site.sh builds the landing page, docbld builds the
+      # docs, and site-assemble joins them in dist/.
+      - name: Build landing page, docs, and assemble site
         if: steps.ui.outputs.available == 'true'
+        env:
+          TTECH_UI_DIR: ${{ github.workspace }}/ttech-ui
+        run: pixi run -e docs site-assemble
+
+      - name: Build docs only
+        if: steps.ui.outputs.available != 'true'
         run: |
-          cd site-svelte
-          pixi run -e docs npm install --legacy-peer-deps
-          mkdir -p node_modules/@turtletech
-          rm -rf node_modules/@turtletech/ui
-          ln -sf ${{ github.workspace }}/ttech-ui node_modules/@turtletech/ui
-
-      - name: Build ttech-ui svelte output
-        if: steps.ui.outputs.available == 'true'
-        run: cd ${{ github.workspace }}/ttech-ui && npm run build:svelte
-
-      - name: Build SvelteKit landing page
-        if: steps.ui.outputs.available == 'true'
-        run: cd site-svelte && pixi run -e docs npm run build
-
-      - name: Build docs and assemble site
-        run: |
-          pixi run -e docs orgbld
           pixi run -e docs docbld
           mkdir -p dist
-          if [ -d site-svelte/build ]; then
-            cp -r site-svelte/build/* dist/
-            cp site/404.html dist/404.html
-          fi
           cp -r docs/build dist/docs
+
+      - name: Check the build left tracked files untouched
+        run: git diff --exit-code -- . ':!pixi.lock'
 
       - name: Deploy to Cloudflare Pages
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist/ --project-name=snapper --branch=main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: >-
+          pixi run -e docs npx --yes wrangler@4 pages deploy dist/
+          --project-name=snapper --branch=main --commit-dirty=true

@@ -31,10 +31,12 @@ version = ">=20"
 
 [feature.docs.tasks]
 orgbld = { cmd = "emacs --batch -l docs/export.el", description = "Export orgmode to RST" }
+po-update = { cmd = "./scripts/build_i18n_docs.sh --update-po", description = "Regenerate the is/pl translation catalogs, then build docs" }
 docbld = { cmd = "./scripts/build_i18n_docs.sh", description = "Build docs for all languages (en, is, pl)" }
 readme = { cmd = "./scripts/org_to_md.sh readme_src.org README.md", description = "Generate README.md from org source" }
-site-assemble = { cmd = "mkdir -p dist && cp -r site/* dist/ && cp -r docs/build dist/docs", depends-on = ["docbld"], description = "Assemble landing page + docs into dist/" }
-deploy = { cmd = "CLOUDFLARE_API_TOKEN=$(pass show turtletech/cloudflare/snapper-pages-token) CLOUDFLARE_ACCOUNT_ID=$(pass show turtletech/cloudflare/account-id) npx wrangler pages deploy dist/ --project-name=snapper --branch=main", depends-on = ["site-assemble"], description = "Build docs and deploy to Cloudflare Pages" }
+site-build = { cmd = "./scripts/build_site.sh", description = "Build the SvelteKit landing page (needs a ttech-ui checkout)" }
+site-assemble = { cmd = "rm -rf dist && mkdir -p dist && cp -r site-svelte/build/. dist/ && cp -r docs/build dist/docs", depends-on = ["docbld", "site-build"], description = "Assemble landing page + docs into dist/" }
+deploy = { cmd = "CLOUDFLARE_API_TOKEN=$(pass show turtletech/cloudflare/snapper-pages-token) CLOUDFLARE_ACCOUNT_ID=$(pass show turtletech/cloudflare/account-id) npx wrangler pages deploy dist/ --project-name=snapper --branch=main --commit-dirty=true", depends-on = ["site-assemble"], description = "Build docs and deploy to Cloudflare Pages" }
 
 [environments]
 dev = { features = ["dev"], solve-group = "default" }

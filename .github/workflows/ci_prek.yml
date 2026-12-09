@@ -48,5 +48,6 @@ jobs:
             '*.md'
             '*.org'
             'docs/orgmode/**/*.org'
-            'site/index.html'
+            'site-svelte/src/app.html'
+            'site-svelte/src/routes/+page.svelte'
           fail: false
