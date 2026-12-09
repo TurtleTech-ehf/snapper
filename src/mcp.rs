@@ -723,12 +723,9 @@ mod tests {
         params.format = "markdwon".to_string();
         let err = server
             .format_text(Parameters(params))
-            .expect_err("unknown format must be rejected");
-        assert!(
-            err.message.contains("markdwon"),
-            "got: {}",
-            err.message
-        );
+            .err()
+            .expect("unknown format must be rejected");
+        assert!(err.message.contains("markdwon"), "got: {}", err.message);
 
         let check_err = server
             .check_formatting(Parameters(CheckFormattingParams {
@@ -739,7 +736,8 @@ mod tests {
                 lowercase_starts: false,
                 path: None,
             }))
-            .expect_err("unknown format in check_formatting must be rejected");
+            .err()
+            .expect("unknown format in check_formatting must be rejected");
         assert!(
             check_err.message.contains("bogus"),
             "got: {}",
@@ -758,7 +756,8 @@ mod tests {
             params.range = Some(bad);
             let err = server
                 .format_text(Parameters(params))
-                .expect_err("invalid line range must be rejected");
+                .err()
+                .expect("invalid line range must be rejected");
             assert!(
                 err.message.contains("invalid line range"),
                 "got: {}",
