@@ -1,1 +1,0 @@
-The render check no longer rejects a list item or blockquote that ends the file without a final newline.

@@ -2,7 +2,7 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
-## Unreleased
+## v0.12.0 - 2026-12-08
 #### Features
 - (**cli** / **check**) `--changed` limits check, diff, and reflow to paragraphs that contain a line added or modified since a git ref
 - (**config**) `[[path]]` rules set width, breaks, abbreviations, format, and ignore for the first matching glob
@@ -30,6 +30,15 @@ All notable changes to this project will be documented in this file. See [conven
 - (**config**) unknown keys and a `[[path]]` rule with no glob are errors; `./` and a trailing `/` are normalized; symlinks match; MCP and WASM use the same ignore matcher
 - (**asciidoc**) keep `+` continuations, hard breaks, styled paragraphs, numbered lists, and exact listing closers; `.asc` is not AsciiDoc
 - (**asciidoc**) `[%hardbreaks]`, `[source]` on an open block, a tab hard break, and `link:…[a. b]` stay intact; `.asc` is not plaintext in the language server or WASM
+- (**lsp**) document formatting covers a trailing newline, so a second format no longer appends another one (#537)
+- (**check**) the render check accepts a list item or blockquote that ends the file without a final newline (#538)
+- (**core**) a multibyte character before a reported offset no longer panics the line lookup (#547)
+- (**markdown**) a long paragraph is reflowed in a single linear pass
+- (**mcp**) the server builds without the `lsp` feature
+- (**cli**) format, config, output, git-diff, files, and init argument handling reject inconsistent input instead of guessing
+- (**docs**) translated pages publish canonical, hreflang, and sitemap URLs that match their deployed paths
+- (**site**) the deployed site serves the custom 404 page
+- (**word**) `icon-32.png` is 32x32
 
 - - -
 ## v0.11.10 - 2026-10-11

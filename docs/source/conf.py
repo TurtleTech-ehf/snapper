@@ -5,7 +5,7 @@ from xml.etree import ElementTree
 project = "snapper"
 copyright = '2026--present, <a href="https://rgoswami.me">Rohit Goswami</a>'
 author = "Rohit Goswami"
-release = "0.11.10"
+release = "0.12.0"
 html_logo = "../../branding/logo/snapper_logo.png"
 
 extensions = [

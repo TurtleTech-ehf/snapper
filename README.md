@@ -270,7 +270,7 @@ Configuration guide (org source in-tree): `docs/orgmode/howto/mcp-integration.or
 ## Pre-commit hook
 
     - repo: https://github.com/TurtleTech-ehf/snapper
-      rev: v0.11.10
+      rev: v0.12.0
       hooks:
         - id: snapper
 
