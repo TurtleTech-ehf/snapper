@@ -100,8 +100,15 @@ fn default_format() -> String {
     "plaintext".to_string()
 }
 
-fn parse_format(s: &str) -> Format {
-    Format::from_extension(s)
+fn parse_format(s: &str) -> Result<Format, rmcp::ErrorData> {
+    Format::from_config_key(s).ok_or_else(|| {
+        rmcp::ErrorData::invalid_params(
+            format!(
+                "unknown format {s:?} (expected org, latex, markdown, rst, typst, asciidoc, or plaintext)"
+            ),
+            None,
+        )
+    })
 }
 
 /// Load `.snapperrc.toml` from `path`'s directory and apply the CLI skip.
@@ -220,7 +227,7 @@ impl SnapperMcpServer {
                 formatted: params.text,
             }));
         }
-        let format = parse_format(&params.format);
+        let format = parse_format(&params.format)?;
         let config = make_config(
             format,
             params.max_width,
@@ -229,6 +236,15 @@ impl SnapperMcpServer {
             params.lowercase_starts,
         );
         let result = if let Some(range) = params.range {
+            if range.start == 0 || range.end < range.start {
+                return Err(rmcp::ErrorData::invalid_params(
+                    format!(
+                        "invalid line range {}..={}: lines are 1-indexed and start must be <= end",
+                        range.start, range.end
+                    ),
+                    None,
+                ));
+            }
             crate::format_range(&params.text, &config, range.start, range.end)
         } else {
             crate::format_text(&params.text, &config)
@@ -244,7 +260,7 @@ impl SnapperMcpServer {
 
     #[tool(
         name = "detect_format",
-        description = "Detect the document format. A recognized path extension wins. Otherwise the whole text is scored outside closed fences. Returns one of: org, latex, markdown, rst, typst, plaintext."
+        description = "Detect the document format. A recognized path extension wins. Otherwise the whole text is scored outside closed fences. Returns one of: org, latex, markdown, rst, typst, asciidoc, plaintext."
     )]
     fn detect_format(
         &self,
@@ -273,7 +289,7 @@ impl SnapperMcpServer {
                 diagnostics: vec![],
             }));
         }
-        let format = parse_format(&params.format);
+        let format = parse_format(&params.format)?;
         let config = make_config(
             format,
             params.max_width,
@@ -281,8 +297,12 @@ impl SnapperMcpServer {
             params.clause_breaks,
             params.lowercase_starts,
         );
-        let splitter = crate::build_splitter(&config).unwrap();
-        let would = would_reformat(&params.text, &config).unwrap_or(true);
+        let splitter = crate::build_splitter(&config).map_err(|e| {
+            rmcp::ErrorData::internal_error(format!("failed to build sentence splitter: {e}"), None)
+        })?;
+        let would = would_reformat(&params.text, &config).map_err(|e| {
+            rmcp::ErrorData::internal_error(format!("formatting check failed: {e}"), None)
+        })?;
         let threshold = resolve_long_threshold(params.max_width, None);
         let diagnostics = collect_diagnostics(
             &params.text,
@@ -319,11 +339,13 @@ impl SnapperMcpServer {
     fn split_sentences(
         &self,
         Parameters(params): Parameters<SplitSentencesParams>,
-    ) -> Json<SplitSentencesResult> {
+    ) -> Result<Json<SplitSentencesResult>, rmcp::ErrorData> {
         let config = FormatConfig::default();
-        let splitter = crate::build_splitter(&config).unwrap();
+        let splitter = crate::build_splitter(&config).map_err(|e| {
+            rmcp::ErrorData::internal_error(format!("failed to build sentence splitter: {e}"), None)
+        })?;
         let sentences = splitter.split(&params.text);
-        Json(SplitSentencesResult { sentences })
+        Ok(Json(SplitSentencesResult { sentences }))
     }
 }
 
@@ -336,16 +358,7 @@ impl ServerHandler for SnapperMcpServer {}
 // -- Helpers --
 
 fn format_name(f: Format) -> String {
-    match f {
-        Format::Org => "org",
-        Format::Latex => "latex",
-        Format::Markdown => "markdown",
-        Format::Rst => "rst",
-        Format::Plaintext => "plaintext",
-        Format::Typst => "typst",
-        Format::AsciiDoc => "asciidoc",
-    }
-    .to_string()
+    f.config_key().to_string()
 }
 
 /// Run the MCP server on stdin/stdout.
@@ -701,5 +714,78 @@ mod tests {
             path: None,
         }));
         assert_eq!(prose.0.format, "plaintext");
+    }
+
+    #[test]
+    fn format_text_and_check_reject_unknown_format() {
+        let server = SnapperMcpServer::new();
+        let mut params = plaintext("One. Two.\n");
+        params.format = "markdwon".to_string();
+        let err = server
+            .format_text(Parameters(params))
+            .expect_err("unknown format must be rejected");
+        assert!(
+            err.message.contains("markdwon"),
+            "got: {}",
+            err.message
+        );
+
+        let check_err = server
+            .check_formatting(Parameters(CheckFormattingParams {
+                text: "One. Two.\n".to_string(),
+                format: "bogus".to_string(),
+                max_width: 0,
+                clause_breaks: false,
+                lowercase_starts: false,
+                path: None,
+            }))
+            .expect_err("unknown format in check_formatting must be rejected");
+        assert!(
+            check_err.message.contains("bogus"),
+            "got: {}",
+            check_err.message
+        );
+    }
+
+    #[test]
+    fn format_text_rejects_invalid_line_range() {
+        let server = SnapperMcpServer::new();
+        for bad in [
+            LineRange { start: 0, end: 1 },
+            LineRange { start: 3, end: 2 },
+        ] {
+            let mut params = plaintext("One. Two.\nThree.\nFour.\n");
+            params.range = Some(bad);
+            let err = server
+                .format_text(Parameters(params))
+                .expect_err("invalid line range must be rejected");
+            assert!(
+                err.message.contains("invalid line range"),
+                "got: {}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
+    fn detect_format_description_mentions_asciidoc_and_detects_adoc() {
+        let server = SnapperMcpServer::new();
+        let tool = server
+            .tool_router
+            .list_all()
+            .into_iter()
+            .find(|t| t.name == "detect_format")
+            .expect("detect_format tool");
+        let desc = tool.description.as_deref().unwrap_or("");
+        assert!(
+            desc.contains("asciidoc"),
+            "detect_format description must list asciidoc: {desc}"
+        );
+
+        let detected = server.detect_format(Parameters(DetectFormatParams {
+            text: "= Title\n\nBody.\n".to_string(),
+            path: Some("guide.adoc".to_string()),
+        }));
+        assert_eq!(detected.0.format, "asciidoc");
     }
 }
