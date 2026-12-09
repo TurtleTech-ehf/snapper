@@ -220,14 +220,8 @@ mod tests {
         let file = dir.path().join("doc.md");
         std::fs::write(&file, "One. Two.\n").unwrap();
 
-        let err = run_watch(
-            &[file.display().to_string()],
-            None,
-            Some(&cfg),
-            true,
-            false,
-        )
-        .expect_err("malformed config must fail run_watch");
+        let err = run_watch(&[file.display().to_string()], None, Some(&cfg), true, false)
+            .expect_err("malformed config must fail run_watch");
         assert!(
             err.to_string().contains("max_wdith") || err.to_string().contains("unknown field"),
             "got: {err:#}"

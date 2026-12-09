@@ -363,18 +363,17 @@ fn protect_escaped_terminators(text: &str, placeholders: &mut Vec<String>) -> St
             while i + n < bytes.len() && bytes[i + n] == b'\\' {
                 n += 1;
             }
-            if n % 2 == 1 {
-                if let Some(&punct) = bytes.get(i + n) {
-                    if matches!(punct, b'.' | b'!' | b'?') {
-                        let pairs = n - 1;
-                        out.push_str(&text[i..i + pairs]);
-                        let start = i + pairs;
-                        let end = i + n + 1;
-                        push_placeholder(&mut out, placeholders, &text[start..end]);
-                        i = end;
-                        continue;
-                    }
-                }
+            if n % 2 == 1
+                && let Some(&punct) = bytes.get(i + n)
+                && matches!(punct, b'.' | b'!' | b'?')
+            {
+                let pairs = n - 1;
+                out.push_str(&text[i..i + pairs]);
+                let start = i + pairs;
+                let end = i + n + 1;
+                push_placeholder(&mut out, placeholders, &text[start..end]);
+                i = end;
+                continue;
             }
             out.push_str(&text[i..i + n]);
             i += n;
@@ -450,12 +449,12 @@ fn protect_latex_verbatim(
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < text.len() {
-        if bytes[i] == b'\\' {
-            if let Some(end) = latex_verb_span_end_with(text, i, extra_verbatim_commands) {
-                push_placeholder(&mut out, placeholders, &text[i..end]);
-                i = end;
-                continue;
-            }
+        if bytes[i] == b'\\'
+            && let Some(end) = latex_verb_span_end_with(text, i, extra_verbatim_commands)
+        {
+            push_placeholder(&mut out, placeholders, &text[i..end]);
+            i = end;
+            continue;
         }
         let ch = text[i..].chars().next().expect("i is in range");
         out.push(ch);
@@ -1464,10 +1463,10 @@ fn line_end(text: &str, from: usize) -> usize {
 /// `\Verb` so `\VerbatimInput` is not `\Verb` plus leftover letters.
 fn verbatiminput_cs_name(tail: &str) -> Option<&'static str> {
     for name in ["BVerbatimInput", "LVerbatimInput", "VerbatimInput"] {
-        if let Some(after) = tail.strip_prefix(name) {
-            if !after.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                return Some(name);
-            }
+        if let Some(after) = tail.strip_prefix(name)
+            && !after.starts_with(|c: char| c.is_ascii_alphabetic())
+        {
+            return Some(name);
         }
     }
     None
@@ -2198,10 +2197,10 @@ pub(crate) fn fvextra_buffer_leftover_cs_name(tail: &str) -> Option<&'static str
 /// separate leftover. No `*` form.
 pub(crate) fn sagetex_inline_cs_name(tail: &str) -> Option<&'static str> {
     for name in ["sageplot", "sagestr"] {
-        if let Some(after) = tail.strip_prefix(name) {
-            if !after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '*') {
-                return Some(name);
-            }
+        if let Some(after) = tail.strip_prefix(name)
+            && !after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '*')
+        {
+            return Some(name);
         }
     }
     None
@@ -2338,10 +2337,10 @@ pub(crate) fn pytx_inline_cs_name(tail: &str) -> Option<&'static str> {
         "rs",
         "R",
     ] {
-        if let Some(after) = tail.strip_prefix(name) {
-            if !after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '*') {
-                return Some(name);
-            }
+        if let Some(after) = tail.strip_prefix(name)
+            && !after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '*')
+        {
+            return Some(name);
         }
     }
     None
@@ -2360,10 +2359,10 @@ fn inputpy_cs_name(tail: &str) -> Option<&'static str> {
         "inputsympy",
         "inputpy",
     ] {
-        if let Some(after) = tail.strip_prefix(name) {
-            if !after.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                return Some(name);
-            }
+        if let Some(after) = tail.strip_prefix(name)
+            && !after.starts_with(|c: char| c.is_ascii_alphabetic())
+        {
+            return Some(name);
         }
     }
     None
@@ -2379,10 +2378,10 @@ fn pitoninputfile_cs_name(tail: &str) -> Option<(&'static str, VerbKind)> {
         ("PitonInputFileF", VerbKind::PitonInputFileT),
         ("PitonInputFile", VerbKind::PitonInputFile),
     ] {
-        if let Some(after) = tail.strip_prefix(name) {
-            if !after.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                return Some((name, kind));
-            }
+        if let Some(after) = tail.strip_prefix(name)
+            && !after.starts_with(|c: char| c.is_ascii_alphabetic())
+        {
+            return Some((name, kind));
         }
     }
     None
@@ -2747,12 +2746,11 @@ fn org_inline_object_start(text: &str, at: usize) -> bool {
     if prev.is_alphanumeric() {
         return false;
     }
-    if prev == '_' {
-        if let Some(before) = prevs.next() {
-            if before.is_alphanumeric() {
-                return false;
-            }
-        }
+    if prev == '_'
+        && let Some(before) = prevs.next()
+        && before.is_alphanumeric()
+    {
+        return false;
     }
     true
 }
@@ -2830,10 +2828,11 @@ fn org_inline_call_span_end(text: &str, at: usize) -> Option<usize> {
         return None;
     }
     i = org_scan_lists(text, i, b'(', b')')?;
-    if i < bytes.len() && bytes[i] == b'[' {
-        if let Some(end) = org_scan_lists(text, i, b'[', b']') {
-            i = end;
-        }
+    if i < bytes.len()
+        && bytes[i] == b'['
+        && let Some(end) = org_scan_lists(text, i, b'[', b']')
+    {
+        i = end;
     }
     Some(i)
 }
@@ -2926,12 +2925,12 @@ fn protect_paired_spans(text: &str, placeholders: &mut Vec<String>) -> String {
                 i = end;
                 continue;
             }
-        } else if bytes[i] == b'*' {
-            if let Some(end) = find_md_emphasis_span(text, i) {
-                push_placeholder(&mut out, placeholders, &text[i..end]);
-                i = end;
-                continue;
-            }
+        } else if bytes[i] == b'*'
+            && let Some(end) = find_md_emphasis_span(text, i)
+        {
+            push_placeholder(&mut out, placeholders, &text[i..end]);
+            i = end;
+            continue;
         }
         let ch = text[i..].chars().next().expect("i is in range");
         out.push(ch);
@@ -2945,12 +2944,12 @@ fn protect_typst_inline(text: &str, placeholders: &mut Vec<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < text.len() {
-        if let Some(end) = crate::parser::typst::typst_protected_span_end(text, i) {
-            if end > i {
-                push_placeholder(&mut out, placeholders, &text[i..end]);
-                i = end;
-                continue;
-            }
+        if let Some(end) = crate::parser::typst::typst_protected_span_end(text, i)
+            && end > i
+        {
+            push_placeholder(&mut out, placeholders, &text[i..end]);
+            i = end;
+            continue;
         }
         let ch = text[i..].chars().next().expect("i is in range");
         out.push(ch);
@@ -3019,11 +3018,11 @@ fn find_org_paired_span_post(
             return None;
         }
         // Markdown code can hold `=` / `~`; those are not Org closers.
-        if ch == '`' {
-            if let Some(end) = find_md_code_span(text, j) {
-                j = end;
-                continue;
-            }
+        if ch == '`'
+            && let Some(end) = find_md_code_span(text, j)
+        {
+            j = end;
+            continue;
         }
         if ch == marker && j > after_open {
             let prev = text[..j].chars().next_back()?;
@@ -3073,7 +3072,7 @@ fn find_md_emphasis_span(text: &str, open_at: usize) -> Option<usize> {
             let c_after = md_edge_char(text, j + m, true);
             let (c_left, c_right) = md_flanking(c_before, c_after);
             let can_close = c_right && (!c_left || is_md_punctuation(c_after));
-            let three_ok = ((n + m) % 3 != 0) || (n % 3 == 0);
+            let three_ok = !(n + m).is_multiple_of(3) || n.is_multiple_of(3);
             if can_close && three_ok && j > open_at + n {
                 return Some(j + m);
             }
@@ -3219,14 +3218,13 @@ pub(crate) fn atomic_inline_spans_in_format(
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < text.len() {
-        if format == Some(Format::Typst) {
-            if let Some(end) = crate::parser::typst::typst_protected_span_end(text, i) {
-                if end > i {
-                    spans.push((i, end));
-                    i = end;
-                    continue;
-                }
-            }
+        if format == Some(Format::Typst)
+            && let Some(end) = crate::parser::typst::typst_protected_span_end(text, i)
+            && end > i
+        {
+            spans.push((i, end));
+            i = end;
+            continue;
         }
         if let Some(end) = rst_substitution_ref_span_end(text, i) {
             spans.push((i, end));
@@ -3465,13 +3463,12 @@ fn merge_attached_placeholder_breaks<'a>(text: &'a str, segments: Vec<&'a str>) 
     for seg in segments {
         let start = byte_offset(text, seg);
         let end = start + seg.len();
-        if let Some(prev) = ranges.last_mut() {
-            if prev.1 == start
-                && attached_placeholder_break_is_false(&text[prev.0..prev.1], &text[start..end])
-            {
-                prev.1 = end;
-                continue;
-            }
+        if let Some(prev) = ranges.last_mut()
+            && prev.1 == start
+            && attached_placeholder_break_is_false(&text[prev.0..prev.1], &text[start..end])
+        {
+            prev.1 = end;
+            continue;
         }
         ranges.push((start, end));
     }
@@ -3691,16 +3688,15 @@ pub(crate) fn reattach_leading_closer_runs(segments: Vec<String>) -> Vec<String>
         if trimmed.is_empty() {
             continue;
         }
-        if !line_before {
-            if let Some((run, rest)) = leading_closer_run(trimmed) {
-                if let Some(prev) = out.last_mut() {
-                    prev.push_str(run);
-                    if !rest.is_empty() {
-                        out.push(rest.to_string());
-                    }
-                    continue;
-                }
+        if !line_before
+            && let Some((run, rest)) = leading_closer_run(trimmed)
+            && let Some(prev) = out.last_mut()
+        {
+            prev.push_str(run);
+            if !rest.is_empty() {
+                out.push(rest.to_string());
             }
+            continue;
         }
         out.push(trimmed.to_string());
     }
@@ -3863,13 +3859,13 @@ fn markup_terminator_at(head: &str) -> Option<usize> {
         if end == 0 {
             return None;
         }
-        if bytes[end - 1] == b')' {
-            if let Some(open) = head[..end].rfind("](") {
-                let dest = &head[open + 2..end];
-                if dest.ends_with(')') && !dest[..dest.len() - 1].contains(')') {
-                    end = open;
-                    continue;
-                }
+        if bytes[end - 1] == b')'
+            && let Some(open) = head[..end].rfind("](")
+        {
+            let dest = &head[open + 2..end];
+            if dest.ends_with(')') && !dest[..dest.len() - 1].contains(')') {
+                end = open;
+                continue;
             }
         }
         let ch = head[..end].chars().next_back()?;
@@ -3914,15 +3910,15 @@ fn punct_inside_code_span(text: &str, at: usize) -> bool {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < text.len() && i <= at {
-        if bytes[i] == b'`' {
-            if let Some(end) = find_md_code_span(text, i) {
-                if i < at && at < end {
-                    return true;
-                }
-                if end > i {
-                    i = end;
-                    continue;
-                }
+        if bytes[i] == b'`'
+            && let Some(end) = find_md_code_span(text, i)
+        {
+            if i < at && at < end {
+                return true;
+            }
+            if end > i {
+                i = end;
+                continue;
             }
         }
         let ch = text[i..].chars().next().expect("i is in range");
@@ -4032,25 +4028,25 @@ fn split_double_bang_then_letter(segments: Vec<String>) -> Vec<String> {
         let mut start = 0;
         let mut idx = 0;
         while idx + 1 < chars.len() {
-            if chars[idx].1 == '!' && chars[idx + 1].1 == '!' {
-                if let Some(&(off, ch)) = chars.get(idx + 2) {
-                    if ch.is_alphabetic() {
-                        let prev = idx.checked_sub(1).map(|i| chars[i].1);
-                        let quote_before = matches!(
-                            prev,
-                            Some('"' | '\'' | '\u{201C}' | '\u{2018}' | '\u{00AB}')
-                        );
-                        // Probe the whole segment. A suffix after an earlier
-                        // `!!` split would drop openers that are still open
-                        // (`"""(!!a(')!!a'`), so the next pass would split
-                        // a bang this pass kept.
-                        if !quote_before && !wrap_closes_after_bang(&seg, off) {
-                            out.push(seg[start..off].to_string());
-                            start = off;
-                            idx += 2;
-                            continue;
-                        }
-                    }
+            if chars[idx].1 == '!'
+                && chars[idx + 1].1 == '!'
+                && let Some(&(off, ch)) = chars.get(idx + 2)
+                && ch.is_alphabetic()
+            {
+                let prev = idx.checked_sub(1).map(|i| chars[i].1);
+                let quote_before = matches!(
+                    prev,
+                    Some('"' | '\'' | '\u{201C}' | '\u{2018}' | '\u{00AB}')
+                );
+                // Probe the whole segment. A suffix after an earlier
+                // `!!` split would drop openers that are still open
+                // (`"""(!!a(')!!a'`), so the next pass would split
+                // a bang this pass kept.
+                if !quote_before && !wrap_closes_after_bang(&seg, off) {
+                    out.push(seg[start..off].to_string());
+                    start = off;
+                    idx += 2;
+                    continue;
                 }
             }
             idx += 1;
@@ -4492,10 +4488,10 @@ fn is_abbreviation_ending(
         return true;
     }
 
-    if let Some(re) = extra {
-        if re.is_match(before_dot) {
-            return true;
-        }
+    if let Some(re) = extra
+        && re.is_match(before_dot)
+    {
+        return true;
     }
 
     false

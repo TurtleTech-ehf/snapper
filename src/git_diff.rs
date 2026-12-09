@@ -175,10 +175,7 @@ fn run_git_diff_in(
                     &format!("a/{}", tmp.path().display()),
                     &format!("a/{label} ({git_ref})"),
                 )
-                .replace(
-                    &format!("b/{}", disk_path.display()),
-                    &format!("b/{label}"),
-                );
+                .replace(&format!("b/{}", disk_path.display()), &format!("b/{label}"));
             print!("{display}");
             any_diff = true;
         }
@@ -226,7 +223,11 @@ mod tests {
         run_git(&["add", "docs/guide.md"]);
         run_git(&["commit", "-q", "-m", "initial"]);
 
-        std::fs::write(root.join("docs/guide.md"), "First sentence.\nSecond sentence.\n").unwrap();
+        std::fs::write(
+            root.join("docs/guide.md"),
+            "First sentence.\nSecond sentence.\n",
+        )
+        .unwrap();
 
         let sub = root.join("docs");
         assert!(

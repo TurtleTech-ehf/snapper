@@ -189,16 +189,16 @@ mod dynamic {
             }
         }
         // Same directory as the running executable (Windows packaging: DLL beside .exe).
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                for name in [
-                    "snapper_pandoc.dll",
-                    "libsnapper_pandoc.dll",
-                    "libsnapper_pandoc.so",
-                    "libsnapper_pandoc.dylib",
-                ] {
-                    paths.push(dir.join(name));
-                }
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            for name in [
+                "snapper_pandoc.dll",
+                "libsnapper_pandoc.dll",
+                "libsnapper_pandoc.so",
+                "libsnapper_pandoc.dylib",
+            ] {
+                paths.push(dir.join(name));
             }
         }
         for name in [
@@ -249,10 +249,10 @@ mod dynamic {
                 if p.is_file() && p.file_name().and_then(|s| s.to_str()) == Some(name) {
                     return Some(p);
                 }
-                if p.is_dir() {
-                    if let Some(found) = walk(&p, name, depth + 1) {
-                        return Some(found);
-                    }
+                if p.is_dir()
+                    && let Some(found) = walk(&p, name, depth + 1)
+                {
+                    return Some(found);
                 }
             }
             None

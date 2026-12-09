@@ -63,14 +63,12 @@ pub fn reflow_code_body(
     let _ = lang;
 
     let after_comment_reflow = reflow_comments(body, cfg, splitter);
-    if format_code {
-        if let Some(ref argv) = cfg.formatter {
-            match run_formatter(&after_comment_reflow, argv) {
-                Ok(out) => return out,
-                Err(diag) => {
-                    eprintln!("snapper: {diag}");
-                    return after_comment_reflow;
-                }
+    if format_code && let Some(ref argv) = cfg.formatter {
+        match run_formatter(&after_comment_reflow, argv) {
+            Ok(out) => return out,
+            Err(diag) => {
+                eprintln!("snapper: {diag}");
+                return after_comment_reflow;
             }
         }
     }
@@ -103,111 +101,107 @@ fn reflow_comments(body: &str, cfg: &CodeLang, splitter: &dyn SentenceSplitter) 
 
         if let Some(ref pair) = cfg.block_comment {
             let [open, close] = [pair[0].as_str(), pair[1].as_str()];
-            if !open.is_empty() {
-                if let Some((indent, after_open)) = split_at_marker(line.text, open) {
-                    let trimmed_after = after_open.trim_start();
-                    if !close.is_empty() {
-                        if let Some(idx) = find_close(trimmed_after, close, cfg) {
-                            let interior = &trimmed_after[..idx];
-                            emit_block_comment(&mut out, indent, open, close, interior, splitter);
-                            i += 1;
-                            continue;
-                        }
-                    }
-                    let mut interior = after_open.to_string();
-                    let mut close_indent: Option<String> = None;
-                    let mut closed_at = None;
-                    for (j, next) in lines.iter().enumerate().skip(i + 1) {
-                        if let Some(idx) = find_close(next.text, close, cfg) {
-                            let pre = &next.text[..idx];
-                            let pre_trim = pre.trim();
-                            if !pre_trim.is_empty() {
-                                if !interior.is_empty() && !interior.ends_with(' ') {
-                                    interior.push(' ');
-                                }
-                                interior.push_str(pre_trim);
-                            }
-                            close_indent = Some(
-                                next.text[..next.text.len() - next.text.trim_start().len()]
-                                    .to_string(),
-                            );
-                            closed_at = Some(j);
-                            break;
-                        }
-                        let stripped = next.text.trim_start();
-                        let stripped = stripped
-                            .strip_prefix("* ")
-                            .or_else(|| stripped.strip_prefix('*'))
-                            .unwrap_or(stripped);
-                        if !interior.is_empty() && !interior.ends_with(' ') {
-                            interior.push(' ');
-                        }
-                        interior.push_str(stripped.trim());
-                    }
-                    if let Some(j) = closed_at {
-                        let ci = close_indent.unwrap_or_else(|| indent.to_string());
-                        emit_block_comment_multi(
-                            &mut out,
-                            indent,
-                            open,
-                            close,
-                            &ci,
-                            interior.trim(),
-                            splitter,
-                        );
-                        i = j + 1;
-                        continue;
-                    }
-                    // Unterminated: copy original slices through EOF.
-                    for keep in &lines[i..] {
-                        out.push_str(&body[keep.start..keep.end]);
-                    }
-                    break;
+            if !open.is_empty()
+                && let Some((indent, after_open)) = split_at_marker(line.text, open)
+            {
+                let trimmed_after = after_open.trim_start();
+                if !close.is_empty()
+                    && let Some(idx) = find_close(trimmed_after, close, cfg)
+                {
+                    let interior = &trimmed_after[..idx];
+                    emit_block_comment(&mut out, indent, open, close, interior, splitter);
+                    i += 1;
+                    continue;
                 }
+                let mut interior = after_open.to_string();
+                let mut close_indent: Option<String> = None;
+                let mut closed_at = None;
+                for (j, next) in lines.iter().enumerate().skip(i + 1) {
+                    if let Some(idx) = find_close(next.text, close, cfg) {
+                        let pre = &next.text[..idx];
+                        let pre_trim = pre.trim();
+                        if !pre_trim.is_empty() {
+                            if !interior.is_empty() && !interior.ends_with(' ') {
+                                interior.push(' ');
+                            }
+                            interior.push_str(pre_trim);
+                        }
+                        close_indent = Some(
+                            next.text[..next.text.len() - next.text.trim_start().len()].to_string(),
+                        );
+                        closed_at = Some(j);
+                        break;
+                    }
+                    let stripped = next.text.trim_start();
+                    let stripped = stripped
+                        .strip_prefix("* ")
+                        .or_else(|| stripped.strip_prefix('*'))
+                        .unwrap_or(stripped);
+                    if !interior.is_empty() && !interior.ends_with(' ') {
+                        interior.push(' ');
+                    }
+                    interior.push_str(stripped.trim());
+                }
+                if let Some(j) = closed_at {
+                    let ci = close_indent.unwrap_or_else(|| indent.to_string());
+                    emit_block_comment_multi(
+                        &mut out,
+                        indent,
+                        open,
+                        close,
+                        &ci,
+                        interior.trim(),
+                        splitter,
+                    );
+                    i = j + 1;
+                    continue;
+                }
+                // Unterminated: copy original slices through EOF.
+                for keep in &lines[i..] {
+                    out.push_str(&body[keep.start..keep.end]);
+                }
+                break;
             }
         }
 
-        if let Some(ref marker) = cfg.line_comment {
-            if let Some((indent, marker, rest)) = strip_line_comment(line.text, marker) {
-                let prose = rest.trim();
-                if prose.is_empty() {
-                    out.push_str(slice);
-                    i += 1;
-                    continue;
-                }
-                let sentences = splitter.split(prose);
-                if sentences.len() <= 1 {
-                    out.push_str(slice);
-                    i += 1;
-                    continue;
-                }
-                for (k, s) in sentences.iter().enumerate() {
-                    out.push_str(indent);
-                    out.push_str(marker);
-                    out.push(' ');
-                    out.push_str(s);
-                    if k + 1 < sentences.len() {
-                        out.push('\n');
-                    } else {
-                        out.push_str(
-                            &body[line.terminator_span().start..line.terminator_span().end],
-                        );
-                    }
-                }
+        if let Some(ref marker) = cfg.line_comment
+            && let Some((indent, marker, rest)) = strip_line_comment(line.text, marker)
+        {
+            let prose = rest.trim();
+            if prose.is_empty() {
+                out.push_str(slice);
                 i += 1;
                 continue;
             }
-        }
-
-        if let Some(ref marker) = cfg.line_comment {
-            if let Some(at) = trailing_comment_at(line.text, marker, cfg) {
-                if let Some(rewritten) = rewrite_trailing(line.text, at, marker, splitter) {
-                    out.push_str(&rewritten);
+            let sentences = splitter.split(prose);
+            if sentences.len() <= 1 {
+                out.push_str(slice);
+                i += 1;
+                continue;
+            }
+            for (k, s) in sentences.iter().enumerate() {
+                out.push_str(indent);
+                out.push_str(marker);
+                out.push(' ');
+                out.push_str(s);
+                if k + 1 < sentences.len() {
+                    out.push('\n');
+                } else {
                     out.push_str(&body[line.terminator_span().start..line.terminator_span().end]);
-                    i += 1;
-                    continue;
                 }
             }
+            i += 1;
+            continue;
+        }
+
+        if let Some(ref marker) = cfg.line_comment
+            && let Some(at) = trailing_comment_at(line.text, marker, cfg)
+            && let Some(rewritten) = rewrite_trailing(line.text, at, marker, splitter)
+        {
+            out.push_str(&rewritten);
+            out.push_str(&body[line.terminator_span().start..line.terminator_span().end]);
+            i += 1;
+            continue;
         }
 
         out.push_str(slice);
@@ -243,15 +237,15 @@ fn check_pragma_for(line: &str, cfg: &CodeLang) -> Option<bool> {
         return Some(b);
     }
     let trimmed = line.trim();
-    if let Some(ref marker) = cfg.line_comment {
-        if let Some(rest) = trimmed.strip_prefix(marker.as_str()) {
-            let rest = rest.trim();
-            if rest == "snapper:off" {
-                return Some(false);
-            }
-            if rest == "snapper:on" {
-                return Some(true);
-            }
+    if let Some(ref marker) = cfg.line_comment
+        && let Some(rest) = trimmed.strip_prefix(marker.as_str())
+    {
+        let rest = rest.trim();
+        if rest == "snapper:off" {
+            return Some(false);
+        }
+        if rest == "snapper:on" {
+            return Some(true);
         }
     }
     None

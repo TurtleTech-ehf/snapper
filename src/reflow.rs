@@ -528,12 +528,14 @@ fn thematic_or_setext_token(text: &str) -> bool {
     }
     // Spaced CM 4.1 prefix (`_ _ _ extra`) so wrap does not start an HR.
     let mut toks = text.split_whitespace();
-    if let (Some(a), Some(b), Some(c)) = (toks.next(), toks.next(), toks.next()) {
-        if a.len() == 1 && a == b && b == c {
-            let ch = a.as_bytes()[0];
-            if matches!(ch, b'-' | b'*' | b'_') {
-                return true;
-            }
+    if let (Some(a), Some(b), Some(c)) = (toks.next(), toks.next(), toks.next())
+        && a.len() == 1
+        && a == b
+        && b == c
+    {
+        let ch = a.as_bytes()[0];
+        if matches!(ch, b'-' | b'*' | b'_') {
+            return true;
         }
     }
     md_thematic_break(text)
@@ -653,10 +655,10 @@ fn md_html_opener(text: &str) -> bool {
 /// True when a wrap-created backslash on `word` would break an inline
 /// token (autolink, link, image, code, math, Org link). Prefer skip-cut.
 fn escape_would_corrupt_inline(word: &str) -> bool {
-    if let Some(rest) = word.strip_prefix('<') {
-        if md_autolink_after_lt(rest) {
-            return true;
-        }
+    if let Some(rest) = word.strip_prefix('<')
+        && md_autolink_after_lt(rest)
+    {
+        return true;
     }
     (word.starts_with('[') && word.contains("]("))
         || word.starts_with("![")
@@ -827,10 +829,10 @@ fn latex_opens_block(line: &str) -> bool {
     {
         return true;
     }
-    if let Some(after) = t.strip_prefix("\\item") {
-        if !after.starts_with(|c: char| c.is_ascii_alphabetic()) {
-            return true;
-        }
+    if let Some(after) = t.strip_prefix("\\item")
+        && !after.starts_with(|c: char| c.is_ascii_alphabetic())
+    {
+        return true;
     }
     const CMDS: &[&str] = &[
         "\\part",

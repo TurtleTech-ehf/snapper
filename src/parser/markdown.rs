@@ -168,10 +168,10 @@ fn close_list_item(
 ) {
     if *in_list_item {
         flush_prose_spanned(current_prose, prose_span, regions);
-        if let Some(span) = list_term.take() {
-            if !span.is_empty() {
-                regions.push(SpannedRegion::structure(input, span));
-            }
+        if let Some(span) = list_term.take()
+            && !span.is_empty()
+        {
+            regions.push(SpannedRegion::structure(input, span));
         }
         *in_list_item = false;
         *list_hang = None;
@@ -743,25 +743,25 @@ fn append_piece(
         // prose's own trailing newline, which a hard-break suppression then
         // deletes. Hand the terminator to the tree instead.
         let mut flushed = false;
-        if trimmed.is_empty() {
-            if let Some(span) = *acc.span {
-                let covered = &input[span.start..span.end];
-                let nl = if covered.ends_with("\r\n") {
-                    2
-                } else if covered.ends_with('\n') {
-                    1
-                } else {
-                    0
-                };
-                if nl > 0 {
-                    *acc.span = Some(ByteSpan::new(span.start, span.end - nl));
-                    flush_prose_spanned(acc.text, acc.span, regions);
-                    regions.push(SpannedRegion::structure(
-                        input,
-                        ByteSpan::new(span.end - nl, span.end),
-                    ));
-                    flushed = true;
-                }
+        if trimmed.is_empty()
+            && let Some(span) = *acc.span
+        {
+            let covered = &input[span.start..span.end];
+            let nl = if covered.ends_with("\r\n") {
+                2
+            } else if covered.ends_with('\n') {
+                1
+            } else {
+                0
+            };
+            if nl > 0 {
+                *acc.span = Some(ByteSpan::new(span.start, span.end - nl));
+                flush_prose_spanned(acc.text, acc.span, regions);
+                regions.push(SpannedRegion::structure(
+                    input,
+                    ByteSpan::new(span.end - nl, span.end),
+                ));
+                flushed = true;
             }
         }
         if !flushed {
@@ -771,12 +771,11 @@ fn append_piece(
             // at all. Reindenting the prose moves the line onto the branch
             // above, which does give the newline a region, and the two trees
             // then disagree over bytes neither rewrite touched.
-            if trimmed.is_empty() {
-                if let Some(span) = acc.term.take() {
-                    if !span.is_empty() {
-                        regions.push(SpannedRegion::structure(input, span));
-                    }
-                }
+            if trimmed.is_empty()
+                && let Some(span) = acc.term.take()
+                && !span.is_empty()
+            {
+                regions.push(SpannedRegion::structure(input, span));
             }
         }
         let hard = ByteSpan::new(line.start + piece_from + hard_at, line.end);
@@ -1459,12 +1458,10 @@ fn list_item_captures<'a>(
     if let Some(caps) = LIST_ITEM_RE.captures(line) {
         return Some(caps);
     }
-    if in_list_item {
-        if let Some(hang) = list_hang {
-            let ind = line_indent(line);
-            if ind >= hang && ind < hang + 4 && LIST_LOOKING_RE.is_match(line) {
-                return LIST_ITEM_ANY_INDENT_RE.captures(line);
-            }
+    if in_list_item && let Some(hang) = list_hang {
+        let ind = line_indent(line);
+        if ind >= hang && ind < hang + 4 && LIST_LOOKING_RE.is_match(line) {
+            return LIST_ITEM_ANY_INDENT_RE.captures(line);
         }
     }
     None
@@ -1815,7 +1812,7 @@ fn trailing_unescaped_pipe(s: &str) -> bool {
         n += 1;
         i -= 1;
     }
-    n % 2 == 0
+    n.is_multiple_of(2)
 }
 
 /// Split `s` on unescaped `|`. A trailing leftover is always included.
@@ -2442,14 +2439,14 @@ impl FormatParser for MarkdownParser {
             // YAML/TOML front matter at file start. pulldown scan_metadata_block:
             // --- / +++ opens only when the next line is neither blank nor the
             // closer; YAML closer is --- or ...; no closer is not front matter.
-            if i == 0 {
-                if let Some(end) = front_matter_end(&lines) {
-                    for row in &lines[0..=end] {
-                        regions.push(SpannedRegion::structure(input, row.span()));
-                    }
-                    i = end + 1;
-                    continue;
+            if i == 0
+                && let Some(end) = front_matter_end(&lines)
+            {
+                for row in &lines[0..=end] {
+                    regions.push(SpannedRegion::structure(input, row.span()));
                 }
+                i = end + 1;
+                continue;
             }
 
             // Inside fenced code block
@@ -2619,25 +2616,25 @@ impl FormatParser for MarkdownParser {
             // (code inside the item). Then the tupp arm below emits Code.
             // Hang-width continuation (`10. ` + 4 spaces) stays in the item
             // (snapper-cbxn / CommonMark 5.2). Do not change the tupp arm.
-            if list_after_blank && is_indented_code_line(line_text) {
-                if let Some(hang) = list_hang {
-                    let leading = line_indent(line_text);
-                    // hang+4 is indented code. List-looking at indent < hang+4
-                    // is a nested list and stays in the parent item.
-                    if leading >= hang + 4 || (leading >= 4 && LIST_LOOKING_RE.is_match(line_text))
-                    {
-                        close_list_item(
-                            &mut in_list_item,
-                            &mut list_hang,
-                            &mut current_prose,
-                            &mut prose_span,
-                            &mut list_term,
-                            &mut in_definition_list,
-                            input,
-                            &mut regions,
-                        );
-                        list_after_blank = false;
-                    }
+            if list_after_blank
+                && is_indented_code_line(line_text)
+                && let Some(hang) = list_hang
+            {
+                let leading = line_indent(line_text);
+                // hang+4 is indented code. List-looking at indent < hang+4
+                // is a nested list and stays in the parent item.
+                if leading >= hang + 4 || (leading >= 4 && LIST_LOOKING_RE.is_match(line_text)) {
+                    close_list_item(
+                        &mut in_list_item,
+                        &mut list_hang,
+                        &mut current_prose,
+                        &mut prose_span,
+                        &mut list_term,
+                        &mut in_definition_list,
+                        input,
+                        &mut regions,
+                    );
+                    list_after_blank = false;
                 }
             }
             if current_prose.is_empty() && !in_list_item && is_indented_code_line(line_text) {
@@ -2763,10 +2760,10 @@ impl FormatParser for MarkdownParser {
                 let stay_in_dl = in_definition_list && next_nonblank_is_dl_marker(&lines, i + 1);
                 if stay_in_item || stay_in_dl {
                     flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    if let Some(span) = list_term.take() {
-                        if !span.is_empty() {
-                            regions.push(SpannedRegion::structure(input, span));
-                        }
+                    if let Some(span) = list_term.take()
+                        && !span.is_empty()
+                    {
+                        regions.push(SpannedRegion::structure(input, span));
                     }
                     regions.push(SpannedRegion::blank(input, line.span()));
                     list_after_blank = true;
@@ -2874,10 +2871,10 @@ impl FormatParser for MarkdownParser {
                         input,
                         &mut regions,
                     );
-                    if let Some(span) = list_term.take() {
-                        if !span.is_empty() {
-                            regions.push(SpannedRegion::structure(input, span));
-                        }
+                    if let Some(span) = list_term.take()
+                        && !span.is_empty()
+                    {
+                        regions.push(SpannedRegion::structure(input, span));
                     }
                     in_list_item = false;
                     list_hang = None;
@@ -2911,10 +2908,10 @@ impl FormatParser for MarkdownParser {
                             input,
                             &mut regions,
                         );
-                        if let Some(span) = list_term.take() {
-                            if !span.is_empty() {
-                                regions.push(SpannedRegion::structure(input, span));
-                            }
+                        if let Some(span) = list_term.take()
+                            && !span.is_empty()
+                        {
+                            regions.push(SpannedRegion::structure(input, span));
                         }
                         in_list_item = false;
                         list_hang = None;
@@ -2941,10 +2938,10 @@ impl FormatParser for MarkdownParser {
                         input,
                         &mut regions,
                     );
-                    if let Some(span) = list_term.take() {
-                        if !span.is_empty() {
-                            regions.push(SpannedRegion::structure(input, span));
-                        }
+                    if let Some(span) = list_term.take()
+                        && !span.is_empty()
+                    {
+                        regions.push(SpannedRegion::structure(input, span));
                     }
                     in_list_item = false;
                     list_hang = None;
@@ -3048,10 +3045,10 @@ impl FormatParser for MarkdownParser {
                     let inner = row.text.get(hang..).unwrap_or("");
                     if HEADING_RE.is_match(inner) {
                         flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                        if let Some(span) = list_term.take() {
-                            if !span.is_empty() {
-                                regions.push(SpannedRegion::structure(input, span));
-                            }
+                        if let Some(span) = list_term.take()
+                            && !span.is_empty()
+                        {
+                            regions.push(SpannedRegion::structure(input, span));
                         }
                         regions.push(SpannedRegion::structure(input, row.span()));
                         j += 1;
@@ -3183,13 +3180,11 @@ impl FormatParser for MarkdownParser {
                 regions.push(SpannedRegion::structure(input, lines[i + 1].span()));
                 let dest_has_title = dest_line_has_title(lines[i + 1].text);
                 i += 2;
-                if !dest_has_title {
-                    if let Some(end) = lrd_title_span_end(&lines, i) {
-                        for row in &lines[i..=end] {
-                            regions.push(SpannedRegion::structure(input, row.span()));
-                        }
-                        i = end + 1;
+                if !dest_has_title && let Some(end) = lrd_title_span_end(&lines, i) {
+                    for row in &lines[i..=end] {
+                        regions.push(SpannedRegion::structure(input, row.span()));
                     }
+                    i = end + 1;
                 }
                 continue;
             }
@@ -3198,27 +3193,27 @@ impl FormatParser for MarkdownParser {
             // Pipe-less rows are Structure only when a separator is present.
             // pulldown scan_paragraph_interrupt: only a heavy table
             // (header starts with `|`) interrupts a paragraph.
-            if i + 1 < total {
-                if let Some(end) = gfm_table_end(&lines, i) {
-                    let heavy = lines[i].text.trim_start().starts_with('|');
-                    if heavy || current_prose.is_empty() {
-                        close_list_item(
-                            &mut in_list_item,
-                            &mut list_hang,
-                            &mut current_prose,
-                            &mut prose_span,
-                            &mut list_term,
-                            &mut in_definition_list,
-                            input,
-                            &mut regions,
-                        );
-                        flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                        for row in &lines[i..=end] {
-                            regions.push(SpannedRegion::structure(input, row.span()));
-                        }
-                        i = end + 1;
-                        continue;
+            if i + 1 < total
+                && let Some(end) = gfm_table_end(&lines, i)
+            {
+                let heavy = lines[i].text.trim_start().starts_with('|');
+                if heavy || current_prose.is_empty() {
+                    close_list_item(
+                        &mut in_list_item,
+                        &mut list_hang,
+                        &mut current_prose,
+                        &mut prose_span,
+                        &mut list_term,
+                        &mut in_definition_list,
+                        input,
+                        &mut regions,
+                    );
+                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
+                    for row in &lines[i..=end] {
+                        regions.push(SpannedRegion::structure(input, row.span()));
                     }
+                    i = end + 1;
+                    continue;
                 }
             }
 
@@ -3483,33 +3478,33 @@ impl FormatParser for MarkdownParser {
                     i += 1;
                     continue;
                 }
-                if let Some(inner_marker_len) = md_definition_list_marker_len(text) {
-                    if last_was_def_term || was_in_definition_list {
-                        last_was_def_term = false;
-                        in_definition_list = true;
-                        let quote_len = line_text.len() - text.len();
-                        let marker_span =
-                            ByteSpan::new(line.start, line.start + quote_len + inner_marker_len);
-                        regions.push(SpannedRegion::structure(input, marker_span));
-                        in_list_item = true;
-                        list_hang = Some(quote_len + inner_marker_len);
-                        list_after_blank = false;
-                        append_piece(
-                            &mut ProseAcc {
-                                text: &mut current_prose,
-                                span: &mut prose_span,
-                                term: &mut list_term,
-                            },
-                            line,
-                            quote_len + inner_marker_len,
-                            false,
-                            false,
-                            input,
-                            &mut regions,
-                        );
-                        i += 1;
-                        continue;
-                    }
+                if let Some(inner_marker_len) = md_definition_list_marker_len(text)
+                    && (last_was_def_term || was_in_definition_list)
+                {
+                    last_was_def_term = false;
+                    in_definition_list = true;
+                    let quote_len = line_text.len() - text.len();
+                    let marker_span =
+                        ByteSpan::new(line.start, line.start + quote_len + inner_marker_len);
+                    regions.push(SpannedRegion::structure(input, marker_span));
+                    in_list_item = true;
+                    list_hang = Some(quote_len + inner_marker_len);
+                    list_after_blank = false;
+                    append_piece(
+                        &mut ProseAcc {
+                            text: &mut current_prose,
+                            span: &mut prose_span,
+                            term: &mut list_term,
+                        },
+                        line,
+                        quote_len + inner_marker_len,
+                        false,
+                        false,
+                        input,
+                        &mut regions,
+                    );
+                    i += 1;
+                    continue;
                 }
                 // Quoted footnotes interrupt. Marker is Structure; same-line
                 // body is leftover Prose like unquoted GitHub #410.
@@ -3553,25 +3548,25 @@ impl FormatParser for MarkdownParser {
                     }
                     continue;
                 }
-                if !quote_para_open && is_link_reference_label_only(text) && i + 1 < total {
-                    if let Some(next_inner) = strip_quote_markers(lines[i + 1].text, quote_depth) {
-                        if is_link_dest_continuation(next_inner) {
-                            regions.push(SpannedRegion::structure(input, line.span()));
-                            regions.push(SpannedRegion::structure(input, lines[i + 1].span()));
-                            let dest_has_title = dest_line_has_title(next_inner);
-                            i += 2;
-                            if !dest_has_title {
-                                if let Some(end) = quoted_lrd_title_span_end(&lines, i, quote_depth)
-                                {
-                                    for row in &lines[i..=end] {
-                                        regions.push(SpannedRegion::structure(input, row.span()));
-                                    }
-                                    i = end + 1;
-                                }
-                            }
-                            continue;
+                if !quote_para_open
+                    && is_link_reference_label_only(text)
+                    && i + 1 < total
+                    && let Some(next_inner) = strip_quote_markers(lines[i + 1].text, quote_depth)
+                    && is_link_dest_continuation(next_inner)
+                {
+                    regions.push(SpannedRegion::structure(input, line.span()));
+                    regions.push(SpannedRegion::structure(input, lines[i + 1].span()));
+                    let dest_has_title = dest_line_has_title(next_inner);
+                    i += 2;
+                    if !dest_has_title
+                        && let Some(end) = quoted_lrd_title_span_end(&lines, i, quote_depth)
+                    {
+                        for row in &lines[i..=end] {
+                            regions.push(SpannedRegion::structure(input, row.span()));
                         }
+                        i = end + 1;
                     }
+                    continue;
                 }
                 if HEADING_RE.is_match(text)
                     || TABLE_ROW_RE.is_match(text)
@@ -3721,45 +3716,44 @@ impl FormatParser for MarkdownParser {
 
             // pulldown scan_definition_list_definition_marker_with_indent:
             // `: ` (0–3 space indent) is the definition marker. Body hangs.
-            if let Some(marker_len) = md_definition_list_marker_len(line_text) {
-                if last_was_def_term
+            if let Some(marker_len) = md_definition_list_marker_len(line_text)
+                && (last_was_def_term
                     || in_definition_list
                     || (in_list_item
-                        && list_hang.is_some_and(|hang| line_indent(line_text) >= hang))
-                {
-                    last_was_def_term = false;
-                    close_list_item(
-                        &mut in_list_item,
-                        &mut list_hang,
-                        &mut current_prose,
-                        &mut prose_span,
-                        &mut list_term,
-                        &mut in_definition_list,
-                        input,
-                        &mut regions,
-                    );
-                    let marker_span = ByteSpan::new(line.start, line.start + marker_len);
-                    regions.push(SpannedRegion::structure(input, marker_span));
-                    in_list_item = true;
-                    list_hang = Some(marker_len);
-                    list_after_blank = false;
-                    in_definition_list = true;
-                    append_piece(
-                        &mut ProseAcc {
-                            text: &mut current_prose,
-                            span: &mut prose_span,
-                            term: &mut list_term,
-                        },
-                        line,
-                        marker_len,
-                        false,
-                        false,
-                        input,
-                        &mut regions,
-                    );
-                    i += 1;
-                    continue;
-                }
+                        && list_hang.is_some_and(|hang| line_indent(line_text) >= hang)))
+            {
+                last_was_def_term = false;
+                close_list_item(
+                    &mut in_list_item,
+                    &mut list_hang,
+                    &mut current_prose,
+                    &mut prose_span,
+                    &mut list_term,
+                    &mut in_definition_list,
+                    input,
+                    &mut regions,
+                );
+                let marker_span = ByteSpan::new(line.start, line.start + marker_len);
+                regions.push(SpannedRegion::structure(input, marker_span));
+                in_list_item = true;
+                list_hang = Some(marker_len);
+                list_after_blank = false;
+                in_definition_list = true;
+                append_piece(
+                    &mut ProseAcc {
+                        text: &mut current_prose,
+                        span: &mut prose_span,
+                        term: &mut list_term,
+                    },
+                    line,
+                    marker_len,
+                    false,
+                    false,
+                    input,
+                    &mut regions,
+                );
+                i += 1;
+                continue;
             }
             last_was_def_term = false;
 
@@ -3768,126 +3762,121 @@ impl FormatParser for MarkdownParser {
             // interrupt an open paragraph, so a hang+4 line with no blank
             // stays in the item. A blank flushes prose; the next hang+4
             // line is code.
-            if in_list_item {
-                if let Some(hang) = list_hang {
-                    if current_prose.is_empty()
-                        && is_indented_code_line(line_text)
-                        && line_indent(line_text) >= hang + 4
-                    {
-                        flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                        if let Some(span) = list_term.take() {
-                            if !span.is_empty() {
-                                regions.push(SpannedRegion::structure(input, span));
-                            }
-                        }
-                        let header = ByteSpan::new(line.start, line.start);
-                        let body_start = line.start;
-                        let mut body_end = line.end;
-                        let mut footer = ByteSpan::new(line.end, line.end);
+            if in_list_item
+                && let Some(hang) = list_hang
+                && current_prose.is_empty()
+                && is_indented_code_line(line_text)
+                && line_indent(line_text) >= hang + 4
+            {
+                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
+                if let Some(span) = list_term.take()
+                    && !span.is_empty()
+                {
+                    regions.push(SpannedRegion::structure(input, span));
+                }
+                let header = ByteSpan::new(line.start, line.start);
+                let body_start = line.start;
+                let mut body_end = line.end;
+                let mut footer = ByteSpan::new(line.end, line.end);
+                i += 1;
+                while i < total {
+                    let nxt = &lines[i];
+                    if is_indented_code_line(nxt.text) && line_indent(nxt.text) >= hang + 4 {
+                        body_end = nxt.end;
+                        footer = ByteSpan::new(nxt.end, nxt.end);
                         i += 1;
-                        while i < total {
-                            let nxt = &lines[i];
-                            if is_indented_code_line(nxt.text) && line_indent(nxt.text) >= hang + 4
-                            {
-                                body_end = nxt.end;
-                                footer = ByteSpan::new(nxt.end, nxt.end);
-                                i += 1;
-                                continue;
-                            }
-                            if nxt.text.trim().is_empty() {
-                                let mut j = i + 1;
-                                while j < total && lines[j].text.trim().is_empty() {
-                                    j += 1;
-                                }
-                                if j < total
-                                    && is_indented_code_line(lines[j].text)
-                                    && line_indent(lines[j].text) >= hang + 4
-                                {
-                                    body_end = nxt.end;
-                                    footer = ByteSpan::new(nxt.end, nxt.end);
-                                    i += 1;
-                                    continue;
-                                }
-                                break;
-                            }
-                            break;
-                        }
-                        regions.push(SpannedRegion::code(
-                            input,
-                            None,
-                            header,
-                            ByteSpan::new(body_start, body_end),
-                            footer,
-                        ));
                         continue;
                     }
+                    if nxt.text.trim().is_empty() {
+                        let mut j = i + 1;
+                        while j < total && lines[j].text.trim().is_empty() {
+                            j += 1;
+                        }
+                        if j < total
+                            && is_indented_code_line(lines[j].text)
+                            && line_indent(lines[j].text) >= hang + 4
+                        {
+                            body_end = nxt.end;
+                            footer = ByteSpan::new(nxt.end, nxt.end);
+                            i += 1;
+                            continue;
+                        }
+                        break;
+                    }
+                    break;
                 }
+                regions.push(SpannedRegion::code(
+                    input,
+                    None,
+                    header,
+                    ByteSpan::new(body_start, body_end),
+                    footer,
+                ));
+                continue;
             }
 
             // `\begin{name}` for a LaTeX non-prose or code environment. `$$`
             // and `\[` already returned above. Prose outside the body splits.
-            if !in_list_item {
-                if let Some(hit) = first_kept_begin(line_text) {
-                    let raw = crate::parser::latex::is_builtin_code_env(&hit.name);
-                    let prefix = line_text.get(..hit.start).unwrap_or("");
-                    if !prefix.trim().is_empty() {
-                        push_trimmed_prose(
-                            &mut current_prose,
-                            &mut prose_span,
-                            prefix,
-                            line.start,
-                            line.start + hit.start,
-                        );
-                    }
-                    close_list_item(
-                        &mut in_list_item,
-                        &mut list_hang,
+            if !in_list_item && let Some(hit) = first_kept_begin(line_text) {
+                let raw = crate::parser::latex::is_builtin_code_env(&hit.name);
+                let prefix = line_text.get(..hit.start).unwrap_or("");
+                if !prefix.trim().is_empty() {
+                    push_trimmed_prose(
                         &mut current_prose,
                         &mut prose_span,
-                        &mut list_term,
-                        &mut in_definition_list,
-                        input,
-                        &mut regions,
+                        prefix,
+                        line.start,
+                        line.start + hit.start,
                     );
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    if let Some(end_at) = crate::parser::latex::matching_env_end(
-                        line_text, hit.end, &hit.name, 1, raw,
-                    ) {
-                        let tail = line_text.get(end_at..).unwrap_or("");
-                        if tail.trim().is_empty() {
-                            regions.push(SpannedRegion::structure(
-                                input,
-                                ByteSpan::new(line.start + hit.start, line.end),
-                            ));
-                        } else {
-                            let lead = tail.len() - tail.trim_start().len();
-                            let struct_end = end_at + lead;
-                            regions.push(SpannedRegion::structure(
-                                input,
-                                ByteSpan::new(line.start + hit.start, line.start + struct_end),
-                            ));
-                            push_trimmed_prose(
-                                &mut current_prose,
-                                &mut prose_span,
-                                tail,
-                                line.start + struct_end,
-                                line.end,
-                            );
-                        }
-                    } else {
+                }
+                close_list_item(
+                    &mut in_list_item,
+                    &mut list_hang,
+                    &mut current_prose,
+                    &mut prose_span,
+                    &mut list_term,
+                    &mut in_definition_list,
+                    input,
+                    &mut regions,
+                );
+                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
+                if let Some(end_at) =
+                    crate::parser::latex::matching_env_end(line_text, hit.end, &hit.name, 1, raw)
+                {
+                    let tail = line_text.get(end_at..).unwrap_or("");
+                    if tail.trim().is_empty() {
                         regions.push(SpannedRegion::structure(
                             input,
                             ByteSpan::new(line.start + hit.start, line.end),
                         ));
-                        latex_env = Some(LatexEnvOpen {
-                            name: hit.name,
-                            depth: 1,
-                            raw,
-                        });
+                    } else {
+                        let lead = tail.len() - tail.trim_start().len();
+                        let struct_end = end_at + lead;
+                        regions.push(SpannedRegion::structure(
+                            input,
+                            ByteSpan::new(line.start + hit.start, line.start + struct_end),
+                        ));
+                        push_trimmed_prose(
+                            &mut current_prose,
+                            &mut prose_span,
+                            tail,
+                            line.start + struct_end,
+                            line.end,
+                        );
                     }
-                    i += 1;
-                    continue;
+                } else {
+                    regions.push(SpannedRegion::structure(
+                        input,
+                        ByteSpan::new(line.start + hit.start, line.end),
+                    ));
+                    latex_env = Some(LatexEnvOpen {
+                        name: hit.name,
+                        depth: 1,
+                        raw,
+                    });
                 }
+                i += 1;
+                continue;
             }
 
             // Regular prose (also serves as list-item continuation when in_list_item)
@@ -3913,26 +3902,26 @@ impl FormatParser for MarkdownParser {
                 // does not outdent the continuation paragraph.
                 if list_after_blank {
                     list_after_blank = false;
-                    if let Some(hang) = list_hang {
-                        if line_indent(line_text) >= hang {
-                            let hang_span = ByteSpan::new(line.start, line.start + hang);
-                            regions.push(SpannedRegion::structure(input, hang_span));
-                            append_piece(
-                                &mut ProseAcc {
-                                    text: &mut current_prose,
-                                    span: &mut prose_span,
-                                    term: &mut list_term,
-                                },
-                                line,
-                                hang,
-                                false,
-                                false,
-                                input,
-                                &mut regions,
-                            );
-                            i += 1;
-                            continue;
-                        }
+                    if let Some(hang) = list_hang
+                        && line_indent(line_text) >= hang
+                    {
+                        let hang_span = ByteSpan::new(line.start, line.start + hang);
+                        regions.push(SpannedRegion::structure(input, hang_span));
+                        append_piece(
+                            &mut ProseAcc {
+                                text: &mut current_prose,
+                                span: &mut prose_span,
+                                term: &mut list_term,
+                            },
+                            line,
+                            hang,
+                            false,
+                            false,
+                            input,
+                            &mut regions,
+                        );
+                        i += 1;
+                        continue;
                     }
                 }
                 append_piece(

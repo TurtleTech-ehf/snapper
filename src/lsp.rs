@@ -315,9 +315,7 @@ impl LanguageServer for SnapperLsp {
             only.contains(&CodeActionKind::SOURCE_FIX_ALL) || only.contains(&CodeActionKind::SOURCE)
         });
 
-        if wants_source_action
-            && let Some(edits) = self.format_document(uri)
-        {
+        if wants_source_action && let Some(edits) = self.format_document(uri) {
             let mut changes = HashMap::new();
             changes.insert(uri.clone(), edits);
             actions.push(CodeActionOrCommand::CodeAction(CodeAction {
@@ -1993,9 +1991,7 @@ mod tests {
         let cfg = server.make_config(Format::Markdown, &uri);
         assert_eq!(cfg.neural_lang, "de");
         assert_eq!(
-            cfg.code
-                .get("rust")
-                .and_then(|c| c.line_comment.as_deref()),
+            cfg.code.get("rust").and_then(|c| c.line_comment.as_deref()),
             Some("//")
         );
     }

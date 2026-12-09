@@ -797,10 +797,10 @@ fn write_temp(
         .with_context(|| format!("failed to write {}", dest.display()))?;
     file.set_permissions(std::fs::Permissions::from_mode(mode))
         .with_context(|| format!("failed to keep mode {mode:o} on {}", dest.display()))?;
-    if let Some(meta) = meta {
-        if !meta.file_type().is_symlink() {
-            restore_owner(&file, dest, meta)?;
-        }
+    if let Some(meta) = meta
+        && !meta.file_type().is_symlink()
+    {
+        restore_owner(&file, dest, meta)?;
     }
     sync_file(&file).with_context(|| format!("failed to sync {}", dest.display()))?;
     Ok(())
@@ -1219,10 +1219,9 @@ fn pathspecs_for(changes: &[RawChange], rel: &str) -> Vec<String> {
     if let Some(change) = changes
         .iter()
         .find(|change| change.new == rel || change.old == rel)
+        && change.old != change.new
     {
-        if change.old != change.new {
-            return vec![literal_pathspec(&change.old), literal_pathspec(&change.new)];
-        }
+        return vec![literal_pathspec(&change.old), literal_pathspec(&change.new)];
     }
     vec![literal_pathspec(rel)]
 }
@@ -1547,8 +1546,12 @@ index 111..222 100644
             && output.status.success()
         {
             let stdout = String::from_utf8_lossy(&output.stdout);
-            for group in stdout.split_whitespace().filter_map(|s| s.parse::<u32>().ok()) {
-                if group != initial_gid && std::os::unix::fs::chown(&dest, None, Some(group)).is_ok()
+            for group in stdout
+                .split_whitespace()
+                .filter_map(|s| s.parse::<u32>().ok())
+            {
+                if group != initial_gid
+                    && std::os::unix::fs::chown(&dest, None, Some(group)).is_ok()
                 {
                     break;
                 }

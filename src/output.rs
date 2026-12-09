@@ -17,10 +17,10 @@ pub fn sarif_artifact_uri(path: &str, cwd: Option<&Path>) -> String {
         if given.is_relative() {
             return given.to_string_lossy().replace('\\', "/");
         }
-        if let (Ok(abs), Ok(cwd_abs)) = (given.canonicalize(), cwd.canonicalize()) {
-            if let Ok(rel) = abs.strip_prefix(cwd_abs) {
-                return rel.to_string_lossy().replace('\\', "/");
-            }
+        if let (Ok(abs), Ok(cwd_abs)) = (given.canonicalize(), cwd.canonicalize())
+            && let Ok(rel) = abs.strip_prefix(cwd_abs)
+        {
+            return rel.to_string_lossy().replace('\\', "/");
         }
     }
     if given.is_relative() {

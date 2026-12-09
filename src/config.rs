@@ -354,10 +354,10 @@ impl ProjectConfig {
 
     /// `max_width` from the first matching path rule, else the format value.
     pub fn max_width_for_path(&self, format: &str, path: Option<&Path>) -> Option<usize> {
-        if let Some(path) = path {
-            if let Some(width) = self.matching_rule(path).and_then(|rule| rule.max_width) {
-                return Some(width);
-            }
+        if let Some(path) = path
+            && let Some(width) = self.matching_rule(path).and_then(|rule| rule.max_width)
+        {
+            return Some(width);
         }
         self.max_width_for_format(format)
     }
@@ -372,13 +372,12 @@ impl ProjectConfig {
 
     /// Path rule, then per-format, then the top-level key. Missing stays false.
     pub fn lowercase_starts_for_path(&self, format: &str, path: Option<&Path>) -> bool {
-        if let Some(path) = path {
-            if let Some(value) = self
+        if let Some(path) = path
+            && let Some(value) = self
                 .matching_rule(path)
                 .and_then(|rule| rule.lowercase_starts)
-            {
-                return value;
-            }
+        {
+            return value;
         }
         self.lowercase_starts_for_format(format)
     }
@@ -386,10 +385,10 @@ impl ProjectConfig {
     /// Top-level and per-format abbreviations, plus extras from a matching rule.
     pub fn abbreviations_for_path(&self, format: &str, path: Option<&Path>) -> Vec<String> {
         let mut abbrevs = self.abbreviations_for_format(format);
-        if let Some(path) = path {
-            if let Some(rule) = self.matching_rule(path) {
-                abbrevs.extend(rule.extra_abbreviations.iter().cloned());
-            }
+        if let Some(path) = path
+            && let Some(rule) = self.matching_rule(path)
+        {
+            abbrevs.extend(rule.extra_abbreviations.iter().cloned());
         }
         abbrevs
     }
@@ -419,10 +418,10 @@ impl ProjectConfig {
             }
             return out;
         }
-        if let Ok(cwd) = std::env::current_dir() {
-            if let Ok(rel) = path.strip_prefix(&cwd) {
-                push(rel);
-            }
+        if let Ok(cwd) = std::env::current_dir()
+            && let Ok(rel) = path.strip_prefix(&cwd)
+        {
+            push(rel);
         }
         push(path);
         out
@@ -603,10 +602,10 @@ fn path_glob_match(pattern: &str, path: &str) -> bool {
     if glob_parts(&pattern, path) {
         return true;
     }
-    if !pattern.contains('/') {
-        if let Some(name) = path.rsplit('/').next() {
-            return glob_parts(&pattern, name);
-        }
+    if !pattern.contains('/')
+        && let Some(name) = path.rsplit('/').next()
+    {
+        return glob_parts(&pattern, name);
     }
     false
 }
@@ -1030,8 +1029,8 @@ ignore = true
     fn unknown_format_is_rejected_on_parse() {
         let err = ProjectConfig::parse("format = \"bogus\"\n").unwrap_err();
         assert!(err.to_string().contains("unknown format"), "got {err}");
-        let err = ProjectConfig::parse("[[path]]\nglob = \"*.md\"\nformat = \"bogus\"\n")
-            .unwrap_err();
+        let err =
+            ProjectConfig::parse("[[path]]\nglob = \"*.md\"\nformat = \"bogus\"\n").unwrap_err();
         assert!(err.to_string().contains("unknown format"), "got {err}");
     }
 

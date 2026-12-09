@@ -61,10 +61,10 @@ impl Format {
     /// Prefer `path` when its extension is a known prose format.
     /// Otherwise score `text` over the whole document.
     pub fn detect(path: Option<&Path>, text: &str) -> Self {
-        if let Some(path) = path {
-            if let Some(format) = Self::recognized_from_path(path) {
-                return format;
-            }
+        if let Some(path) = path
+            && let Some(format) = Self::recognized_from_path(path)
+        {
+            return format;
         }
         let scored = crate::detect::score_text(text);
         if scored == Format::Plaintext && crate::parser::asciidoc::looks_like_asciidoc(text) {
@@ -185,7 +185,10 @@ mod tests {
             Some(Format::AsciiDoc)
         );
         assert_eq!(Format::recognized_from_extension("ASC"), None);
-        assert_eq!(Format::from_config_key("Plaintext"), Some(Format::Plaintext));
+        assert_eq!(
+            Format::from_config_key("Plaintext"),
+            Some(Format::Plaintext)
+        );
         assert_eq!(Format::from_config_key("ORG"), Some(Format::Org));
         assert_eq!(Format::from_config_key("AsciiDoc"), Some(Format::AsciiDoc));
     }

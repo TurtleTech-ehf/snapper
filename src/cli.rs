@@ -402,8 +402,8 @@ mod tests {
 
     #[test]
     fn output_conflicts_with_in_place() {
-        let err = Cli::try_parse_from(["snapper", "--in-place", "-o", "out.md", "in.md"])
-            .unwrap_err();
+        let err =
+            Cli::try_parse_from(["snapper", "--in-place", "-o", "out.md", "in.md"]).unwrap_err();
         let text = err.to_string();
         assert!(
             text.contains("cannot be used with") || text.contains("conflict"),

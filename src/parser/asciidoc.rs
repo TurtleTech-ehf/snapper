@@ -276,23 +276,23 @@ impl FormatParser for AsciiDocParser {
                 );
                 let marker = ByteSpan::new(line.start, line.start + marker_len);
                 regions.push(SpannedRegion::structure(input, marker));
-                if let Some(at) = hard_break_at(line.text) {
-                    if at >= marker_len {
-                        push_prose_until(&mut prose, &mut prose_span, &line, marker_len, at, false);
-                        flush_prose_spanned(&mut prose, &mut prose_span, &mut regions);
-                        regions.push(SpannedRegion::structure(
-                            input,
-                            ByteSpan::new(line.start + at, line.end),
-                        ));
-                        hang = Some(Hang {
-                            width: marker_len,
-                            empty_body: line.text[marker_len..at].trim().is_empty(),
-                        });
-                        term = None;
-                        literal = false;
-                        i += 1;
-                        continue;
-                    }
+                if let Some(at) = hard_break_at(line.text)
+                    && at >= marker_len
+                {
+                    push_prose_until(&mut prose, &mut prose_span, &line, marker_len, at, false);
+                    flush_prose_spanned(&mut prose, &mut prose_span, &mut regions);
+                    regions.push(SpannedRegion::structure(
+                        input,
+                        ByteSpan::new(line.start + at, line.end),
+                    ));
+                    hang = Some(Hang {
+                        width: marker_len,
+                        empty_body: line.text[marker_len..at].trim().is_empty(),
+                    });
+                    term = None;
+                    literal = false;
+                    i += 1;
+                    continue;
                 }
                 let body = line.text[marker_len..].trim();
                 if body.is_empty() {
@@ -325,35 +325,28 @@ impl FormatParser for AsciiDocParser {
             if let Some(active) = hang {
                 let indent = leading_ws(line.text);
                 if indent >= active.width && indent < line.text.len() {
-                    if let Some(at) = hard_break_at(line.text) {
-                        if at >= indent {
-                            if active.empty_body {
-                                let marker = ByteSpan::new(line.start, line.start + indent);
-                                regions.push(SpannedRegion::structure(input, marker));
-                                hang = Some(Hang {
-                                    width: indent,
-                                    empty_body: false,
-                                });
-                                push_prose_until(
-                                    &mut prose,
-                                    &mut prose_span,
-                                    &line,
-                                    indent,
-                                    at,
-                                    false,
-                                );
-                            } else {
-                                push_prose_until(&mut prose, &mut prose_span, &line, 0, at, true);
-                            }
-                            flush_prose_spanned(&mut prose, &mut prose_span, &mut regions);
-                            regions.push(SpannedRegion::structure(
-                                input,
-                                ByteSpan::new(line.start + at, line.end),
-                            ));
-                            term = None;
-                            i += 1;
-                            continue;
+                    if let Some(at) = hard_break_at(line.text)
+                        && at >= indent
+                    {
+                        if active.empty_body {
+                            let marker = ByteSpan::new(line.start, line.start + indent);
+                            regions.push(SpannedRegion::structure(input, marker));
+                            hang = Some(Hang {
+                                width: indent,
+                                empty_body: false,
+                            });
+                            push_prose_until(&mut prose, &mut prose_span, &line, indent, at, false);
+                        } else {
+                            push_prose_until(&mut prose, &mut prose_span, &line, 0, at, true);
                         }
+                        flush_prose_spanned(&mut prose, &mut prose_span, &mut regions);
+                        regions.push(SpannedRegion::structure(
+                            input,
+                            ByteSpan::new(line.start + at, line.end),
+                        ));
+                        term = None;
+                        i += 1;
+                        continue;
                     }
                     if active.empty_body {
                         let marker = ByteSpan::new(line.start, line.start + indent);
@@ -442,10 +435,10 @@ fn flush_item(
     regions: &mut Vec<SpannedRegion>,
 ) {
     flush_prose_spanned(prose, prose_span, regions);
-    if let Some(span) = term.take() {
-        if !span.is_empty() {
-            regions.push(SpannedRegion::structure(input, span));
-        }
+    if let Some(span) = term.take()
+        && !span.is_empty()
+    {
+        regions.push(SpannedRegion::structure(input, span));
     }
     *hang = None;
 }
@@ -665,15 +658,14 @@ fn delimiter(line: &str) -> Option<Delim> {
     if t.chars().all(|c| c == '`') && t.chars().count() >= 3 {
         return Some(Delim::Fence);
     }
-    if let Some(lang) = t.strip_prefix("```") {
-        if !lang.is_empty()
-            && !lang.starts_with('`')
-            && lang
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '_' | '.'))
-        {
-            return Some(Delim::Fence);
-        }
+    if let Some(lang) = t.strip_prefix("```")
+        && !lang.is_empty()
+        && !lang.starts_with('`')
+        && lang
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '_' | '.'))
+    {
+        return Some(Delim::Fence);
     }
     let (ch, min, kind) = match t.chars().next() {
         Some('-') => ('-', 4, Delim::Listing),

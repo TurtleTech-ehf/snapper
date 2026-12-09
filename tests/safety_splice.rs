@@ -293,7 +293,7 @@ fn fixpoint_ab_cycle_returns_original() {
     let out = snapper_fmt::run_fixpoint("A", true, |_| {
         let n = tick.get();
         tick.set(n + 1);
-        Ok(if n % 2 == 0 {
+        Ok(if n.is_multiple_of(2) {
             "B".to_string()
         } else {
             "A".to_string()
