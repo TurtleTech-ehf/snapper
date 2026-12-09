@@ -24,7 +24,7 @@ jobs:
       # Same condition as the deploy step below.
       DEPLOY: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Check public availability contract
         run: bash scripts/check_public_contract.sh
@@ -47,14 +47,14 @@ jobs:
             echo "::notice::TTECH_UI_TOKEN is not available (fork PR); building docs without the landing page"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.ui.outputs.available == 'true'
         with:
           repository: TurtleTech-ehf/ttech-ui
           token: ${{ secrets.TTECH_UI_TOKEN }}
           path: ttech-ui
 
-      - uses: prefix-dev/setup-pixi@v0.9.4
+      - uses: prefix-dev/setup-pixi@a0af7a228712d6121d37aba47adf55c1332c9c2e # v0.9.4
         with:
           cache: true
           environments: docs
@@ -92,7 +92,7 @@ jobs:
 
       - name: Deploy to Cloudflare Pages
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

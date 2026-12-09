@@ -29,6 +29,9 @@ env:
   # 4.22 vs haddock-library). 9.8.x is known-good with current pandoc on GHA.
   SNAPPER_GHC_VERSION: "9.8.4"
 
+permissions:
+  contents: read
+
 jobs:
   colink:
     name: colink-${{ matrix.os }}
@@ -42,9 +45,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@1.88
+      - uses: dtolnay/rust-toolchain@5445741acf05630efa19e221cc588ebe0842b13d # 1.88
         with:
           targets: ${{ matrix.os == 'windows-latest' && 'x86_64-pc-windows-gnu' || '' }}
 

@@ -40,6 +40,7 @@ XHTML_NS = "http://www.w3.org/1999/xhtml"
 # including a `-D language` override of the value imported above.
 site_url = DOCS_SITE
 html_baseurl = DOCS_SITE if language == "en" else f"{DOCS_SITE}{language}/"
+html_extra_path = ["robots.txt", "llms.txt"]
 sitemap_locales = list(PUBLISHED_LOCALES)
 sitemap_url_scheme = "{lang}{link}"
 
@@ -121,7 +122,6 @@ def setup(app):
     app.connect("html-page-context", publish_page_urls, priority=800)
     # After sphinx-sitemap writes file links such as en/howto/pragmas.html.
     app.connect("build-finished", publish_sitemap_urls, priority=900)
-
 
 html_theme_options = {
     "accent_color": "teal",
