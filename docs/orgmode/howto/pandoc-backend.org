@@ -3,7 +3,7 @@
 
 * Overview
 :PROPERTIES:
-:CUSTOM_ID: overview
+:CUSTOM_ID: pandoc-backend-overview
 :END:
 
 The pandoc path is **parse with pandoc, then apply snapper** — not “guess markdown lines like the built-in parsers.”
@@ -95,7 +95,7 @@ Disable with =SNAPPER_PANDOC_CACHE=0=; override dir with =SNAPPER_PANDOC_CACHE_D
 
 * When to use pandoc vs built-in parsers
 :PROPERTIES:
-:CUSTOM_ID: when-to-use
+:CUSTOM_ID: pandoc-backend-when-to-use
 :END:
 
 - **Built-in** (CLI default): fast, source-oriented parsers for Org / LaTeX / Markdown / RST (e.g. full ATX lines as structure).

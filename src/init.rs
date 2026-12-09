@@ -4,45 +4,86 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-/// Detect which prose formats exist in the current directory tree.
+/// Detect which prose formats exist in the current directory tree in one pass.
 fn detect_formats(dir: &Path) -> Vec<&'static str> {
-    let mut formats = Vec::new();
-    let check = |ext: &str| -> bool {
-        walkdir(dir)
-            .into_iter()
-            .any(|e| e.path().extension().and_then(|e| e.to_str()) == Some(ext))
-    };
-    // Simple recursive check using std::fs
-    fn walkdir(dir: &Path) -> Vec<fs::DirEntry> {
-        let mut entries = Vec::new();
-        if let Ok(rd) = fs::read_dir(dir) {
-            for entry in rd.flatten() {
-                let path = entry.path();
-                if path.is_dir()
-                    && !path
-                        .file_name()
-                        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+    let mut has_org = false;
+    let mut has_latex = false;
+    let mut has_markdown = false;
+    let mut has_rst = false;
+    let mut has_typst = false;
+    let mut has_asciidoc = false;
+
+    fn walk(
+        dir: &Path,
+        has_org: &mut bool,
+        has_latex: &mut bool,
+        has_markdown: &mut bool,
+        has_rst: &mut bool,
+        has_typst: &mut bool,
+        has_asciidoc: &mut bool,
+    ) {
+        let Ok(rd) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if !path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
                 {
-                    entries.extend(walkdir(&path));
-                } else {
-                    entries.push(entry);
+                    walk(
+                        &path,
+                        has_org,
+                        has_latex,
+                        has_markdown,
+                        has_rst,
+                        has_typst,
+                        has_asciidoc,
+                    );
+                }
+            } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+                match ext.to_ascii_lowercase().as_str() {
+                    "org" => *has_org = true,
+                    "tex" | "latex" => *has_latex = true,
+                    "md" | "markdown" => *has_markdown = true,
+                    "rst" | "rest" => *has_rst = true,
+                    "typ" | "typst" => *has_typst = true,
+                    "adoc" | "asciidoc" => *has_asciidoc = true,
+                    _ => {}
                 }
             }
         }
-        entries
     }
 
-    if check("org") {
+    walk(
+        dir,
+        &mut has_org,
+        &mut has_latex,
+        &mut has_markdown,
+        &mut has_rst,
+        &mut has_typst,
+        &mut has_asciidoc,
+    );
+
+    let mut formats = Vec::new();
+    if has_org {
         formats.push("org");
     }
-    if check("tex") || check("latex") {
+    if has_latex {
         formats.push("latex");
     }
-    if check("md") || check("markdown") {
+    if has_markdown {
         formats.push("markdown");
     }
-    if check("typ") || check("typst") {
+    if has_rst {
+        formats.push("rst");
+    }
+    if has_typst {
         formats.push("typst");
+    }
+    if has_asciidoc {
+        formats.push("asciidoc");
     }
     formats
 }
@@ -87,6 +128,13 @@ max_width = 0
 
 # Advisory long-line threshold when max_width is 0 (default 120)
 # long_threshold = 120
+
+# First matching [[path]] rule wins. Globs are relative to this file.
+# A pattern with no slash also matches the file name.
+# [[path]]
+# glob = "docs/**/*.md"
+# max_width = 72
+# clause_breaks = true
 
 # Per-language code-block reflow and formatter delegation.
 # Each language entry may set any combination of:
@@ -135,7 +183,9 @@ fn generate_gitattributes(formats: &[&str]) -> String {
             "org" => "*.org",
             "latex" => "*.tex",
             "markdown" => "*.md",
+            "rst" => "*.rst",
             "typst" => "*.typ",
+            "asciidoc" => "*.adoc",
             _ => continue,
         };
         lines.push_str(&format!("{ext} filter=snapper\n"));
@@ -179,7 +229,7 @@ fi
 git diff --cached --name-only --diff-filter=ACM -z |
 while IFS= read -r -d '' f || [ -n "$f" ]; do
   case "$f" in
-    *.org|*.tex|*.latex|*.md|*.markdown|*.rst|*.typ|*.typst|*.txt)
+    *.org|*.tex|*.latex|*.md|*.markdown|*.rst|*.typ|*.typst|*.adoc|*.asciidoc|*.txt)
       "$SNAPPER" --native --in-place -- "$f"
       git -c filter.snapper.clean=cat add -- "$f"
       ;;
@@ -288,10 +338,15 @@ fn generate_apheleia(formats: &[&str]) -> String {
             s.push_str("  (push '(typst-ts-mode . snapper) apheleia-mode-alist)\n");
             continue;
         }
+        if *fmt == "asciidoc" {
+            s.push_str("  (push '(adoc-mode . snapper) apheleia-mode-alist)\n");
+            continue;
+        }
         let mode = match *fmt {
             "org" => "org-mode",
             "latex" => "latex-mode",
             "markdown" => "markdown-mode",
+            "rst" => "rst-mode",
             _ => continue,
         };
         s.push_str(&format!(
@@ -431,6 +486,21 @@ mod tests {
         );
         assert!(hook.contains("--in-place"));
         assert!(hook.contains("filter.snapper.clean=cat"));
-        assert!(hook.contains("*.org|*.tex|*.latex|*.md|*.markdown|*.rst|*.typ|*.typst|*.txt"));
+        assert!(hook.contains(
+            "*.org|*.tex|*.latex|*.md|*.markdown|*.rst|*.typ|*.typst|*.adoc|*.asciidoc|*.txt"
+        ));
+    }
+
+    #[test]
+    fn detect_formats_handles_rst_and_case_insensitive_extensions() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("README.MD"), "# Title\n").unwrap();
+        fs::write(dir.path().join("index.rst"), "Heading\n=======\n").unwrap();
+        let formats = detect_formats(dir.path());
+        assert_eq!(formats, vec!["markdown", "rst"]);
+        let ga = generate_gitattributes(&formats);
+        assert!(ga.contains("*.rst filter=snapper"));
+        let apheleia = generate_apheleia(&formats);
+        assert!(apheleia.contains("(rst-mode . snapper)"));
     }
 }

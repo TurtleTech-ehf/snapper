@@ -38,25 +38,24 @@ impl SnapperLsp {
         *self.project_config.lock().expect("config lock poisoned") = config;
     }
 
-    fn make_config(&self, format: Format) -> FormatConfig {
+    fn make_config(&self, format: Format, uri: &Url) -> FormatConfig {
         let project = self.project_config.lock().expect("config lock poisoned");
-        let format_str = match format {
-            Format::Org => "org",
-            Format::Latex => "latex",
-            Format::Markdown => "markdown",
-            Format::Rst => "rst",
-            Format::Plaintext => "plaintext",
-            Format::Typst => "typst",
-        };
+        let path = uri.to_file_path().ok();
+        let path_ref = path.as_deref();
+        let format_str = format.config_key();
         FormatConfig {
             format,
-            max_width: project.max_width_for_format(format_str).unwrap_or(0),
-            extra_abbreviations: project.abbreviations_for_format(format_str),
+            max_width: project
+                .max_width_for_path(format_str, path_ref)
+                .unwrap_or(0),
+            neural_lang: project.lang.clone().unwrap_or_else(|| "en".to_string()),
+            extra_abbreviations: project.abbreviations_for_path(format_str, path_ref),
+            code: project.code.clone(),
             latex_verbatim_envs: project.latex_verbatim_envs(),
             latex_structure_envs: project.latex_structure_envs(),
             latex_verbatim_commands: project.latex_verbatim_commands(),
-            clause_breaks: project.clause_breaks.unwrap_or(false),
-            lowercase_starts: project.lowercase_starts_for_format(format_str),
+            clause_breaks: project.clause_breaks_for_path(path_ref),
+            lowercase_starts: project.lowercase_starts_for_path(format_str, path_ref),
             // VS Code / Helix LSP stay native even if the CLI default flips.
             use_pandoc: false,
             ..Default::default()
@@ -64,26 +63,36 @@ impl SnapperLsp {
     }
 
     fn format_document(&self, uri: &Url) -> Option<Vec<TextEdit>> {
+        if self.path_is_ignored(uri) {
+            return None;
+        }
         // Returns None if lock is poisoned (graceful degradation)
         let docs = self.documents.lock().ok()?;
         let (text, format) = docs.get(uri)?;
-        let config = self.make_config(*format);
+        let config = self.make_config(*format, uri);
         let formatted = format_text(text, &config).ok()?;
         whole_document_edit(text, formatted)
     }
 
     fn compute_diagnostics(&self, uri: &Url) -> Vec<Diagnostic> {
+        if self.path_is_ignored(uri) {
+            return vec![];
+        }
         let docs = self.documents.lock().expect("document store poisoned");
         let Some((text, format)) = docs.get(uri) else {
             return vec![];
         };
-        let config = self.make_config(*format);
+        let config = self.make_config(*format, uri);
         let Ok(splitter) = build_splitter(&config) else {
             return vec![];
         };
         let threshold = {
             let project = self.project_config.lock().expect("config lock poisoned");
-            resolve_long_threshold(config.max_width, project.long_threshold)
+            let path = uri.to_file_path().ok();
+            resolve_long_threshold(
+                config.max_width,
+                project.long_threshold_for_path(path.as_deref()),
+            )
         };
 
         collect_diagnostics(text, *format, splitter.as_ref(), threshold, Some(&config))
@@ -108,6 +117,14 @@ impl SnapperLsp {
                 }
             })
             .collect()
+    }
+
+    fn path_is_ignored(&self, uri: &Url) -> bool {
+        let Ok(path) = uri.to_file_path() else {
+            return false;
+        };
+        let project = self.project_config.lock().expect("config lock poisoned");
+        project.file_skipped(&path)
     }
 }
 
@@ -179,7 +196,14 @@ impl LanguageServer for SnapperLsp {
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let uri = params.text_document.uri.clone();
         let text = params.text_document.text.clone();
-        let format = detect_format_from_uri(&uri, &params.text_document.language_id);
+        let Some(format) = detect_format_from_uri(&uri, &params.text_document.language_id) else {
+            self.documents
+                .lock()
+                .expect("document store poisoned")
+                .remove(&uri);
+            self.client.publish_diagnostics(uri, vec![], None).await;
+            return;
+        };
 
         self.documents
             .lock()
@@ -197,7 +221,10 @@ impl LanguageServer for SnapperLsp {
         if let Some(change) = params.content_changes.into_iter().last() {
             let format = {
                 let docs = self.documents.lock().expect("document store poisoned");
-                docs.get(&uri).map_or(Format::Plaintext, |(_, f)| *f)
+                let Some((_, format)) = docs.get(&uri) else {
+                    return;
+                };
+                *format
             };
             self.documents
                 .lock()
@@ -245,6 +272,9 @@ impl LanguageServer for SnapperLsp {
         params: DocumentRangeFormattingParams,
     ) -> Result<Option<Vec<TextEdit>>> {
         let uri = &params.text_document.uri;
+        if self.path_is_ignored(uri) {
+            return Ok(None);
+        }
         let range = params.range;
 
         let docs = self.documents.lock().expect("document store poisoned");
@@ -252,7 +282,7 @@ impl LanguageServer for SnapperLsp {
             return Ok(None);
         };
 
-        let config = self.make_config(*format);
+        let config = self.make_config(*format, uri);
         // A range that already covers the whole buffer, final break
         // included, is the same edit as format document. Slicing through
         // `lines` drops that break and the replacement can put it back.
@@ -264,36 +294,20 @@ impl LanguageServer for SnapperLsp {
             return Ok(whole_document_edit(text, formatted));
         }
 
-        let lines: Vec<&str> = text.lines().collect();
-        let start = range.start.line as usize;
-        let end = (range.end.line as usize).min(lines.len().saturating_sub(1));
-        if start >= lines.len() || start > end {
-            return Ok(None);
-        }
-        let range_text = lines[start..=end].join("\n");
-
-        let formatted = match format_text(&range_text, &config) {
-            Ok(f) => f,
-            Err(_) => return Ok(None),
-        };
-
-        if formatted == range_text {
-            return Ok(None);
-        }
-
-        let last_col = lines.get(end).map_or(0, |l| line_end_column(l));
-
-        Ok(Some(vec![TextEdit {
-            range: Range {
-                start: Position::new(start as u32, 0),
-                end: Position::new(end as u32, last_col),
-            },
-            new_text: formatted,
-        }]))
+        Ok(format_line_slice(
+            text,
+            range.start.line as usize,
+            range.end.line as usize,
+            &config,
+        )
+        .map(|edit| vec![edit]))
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
         let uri = &params.text_document.uri;
+        if self.path_is_ignored(uri) {
+            return Ok(None);
+        }
         let mut actions = Vec::new();
 
         // Global Source Action: Format Document
@@ -301,20 +315,18 @@ impl LanguageServer for SnapperLsp {
             only.contains(&CodeActionKind::SOURCE_FIX_ALL) || only.contains(&CodeActionKind::SOURCE)
         });
 
-        if wants_source_action {
-            if let Some(edits) = self.format_document(uri) {
-                let mut changes = HashMap::new();
-                changes.insert(uri.clone(), edits);
-                actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                    title: "Format document with snapper".to_string(),
-                    kind: Some(CodeActionKind::SOURCE_FIX_ALL),
-                    edit: Some(WorkspaceEdit {
-                        changes: Some(changes),
-                        ..Default::default()
-                    }),
+        if wants_source_action && let Some(edits) = self.format_document(uri) {
+            let mut changes = HashMap::new();
+            changes.insert(uri.clone(), edits);
+            actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                title: "Format document with snapper".to_string(),
+                kind: Some(CodeActionKind::SOURCE_FIX_ALL),
+                edit: Some(WorkspaceEdit {
+                    changes: Some(changes),
                     ..Default::default()
-                }));
-            }
+                }),
+                ..Default::default()
+            }));
         }
 
         let snapper_diags: Vec<&Diagnostic> = params
@@ -333,36 +345,16 @@ impl LanguageServer for SnapperLsp {
             });
         };
 
-        let config = self.make_config(*format);
+        let config = self.make_config(*format, uri);
 
         for diag in &snapper_diags {
-            let lines: Vec<&str> = text.lines().collect();
-            let start = diag.range.start.line as usize;
-            let end = diag.range.end.line as usize;
-
-            if start >= lines.len() {
+            let Some(edit) = format_line_slice(
+                text,
+                diag.range.start.line as usize,
+                diag.range.end.line as usize,
+                &config,
+            ) else {
                 continue;
-            }
-
-            let end = end.min(lines.len().saturating_sub(1));
-            let range_text = lines[start..=end].join("\n");
-
-            let formatted = match format_text(&range_text, &config) {
-                Ok(f) => f,
-                Err(_) => continue,
-            };
-
-            if formatted == range_text {
-                continue;
-            }
-
-            let last_col = lines.get(end).map_or(0, |l| line_end_column(l));
-            let edit = TextEdit {
-                range: Range {
-                    start: Position::new(start as u32, 0),
-                    end: Position::new(end as u32, last_col),
-                },
-                new_text: formatted,
             };
 
             let mut changes = HashMap::new();
@@ -395,7 +387,7 @@ impl LanguageServer for SnapperLsp {
             return Ok(None);
         };
 
-        let config = self.make_config(*format);
+        let config = self.make_config(*format, uri);
         let width_display = if config.max_width == 0 {
             "unlimited".to_string()
         } else {
@@ -437,6 +429,9 @@ impl LanguageServer for SnapperLsp {
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let uri = &params.text_document_position_params.text_document.uri;
+        if self.path_is_ignored(uri) {
+            return Ok(None);
+        }
         let pos = params.text_document_position_params.position;
 
         let docs = self.documents.lock().expect("document store poisoned");
@@ -444,8 +439,11 @@ impl LanguageServer for SnapperLsp {
             return Ok(None);
         };
 
-        let line = text.lines().nth(pos.line as usize).unwrap_or("");
-        let config = self.make_config(*format);
+        let line = split_lines_with_endings(text)
+            .get(pos.line as usize)
+            .map(|(line, _)| *line)
+            .unwrap_or("");
+        let config = self.make_config(*format, uri);
         let formatted = format_text(line, &config).unwrap_or_default();
 
         // Show hover preview only if the line actually needs formatting
@@ -524,6 +522,85 @@ fn range_covers_document(text: &str, range: Range) -> bool {
             || (range.end.line == end.line && range.end.character >= end.character))
 }
 
+/// Split `text` into `(line_content, ending)` pairs, recognizing `\r\n`, `\n`,
+/// and lone `\r`. Matches LSP line numbering and preserves CRLF line endings
+/// when formatting partial ranges or quickfixes.
+fn split_lines_with_endings(text: &str) -> Vec<(&str, &str)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\n' {
+            out.push((&text[start..i], "\n"));
+            i += 1;
+            start = i;
+        } else if bytes[i] == b'\r' {
+            if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                out.push((&text[start..i], "\r\n"));
+                i += 2;
+            } else {
+                out.push((&text[start..i], "\r"));
+                i += 1;
+            }
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if start < text.len() {
+        out.push((&text[start..], ""));
+    }
+    out
+}
+
+fn format_line_slice(
+    text: &str,
+    start: usize,
+    end: usize,
+    config: &FormatConfig,
+) -> Option<TextEdit> {
+    let lines = split_lines_with_endings(text);
+    if start >= lines.len() {
+        return None;
+    }
+    let end = end.min(lines.len().saturating_sub(1));
+    if start > end {
+        return None;
+    }
+
+    let range_text = lines[start..=end]
+        .iter()
+        .map(|(line, _)| *line)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let formatted = format_text(&range_text, config).ok()?;
+    if formatted == range_text {
+        return None;
+    }
+
+    let eol = lines[start..=end]
+        .iter()
+        .map(|(_, ending)| *ending)
+        .find(|ending| !ending.is_empty())
+        .unwrap_or_else(|| if text.contains("\r\n") { "\r\n" } else { "\n" });
+    let new_text = if eol == "\n" {
+        formatted
+    } else {
+        formatted.replace('\n', eol)
+    };
+
+    let last_col = line_end_column(lines[end].0);
+    Some(TextEdit {
+        range: Range {
+            start: Position::new(start as u32, 0),
+            end: Position::new(end as u32, last_col),
+        },
+        new_text,
+    })
+}
+
 fn whole_document_edit(text: &str, formatted: String) -> Option<Vec<TextEdit>> {
     if formatted == text {
         None
@@ -538,21 +615,37 @@ fn whole_document_edit(text: &str, formatted: String) -> Option<Vec<TextEdit>> {
     }
 }
 
-fn detect_format_from_uri(uri: &Url, language_id: &str) -> Format {
+/// The same decision the CLI makes in `recognized_from_path`.
+///
+/// `.asc` is OpenPGP armor. That refusal wins over the language id, including
+/// `plaintext`, so an editor that labels the buffer plaintext cannot reflow it.
+/// A known language id still wins for every other path. A path whose extension
+/// is not a prose format is `None` so the buffer is left alone.
+fn detect_format_from_uri(uri: &Url, language_id: &str) -> Option<Format> {
+    if let Ok(path) = uri.to_file_path()
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("asc"))
+    {
+        return None;
+    }
     match language_id {
-        "org" => return Format::Org,
-        "latex" | "tex" => return Format::Latex,
-        "markdown" => return Format::Markdown,
-        "plaintext" => return Format::Plaintext,
-        "restructuredtext" => return Format::Rst,
-        "typst" => return Format::Typst,
+        "org" => return Some(Format::Org),
+        "latex" | "tex" => return Some(Format::Latex),
+        "markdown" => return Some(Format::Markdown),
+        "plaintext" => return Some(Format::Plaintext),
+        "restructuredtext" => return Some(Format::Rst),
+        "typst" => return Some(Format::Typst),
+        "asciidoc" | "asciidoctor" => return Some(Format::AsciiDoc),
         _ => {}
     }
-    if let Ok(path) = uri.to_file_path() {
-        Format::recognized_from_path(&path).unwrap_or(Format::Plaintext)
-    } else {
-        Format::Plaintext
+    if let Ok(path) = uri.to_file_path()
+        && path.extension().is_some()
+    {
+        return Format::recognized_from_path(&path);
     }
+    Some(Format::Plaintext)
 }
 
 /// Run the LSP server on stdin/stdout.
@@ -1691,5 +1784,252 @@ mod tests {
         assert_eq!(reproduced, "One.\nTwo.\n");
         assert_eq!(reproduced_again, "One.\nTwo.\n");
         assert_eq!(trailing_newlines(&reproduced_again), 1);
+    }
+
+    #[tokio::test]
+    async fn asc_armor_is_not_rewritten_as_plaintext() {
+        let (service, _socket) = LspService::new(SnapperLsp::new);
+        let server = service.inner();
+        let uri = Url::parse("file:///tmp/note.asc").expect("uri");
+        let text = "-----BEGIN PGP MESSAGE-----\nKeep this. Together.\n-----END PGP MESSAGE-----\n";
+        server
+            .did_open(DidOpenTextDocumentParams {
+                text_document: TextDocumentItem::new(
+                    uri.clone(),
+                    String::new(),
+                    1,
+                    text.to_string(),
+                ),
+            })
+            .await;
+        let edits = server
+            .formatting(DocumentFormattingParams {
+                text_document: TextDocumentIdentifier::new(uri.clone()),
+                options: FormattingOptions {
+                    tab_size: 2,
+                    insert_spaces: true,
+                    ..FormattingOptions::default()
+                },
+                work_done_progress_params: WorkDoneProgressParams::default(),
+            })
+            .await
+            .expect("formatting");
+        assert!(
+            edits.is_none(),
+            ".asc must not be rewritten as plaintext, got {edits:?}"
+        );
+        assert!(
+            server.compute_diagnostics(&uri).is_empty(),
+            "pgp armor must not produce plaintext diagnostics"
+        );
+    }
+
+    #[tokio::test]
+    async fn plaintext_language_id_does_not_override_asc() {
+        let (service, _socket) = LspService::new(SnapperLsp::new);
+        let server = service.inner();
+        let uri = Url::parse("file:///tmp/note.asc").expect("uri");
+        let text = "-----BEGIN PGP MESSAGE-----\nKeep this. Together.\n-----END PGP MESSAGE-----\n";
+        server
+            .did_open(DidOpenTextDocumentParams {
+                text_document: TextDocumentItem::new(
+                    uri.clone(),
+                    "plaintext".to_string(),
+                    1,
+                    text.to_string(),
+                ),
+            })
+            .await;
+        let edits = server
+            .formatting(DocumentFormattingParams {
+                text_document: TextDocumentIdentifier::new(uri.clone()),
+                options: FormattingOptions {
+                    tab_size: 2,
+                    insert_spaces: true,
+                    ..FormattingOptions::default()
+                },
+                work_done_progress_params: WorkDoneProgressParams::default(),
+            })
+            .await
+            .expect("formatting");
+        assert!(
+            edits.is_none(),
+            "language id plaintext must not rewrite .asc, got {edits:?}"
+        );
+        assert!(
+            server.compute_diagnostics(&uri).is_empty(),
+            "language id plaintext must not diagnose .asc"
+        );
+    }
+
+    #[test]
+    fn an_ignored_path_has_no_diagnostics_or_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(".snapperrc.toml"),
+            "[[path]]\nglob = \"skip/*.md\"\nignore = true\n",
+        )
+        .unwrap();
+        let file = dir.path().join("skip/bad.md");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let text = "Two sentences. Here.\n";
+        std::fs::write(&file, text).unwrap();
+        let uri = Url::from_file_path(&file).unwrap();
+        let (service, _socket) = LspService::new(SnapperLsp::new);
+        let server = service.inner();
+        *server.root_path.lock().expect("root lock") = Some(dir.path().to_path_buf());
+        server.reload_config();
+        server
+            .documents
+            .lock()
+            .expect("docs lock")
+            .insert(uri.clone(), (text.to_string(), Format::Markdown));
+        assert!(
+            server.compute_diagnostics(&uri).is_empty(),
+            "an ignored path must not report diagnostics"
+        );
+        assert!(
+            server.format_document(&uri).is_none(),
+            "an ignored path must not produce a format edit"
+        );
+    }
+
+    #[tokio::test]
+    async fn ignored_path_skips_range_formatting_code_action_and_hover() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(".snapperrc.toml"),
+            "[[path]]\nglob = \"skip/*.md\"\nignore = true\n",
+        )
+        .unwrap();
+        let file = dir.path().join("skip/bad.md");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let text = "Two sentences. Here.\nAnother line. Here.\n";
+        std::fs::write(&file, text).unwrap();
+        let uri = Url::from_file_path(&file).unwrap();
+        let (service, _socket) = LspService::new(SnapperLsp::new);
+        let server = service.inner();
+        *server.root_path.lock().expect("root lock") = Some(dir.path().to_path_buf());
+        server.reload_config();
+        server
+            .documents
+            .lock()
+            .expect("docs lock")
+            .insert(uri.clone(), (text.to_string(), Format::Markdown));
+
+        let range_edits = server
+            .range_formatting(DocumentRangeFormattingParams {
+                text_document: TextDocumentIdentifier::new(uri.clone()),
+                range: Range {
+                    start: Position::new(0, 0),
+                    end: Position::new(0, 20),
+                },
+                options: FormattingOptions::default(),
+                work_done_progress_params: WorkDoneProgressParams::default(),
+            })
+            .await
+            .expect("range_formatting");
+        assert!(range_edits.is_none());
+
+        let actions = server
+            .code_action(CodeActionParams {
+                text_document: TextDocumentIdentifier::new(uri.clone()),
+                range: Range {
+                    start: Position::new(0, 0),
+                    end: Position::new(0, 20),
+                },
+                context: CodeActionContext {
+                    diagnostics: vec![Diagnostic {
+                        range: Range {
+                            start: Position::new(0, 0),
+                            end: Position::new(0, 20),
+                        },
+                        severity: Some(DiagnosticSeverity::WARNING),
+                        source: Some("snapper".to_string()),
+                        message: "fused: Two sentences. Here.".to_string(),
+                        ..Default::default()
+                    }],
+                    only: None,
+                    trigger_kind: None,
+                },
+                work_done_progress_params: WorkDoneProgressParams::default(),
+                partial_result_params: PartialResultParams::default(),
+            })
+            .await
+            .expect("code_action");
+        assert!(actions.is_none());
+
+        let hover = server
+            .hover(HoverParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier::new(uri),
+                    position: Position::new(0, 0),
+                },
+                work_done_progress_params: WorkDoneProgressParams::default(),
+            })
+            .await
+            .expect("hover");
+        assert!(hover.is_none());
+    }
+
+    #[test]
+    fn make_config_wires_project_code_and_lang() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(".snapperrc.toml"),
+            "lang = \"de\"\n[code.rust]\nline_comment = \"//\"\n",
+        )
+        .unwrap();
+        let file = dir.path().join("doc.md");
+        std::fs::write(&file, "").unwrap();
+        let uri = Url::from_file_path(&file).unwrap();
+        let (service, _socket) = LspService::new(SnapperLsp::new);
+        let server = service.inner();
+        *server.root_path.lock().expect("root lock") = Some(dir.path().to_path_buf());
+        server.reload_config();
+
+        let cfg = server.make_config(Format::Markdown, &uri);
+        assert_eq!(cfg.neural_lang, "de");
+        assert_eq!(
+            cfg.code.get("rust").and_then(|c| c.line_comment.as_deref()),
+            Some("//")
+        );
+    }
+
+    #[tokio::test]
+    async fn range_formatting_preserves_crlf() {
+        let (service, _socket) = LspService::new(SnapperLsp::new);
+        let server = service.inner();
+        let uri = Url::parse("file:///crlf.md").expect("uri");
+        let text = "One. Two.\r\nThree. Four.\r\n";
+        server
+            .did_open(DidOpenTextDocumentParams {
+                text_document: TextDocumentItem::new(
+                    uri.clone(),
+                    "markdown".to_string(),
+                    1,
+                    text.to_string(),
+                ),
+            })
+            .await;
+
+        let edits = server
+            .range_formatting(DocumentRangeFormattingParams {
+                text_document: TextDocumentIdentifier::new(uri),
+                range: Range {
+                    start: Position::new(0, 0),
+                    end: Position::new(0, 9),
+                },
+                options: FormattingOptions::default(),
+                work_done_progress_params: WorkDoneProgressParams::default(),
+            })
+            .await
+            .expect("range_formatting")
+            .expect("expected edit");
+        assert_eq!(edits[0].new_text, "One.\r\nTwo.");
+        assert_eq!(
+            apply_text_edits(text, &edits),
+            "One.\r\nTwo.\r\nThree. Four.\r\n"
+        );
     }
 }

@@ -84,7 +84,7 @@ tests/
   fixtures/           -- Sample input/expected output pairs per format
 vale/
   snapper/            -- Vale style rules for editor hints
-site/                 -- Landing page (static HTML)
+site-svelte/          -- Landing page (SvelteKit, shared @turtletech/ui)
 docs/
   orgmode/            -- Documentation source (org-mode)
   source/             -- Sphinx config + templates (exported RST is gitignored)

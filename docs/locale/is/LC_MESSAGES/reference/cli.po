@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: is <LL@li.org>\n"
@@ -44,8 +44,8 @@ msgstr "``-f``, ``--format <FORMAT>``"
 #: ../../source/reference/cli.rst:35
 #, fuzzy
 msgid ""
-"Input format. One of: ``org``, ``latex``, ``markdown``, ``rst``, "
-"``plaintext``."
+"Input format. One of: ``org``, ``latex``, ``markdown``, ``rst``, ``typst``, "
+"``asciidoc``, ``plaintext``."
 msgstr "Inntakssnið. Eitt af: ``org``, ``latex``, ``markdown``, ``plaintext``."
 
 #: ../../source/reference/cli.rst:38
@@ -85,14 +85,37 @@ msgid "``-i``, ``--in-place``"
 msgstr "``-i``, ``--in-place``"
 
 #: ../../source/reference/cli.rst:63
-msgid "Modify input files in place. Requires file arguments (not stdin)."
-msgstr "Breyta inntaksskrám á staðnum. Krefst skráarviðfanga (ekki stdin)."
+msgid ""
+"Modify input files in place. Requires file arguments (not stdin). A hard-"
+"linked file is left unchanged, and the command exits non-zero, unless ``--"
+"break-hardlinks`` is set."
+msgstr ""
 
-#: ../../source/reference/cli.rst:69
+#: ../../source/reference/cli.rst:70
+#, fuzzy
+msgid "``--break-hardlinks``"
+msgstr "``--check``"
+
+#: ../../source/reference/cli.rst:72
+msgid ""
+"Replace one name of a hard-linked file. Without this flag, ``--in-place`` "
+"leaves a hard-linked file unchanged and exits non-zero. The error names that "
+"file. With this flag, snapper writes the new text to a temporary file in the "
+"same directory, syncs it, and renames it onto this path. The other names "
+"keep the previous text. On Unix the parent directory is opened once and the "
+"replacement is renamed through that directory descriptor. Snapper protects "
+"against races on the target's own name and its parent directory entry. It "
+"does not defend against an attacker who controls ancestor directories above "
+"the parent. On Windows the replacement is best-effort and does not hold the "
+"parent directory open. A hard-link count that cannot be read is refused, "
+"unless ``--break-hardlinks`` is set."
+msgstr ""
+
+#: ../../source/reference/cli.rst:86
 msgid "``-w``, ``--max-width <N>``"
 msgstr "``-w``, ``--max-width <N>``"
 
-#: ../../source/reference/cli.rst:71
+#: ../../source/reference/cli.rst:88
 #, fuzzy
 msgid ""
 "Maximum line width. Sentences exceeding this width are wrapped at atomic "
@@ -104,43 +127,56 @@ msgstr ""
 "orðamörk með ``textwrap``. Sjálfgefið: ``0`` (ótakmarkað). Virðir einnig "
 "``max_line_length`` úr ``.editorconfig`` ef til staðar."
 
-#: ../../source/reference/cli.rst:79
+#: ../../source/reference/cli.rst:96
 #, fuzzy
 msgid "``--clause-breaks``"
 msgstr "``--check``"
 
-#: ../../source/reference/cli.rst:81
+#: ../../source/reference/cli.rst:98
 msgid ""
 "Prefer soft breaks after independent-clause punctuation (comma, semicolon, "
 "colon, em dash, ASCII ``--``). Off by default."
 msgstr ""
 
-#: ../../source/reference/cli.rst:84
+#: ../../source/reference/cli.rst:101
 msgid ""
 "With ``--max-width 0`` (the default), insert a newline after every such mark "
 "that is already followed by whitespace. A sentence that is already one "
 "independent clause stays one line."
 msgstr ""
 
-#: ../../source/reference/cli.rst:87
+#: ../../source/reference/cli.rst:104
 msgid ""
 "With ``--max-width`` set, overflowing sentences prefer those marks; a "
 "sentence that already fits stays on one line."
 msgstr ""
 
-#: ../../source/reference/cli.rst:89
+#: ../../source/reference/cli.rst:106
 msgid ""
 "Tokens such as ``1,000``, ``10:30``, URLs, ``--flags``, and unspaced dashes "
 "never split. ``--check`` uses the same mode when the flag or "
 "``clause_breaks`` config is on."
 msgstr ""
 
-#: ../../source/reference/cli.rst:95
+#: ../../source/reference/cli.rst:112
+#, fuzzy
+msgid "``--lowercase-starts``"
+msgstr "``--check``"
+
+#: ../../source/reference/cli.rst:114
+msgid ""
+"Open a sentence at a lowercase word after a terminator and a space. "
+"Abbreviations such as ``e.g.`` and ``vs.`` still join. Off by default (UAX "
+"#29 SB8). Also set with ``lowercase_starts`` in ``.snapperrc.toml`` (top "
+"level, or per format)."
+msgstr ""
+
+#: ../../source/reference/cli.rst:122
 #, fuzzy
 msgid "``--format-code``"
 msgstr "``--lang <CODE>``"
 
-#: ../../source/reference/cli.rst:97
+#: ../../source/reference/cli.rst:124
 msgid ""
 "After in-block comment reflow, pipe each code-block body through the "
 "``formatter`` argv from ``[code.<lang>]`` in ``.snapperrc.toml`` (if "
@@ -149,11 +185,11 @@ msgid ""
 "reflowed body is kept and a diagnostic may be written to stderr."
 msgstr ""
 
-#: ../../source/reference/cli.rst:104
+#: ../../source/reference/cli.rst:131
 msgid "``--check``"
 msgstr "``--check``"
 
-#: ../../source/reference/cli.rst:106
+#: ../../source/reference/cli.rst:133
 #, fuzzy
 msgid ""
 "Check mode for CI. Exits with code 1 if any file would change, without "
@@ -165,11 +201,53 @@ msgstr ""
 "án þess að breyta neinu. Prentar slóðir skráa sem myndu endursníðast á "
 "stderr."
 
-#: ../../source/reference/cli.rst:114
+#: ../../source/reference/cli.rst:141
+#, fuzzy
+msgid "``--changed``"
+msgstr "``--check``"
+
+#: ../../source/reference/cli.rst:143
+msgid ""
+"Limit ``--check``, ``--diff``, and reflow to paragraphs that contain a line "
+"added or modified since a git ref. The ref comes from ``--changed-from`` and "
+"defaults to ``HEAD``. The comparison uses the merge base of that ref and "
+"HEAD. A commit that exists only on the ref is not a local edit. With no file "
+"arguments, the paths come from ``git diff`` and from untracked prose files. "
+"Those paths are printed relative to the repository root. A file that does "
+"not exist at the ref is checked in full. A paragraph with no added or "
+"modified line is left as it is, including a paragraph that would fail a "
+"whole-file check. Deleting a line still checks the paragraph that bordered "
+"the deletion. A repository with no commits yet is compared with the empty "
+"tree, so untracked prose is still checked. Each line keeps the ending it "
+"had, so a mix of LF and CRLF is not rewritten to one style. A line that "
+"splits into several sentences keeps that line's ending on each of them. A "
+"path may contain spaces. A file outside this repository is an error. A file "
+"in a different git repository is an error. A symlink whose target is outside "
+"this repository is skipped with a warning. The command still exits non-zero, "
+"and the other files in the run are still checked. A hard-linked file is left "
+"unchanged, and the command exits non-zero. ``--break-hardlinks`` replaces "
+"that path only, and the other names keep the previous text. A hard-link "
+"count that cannot be read is refused the same way. On Unix the parent "
+"directory is opened once, and the replacement uses that directory "
+"descriptor. Snapper protects against races on the target's own name and its "
+"parent directory entry. It does not defend against an attacker who controls "
+"ancestor directories above the parent. On Windows the replacement is best-"
+"effort and does not hold the parent directory open. The replacement drops "
+"setuid, setgid, and the sticky bit. ``--in-place`` uses that same "
+"replacement when ``--changed`` is not set. A path that cannot be resolved is "
+"an error, not a file outside the repository. ``--changed`` cannot be "
+"combined with ``--range``. Stdin has no git path, so pass files."
+msgstr ""
+
+#: ../../source/reference/cli.rst:173
+msgid "Example: ``snapper --check --changed --changed-from origin/main``"
+msgstr ""
+
+#: ../../source/reference/cli.rst:178
 msgid "``--diff``"
 msgstr "``--diff``"
 
-#: ../../source/reference/cli.rst:116
+#: ../../source/reference/cli.rst:180
 msgid ""
 "Show a unified diff of what would change, without modifying anything. Useful "
 "for reviewing before committing. Exits with code 1 if any file would change."
@@ -178,11 +256,11 @@ msgstr ""
 "Gagnlegt til rýni áður en lagt er inn. Hættir með kóða 1 ef einhver skrá "
 "myndi breytast."
 
-#: ../../source/reference/cli.rst:123
+#: ../../source/reference/cli.rst:187
 msgid "``--range <START:END>``"
 msgstr "``--range <START:END>``"
 
-#: ../../source/reference/cli.rst:125
+#: ../../source/reference/cli.rst:189
 msgid ""
 "Only format lines in the given range (1-indexed, inclusive). Lines outside "
 "the range pass through unchanged. Useful for editor format-selection "
@@ -191,15 +269,15 @@ msgstr ""
 "Aðeins sníða línur innan tiltekins bils (1-númerað, meðtalið). Línur utan "
 "bilsins fara í gegn óbreyttar. Gagnlegt fyrir samþættingu sniðvals í ritli."
 
-#: ../../source/reference/cli.rst:129
+#: ../../source/reference/cli.rst:193
 msgid "Example: ``snapper --range 10:20 paper.org``"
 msgstr "Dæmi: ``snapper --range 10:20 paper.org``"
 
-#: ../../source/reference/cli.rst:134
+#: ../../source/reference/cli.rst:198
 msgid "``--output-format <text|json|sarif>``"
 msgstr "``--output-format <text|json|sarif>``"
 
-#: ../../source/reference/cli.rst:136
+#: ../../source/reference/cli.rst:200
 msgid ""
 "Output format for ``--check`` mode. Default: ``text`` (prints filenames to "
 "stderr)."
@@ -207,40 +285,40 @@ msgstr ""
 "Úttakssnið fyrir ``--check`` stillingu. Sjálfgefið: ``text`` (prentar "
 "skráarnöfn á stderr)."
 
-#: ../../source/reference/cli.rst:139
+#: ../../source/reference/cli.rst:203
 msgid ""
 "``json`` : outputs a JSON array of files, each with ``would_reformat`` and a "
 "``diagnostics`` array of 1-indexed ``line`` / ``kind`` (``fused`` / "
 "``wrap`` / ``long``) / ``excerpt``"
 msgstr ""
 
-#: ../../source/reference/cli.rst:141
+#: ../../source/reference/cli.rst:205
 msgid ""
 "``sarif`` : outputs SARIF v2.1.0 for GitHub Code Scanning, with one result "
 "per diagnostic (``snapper/fused``, ``snapper/wrap``, ``snapper/long``) plus "
 "``snapper/needs-reformat`` when the file would change"
 msgstr ""
 
-#: ../../source/reference/cli.rst:146
+#: ../../source/reference/cli.rst:210
 msgid "``--strict-long``"
 msgstr ""
 
-#: ../../source/reference/cli.rst:148
+#: ../../source/reference/cli.rst:212
 msgid "Treat advisory ``long`` diagnostics as ``--check`` failures."
 msgstr ""
 
-#: ../../source/reference/cli.rst:150
+#: ../../source/reference/cli.rst:214
 msgid ""
 "A ``long`` finding is never the sole cause of exit 1 unless this flag is "
 "set. The threshold is ``--max-width`` when that is non-zero, otherwise "
 "``long_threshold`` from ``.snapperrc.toml`` (default 120)."
 msgstr ""
 
-#: ../../source/reference/cli.rst:156
+#: ../../source/reference/cli.rst:220
 msgid "``--neural``"
 msgstr "``--neural``"
 
-#: ../../source/reference/cli.rst:158
+#: ../../source/reference/cli.rst:222
 msgid ""
 "Use neural sentence detection via nnsplit (byte-level LSTM, tract backend). "
 "Downloads and caches the model (~4MB) to ``~/.cache/nnsplit/`` on first use. "
@@ -253,11 +331,11 @@ msgstr ""
 "(hraðvirkari, betri meðhöndlun skammstafana). Taugakerfisgreining er "
 "yfirburða fyrir texta á öðrum tungumálum en ensku."
 
-#: ../../source/reference/cli.rst:166
+#: ../../source/reference/cli.rst:230
 msgid "``--lang <CODE>``"
 msgstr "``--lang <CODE>``"
 
-#: ../../source/reference/cli.rst:168
+#: ../../source/reference/cli.rst:232
 msgid ""
 "Language for neural sentence detection. Default: ``en``. Available: ``en``, "
 "``de``, ``fr``, ``no``, ``sv``, ``zh``, ``tr``, ``ru``, ``uk``."
@@ -265,50 +343,54 @@ msgstr ""
 "Tungumál fyrir taugakerfissetningargreiningu. Sjálfgefið: ``en``. Tiltæk: "
 "``en``, ``de``, ``fr``, ``no``, ``sv``, ``zh``, ``tr``, ``ru``, ``uk``."
 
-#: ../../source/reference/cli.rst:175
+#: ../../source/reference/cli.rst:239
 msgid "``--model-path <PATH>``"
 msgstr "``--model-path <PATH>``"
 
-#: ../../source/reference/cli.rst:177
+#: ../../source/reference/cli.rst:241
 msgid ""
 "Path to a custom ONNX model file for neural detection. Overrides ``--lang``."
 msgstr ""
 "Slóð að sérsniðinni ONNX eredlíkansskrá fyrir taugakerfisgreiningu. "
 "Yfirgegnir ``--lang``."
 
-#: ../../source/reference/cli.rst:183
+#: ../../source/reference/cli.rst:247
 msgid "``--use-pandoc``"
 msgstr ""
 
-#: ../../source/reference/cli.rst:185
+#: ../../source/reference/cli.rst:249
 msgid ""
 "Require the pandoc path (auto FFI, then CLI). Parse may use in-process FFI "
 "when ``libsnapper_pandoc`` loads; the writer still needs ``pandoc`` on "
 "``PATH`` (``libsnapper_pandoc`` is reader-only) unless that library exports "
 "a writer. Without FFI, both parse and write use the ``pandoc`` CLI. A "
 "missing binary is an explicit error (never silent all-prose). Enables "
-"support for typst, asciidoc, docx, html, and all other pandoc-supported "
-"formats. The default (omit this flag) already uses pandoc when an FFI writer "
-"or ``pandoc`` on ``PATH`` is available."
+"support for docx, html, and other pandoc formats. Typst and AsciiDoc are "
+"native parsers. ``--use-pandoc`` still selects pandoc's typst or asciidoc "
+"reader when you ask for it. The default is the native line parsers. This "
+"flag, or ``use_pandoc = true`` in ``.snapperrc.toml``, opts into pandoc. "
+"Markdown is read and written as ``gfm``. A render mismatch leaves the input "
+"unchanged and warns on stderr. A list item or blockquote at the end of the "
+"file still splits when the final newline is missing."
 msgstr ""
 
-#: ../../source/reference/cli.rst:195
+#: ../../source/reference/cli.rst:265
 msgid "``--native``"
 msgstr ""
 
-#: ../../source/reference/cli.rst:197
+#: ../../source/reference/cli.rst:267
 msgid ""
-"Force today's native line parsers (markdown / org / rst / latex / "
-"plaintext). Conflicts with ``--use-pandoc``. Use this when you want source-"
-"oriented splice instead of the pandoc writer. Editors, wasm, and LSP stay "
-"native even without this flag."
+"Accepted for compatibility. The default is already the native line parsers "
+"(markdown / org / rst / latex / typst / asciidoc / plaintext). Conflicts "
+"with ``--use-pandoc``. Editors, wasm, and LSP stay native even without this "
+"flag."
 msgstr ""
 
-#: ../../source/reference/cli.rst:205
+#: ../../source/reference/cli.rst:275
 msgid "``--pandoc-backend <auto|ffi|cli>``"
 msgstr ""
 
-#: ../../source/reference/cli.rst:207
+#: ../../source/reference/cli.rst:277
 msgid ""
 "How to obtain the pandoc AST when the pandoc path is used. ``auto`` "
 "(default) prefers in-process FFI, else CLI. ``ffi`` requires "
@@ -317,11 +399,11 @@ msgid ""
 "``PATH`` when the FFI library has no writer."
 msgstr ""
 
-#: ../../source/reference/cli.rst:216
+#: ../../source/reference/cli.rst:286
 msgid "``--config <PATH>``"
 msgstr "``--config <PATH>``"
 
-#: ../../source/reference/cli.rst:218
+#: ../../source/reference/cli.rst:288
 msgid ""
 "Path to a ``.snapperrc.toml`` config file. When omitted, ``snapper`` "
 "searches from the current directory upward."
@@ -329,31 +411,43 @@ msgstr ""
 "Slóð að ``.snapperrc.toml`` stillingarskrá. Þegar sleppt er leitar "
 "``snapper`` frá núverandi möppu og upp á við."
 
-#: ../../source/reference/cli.rst:224
+#: ../../source/reference/cli.rst:294
 msgid "``-h``, ``--help``"
 msgstr "``-h``, ``--help``"
 
-#: ../../source/reference/cli.rst:226
+#: ../../source/reference/cli.rst:296
 msgid "Print help message."
 msgstr "Prenta hjálparskilaboð."
 
-#: ../../source/reference/cli.rst:231
+#: ../../source/reference/cli.rst:301
 msgid "``-V``, ``--version``"
 msgstr "``-V``, ``--version``"
 
-#: ../../source/reference/cli.rst:233
+#: ../../source/reference/cli.rst:303
 msgid "Print version."
 msgstr "Prenta útgáfunúmer."
 
-#: ../../source/reference/cli.rst:238
+#: ../../source/reference/cli.rst:308
+#, fuzzy
+msgid "``--color <WHEN>``"
+msgstr "``--config <PATH>``"
+
+#: ../../source/reference/cli.rst:310
+msgid ""
+"When to color ``--diff`` / ``sdiff`` / ``git-diff`` output: ``auto`` "
+"(default), ``always``, or ``never``. Global. ``sdiff`` and ``git-diff`` also "
+"accept ``--no-color`` as an alias for ``--color never``."
+msgstr ""
+
+#: ../../source/reference/cli.rst:317
 msgid "Subcommands"
 msgstr "Undirskipanir"
 
-#: ../../source/reference/cli.rst:243
+#: ../../source/reference/cli.rst:322
 msgid "``snapper init``"
 msgstr "``snapper init``"
 
-#: ../../source/reference/cli.rst:245
+#: ../../source/reference/cli.rst:324
 msgid ""
 "Initialize snapper for a project. Detects which prose formats exist in the "
 "directory tree and generates:"
@@ -361,32 +455,48 @@ msgstr ""
 "Frumstilla snapper fyrir verkefni. Greinir hvaða textasnið eru til staðar í "
 "möpputrénu og býr til:"
 
-#: ../../source/reference/cli.rst:248
+#: ../../source/reference/cli.rst:327
 msgid "``.snapperrc.toml`` with sensible defaults"
 msgstr "``.snapperrc.toml`` með skynsamlegum sjálfgildum"
 
-#: ../../source/reference/cli.rst:250
+#: ../../source/reference/cli.rst:329
 msgid "``.gitattributes`` entries for the git smudge/clean filter"
 msgstr "``.gitattributes`` færslur fyrir git smudge/clean síuna"
 
-#: ../../source/reference/cli.rst:252
-msgid "pre-commit hook snippet"
+#: ../../source/reference/cli.rst:331
+msgid ""
+"a working ``.git/hooks/pre-commit`` (native parsers, prefers ``snapper-fmt`` "
+"so openSUSE Btrfs ``snapper`` does not collide) when run inside a git "
+"repository"
+msgstr ""
+
+#: ../../source/reference/cli.rst:333
+msgid ""
+"``filter.snapper.clean`` / ``smudge`` in the local git config (``snapper-fmt "
+"--native --stdin-filepath %f``) so the attributes filter actually runs"
+msgstr ""
+
+#: ../../source/reference/cli.rst:335
+#, fuzzy
+msgid "pre-commit framework snippet"
 msgstr "pre-commit hook bútur"
 
-#: ../../source/reference/cli.rst:254
+#: ../../source/reference/cli.rst:337
 msgid "Apheleia (Emacs) configuration snippet"
 msgstr "Apheleia (Emacs) stillingabútur"
 
-#: ../../source/reference/cli.rst:256
-msgid "Use ``--dry-run`` to preview without writing files."
-msgstr "Notaðu ``--dry-run`` til að forskoða án þess að skrifa skrár."
+#: ../../source/reference/cli.rst:339
+msgid ""
+"Use ``--dry-run`` to preview without writing files. An existing pre-commit "
+"hook that was not generated by snapper is left alone."
+msgstr ""
 
-#: ../../source/reference/cli.rst:261
+#: ../../source/reference/cli.rst:345
 #, fuzzy
 msgid "``snapper sdiff <OLD> <NEW>``"
 msgstr "``snapper init``"
 
-#: ../../source/reference/cli.rst:263
+#: ../../source/reference/cli.rst:347
 msgid ""
 "Sentence-level diff between two files. Parses both files, extracts "
 "sentences, diffs at sentence granularity. Whitespace reflow produces zero "
@@ -394,34 +504,36 @@ msgid ""
 "code 1 if differences found."
 msgstr ""
 
-#: ../../source/reference/cli.rst:272
+#: ../../source/reference/cli.rst:356
 msgid "``snapper git-diff [REF] [FILE...]``"
 msgstr ""
 
-#: ../../source/reference/cli.rst:274
+#: ../../source/reference/cli.rst:358
 msgid ""
 "Sentence-level diff against a git ref. Default ref: ``HEAD``. If no files "
-"specified, diffs all changed prose files (``.org``, ``.tex``, ``.md``). Uses "
-"``git show REF:path`` to retrieve the old version."
+"specified, diffs all changed recognized prose files (``.org``, ``.tex``, "
+"``.latex``, ``.md``, ``.markdown``, ``.rst``, ``.rest``, ``.typ``, "
+"``.typst``, ``.adoc``, ``.asciidoc``, ``.txt``). Uses ``git show REF:path`` "
+"to retrieve the old version."
 msgstr ""
 
-#: ../../source/reference/cli.rst:282
+#: ../../source/reference/cli.rst:366
 msgid "``snapper watch <PATTERNS...>``"
 msgstr ""
 
-#: ../../source/reference/cli.rst:284
+#: ../../source/reference/cli.rst:368
 msgid ""
 "Watch files and auto-reformat on save. Accepts file paths or glob patterns. "
 "200ms debounce to avoid reformatting during rapid saves. Press Ctrl+C to "
 "stop."
 msgstr ""
 
-#: ../../source/reference/cli.rst:291
+#: ../../source/reference/cli.rst:376
 #, fuzzy
 msgid "``snapper lsp``"
 msgstr "``snapper init``"
 
-#: ../../source/reference/cli.rst:293
+#: ../../source/reference/cli.rst:378
 msgid ""
 "Start the Language Server Protocol server on stdin/stdout. Provides document "
 "formatting, range formatting, and diagnostics (flags lines with multiple "
@@ -429,11 +541,31 @@ msgid ""
 "Code, Helix)."
 msgstr ""
 
-#: ../../source/reference/cli.rst:300
+#: ../../source/reference/cli.rst:382
+msgid ""
+"Document formatting replaces the whole buffer, including a trailing newline, "
+"with the same bytes the command-line formatter writes. A file that ends in "
+"one newline still ends in one newline. Formatting that result again changes "
+"nothing."
+msgstr ""
+
+#: ../../source/reference/cli.rst:389
+#, fuzzy
+msgid "``snapper mcp``"
+msgstr "``snapper init``"
+
+#: ../../source/reference/cli.rst:391
+msgid ""
+"Start the MCP server on stdin/stdout. Tools: ``format_text``, "
+"``detect_format``, ``check_formatting``, ``split_sentences``. Published "
+"binaries include this server (``mcp`` is a default Cargo feature)."
+msgstr ""
+
+#: ../../source/reference/cli.rst:398
 msgid "Exit codes"
 msgstr "Útgangskóðar"
 
-#: ../../source/reference/cli.rst:302
+#: ../../source/reference/cli.rst:400
 #, fuzzy
 msgid ""
 "``0`` : Success (or ``--check`` / ``--diff`` with no changes needed; "
@@ -441,7 +573,7 @@ msgid ""
 "long``)"
 msgstr "``0`` : Tókst (eða ``--check`` / ``--diff`` án breytinga)"
 
-#: ../../source/reference/cli.rst:304
+#: ../../source/reference/cli.rst:402
 #, fuzzy
 msgid ""
 "``1`` : ``--check`` or ``--diff`` found files that would change, ``--strict-"
@@ -467,3 +599,9 @@ msgstr ""
 #~ "``sarif`` : outputs SARIF v2.1.0 for GitHub Code Scanning integration"
 #~ msgstr ""
 #~ "``sarif`` : skilar SARIF v2.1.0 fyrir GitHub Code Scanning samþættingu"
+
+#~ msgid "Modify input files in place. Requires file arguments (not stdin)."
+#~ msgstr "Breyta inntaksskrám á staðnum. Krefst skráarviðfanga (ekki stdin)."
+
+#~ msgid "Use ``--dry-run`` to preview without writing files."
+#~ msgstr "Notaðu ``--dry-run`` til að forskoða án þess að skrifa skrár."

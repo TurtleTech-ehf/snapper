@@ -5,13 +5,13 @@ channels = ["conda-forge"]
 platforms = ["linux-64", "osx-64", "osx-arm64"]
 
 [dependencies]
-rust = ">=1.85"
+rust = ">=1.88"
 
 [feature.dev.tasks]
 check = { cmd = "cargo fmt --check && cargo clippy -- -D warnings && cargo test" }
 build = { cmd = "cargo build --release" }
 test = { cmd = "cargo test" }
-dogfood = { cmd = "cargo run --quiet -- --native --check --format org readme_src.org docs/orgmode/**/*.org examples/paper.org && cargo run --quiet -- --native --check --format plaintext examples/basic.txt && cargo run --quiet -- --native --check --format markdown examples/paper.md && cargo run --quiet -- --native --check --format latex examples/paper.tex && cargo run --quiet -- --native --check --format typst examples/paper.typ", description = "Verify all docs pass snapper --check", depends-on = ["build"] }
+dogfood = { cmd = "cargo run --quiet -- --native --check --format org readme_src.org docs/orgmode/**/*.org examples/paper.org && cargo run --quiet -- --native --check --format plaintext examples/basic.txt && cargo run --quiet -- --native --check --format markdown examples/paper.md && cargo run --quiet -- --native --check --format latex examples/paper.tex && cargo run --quiet -- --native --check --format typst examples/paper.typ && cargo run --quiet -- --native --check --format asciidoc examples/notes.adoc", description = "Verify all docs pass snapper --check", depends-on = ["build"] }
 nvim-test = { cmd = "bash scripts/run_nvim_tests.sh", description = "Run Neovim plugin tests with plenary.nvim" }
 
 [feature.docs.dependencies]
@@ -31,10 +31,12 @@ version = ">=20"
 
 [feature.docs.tasks]
 orgbld = { cmd = "emacs --batch -l docs/export.el", description = "Export orgmode to RST" }
+po-update = { cmd = "./scripts/build_i18n_docs.sh --update-po", description = "Regenerate the is/pl translation catalogs, then build docs" }
 docbld = { cmd = "./scripts/build_i18n_docs.sh", description = "Build docs for all languages (en, is, pl)" }
 readme = { cmd = "./scripts/org_to_md.sh readme_src.org README.md", description = "Generate README.md from org source" }
-site-assemble = { cmd = "mkdir -p dist && cp -r site/* dist/ && cp -r docs/build dist/docs", depends-on = ["docbld"], description = "Assemble landing page + docs into dist/" }
-deploy = { cmd = "CLOUDFLARE_API_TOKEN=$(pass show turtletech/cloudflare/snapper-pages-token) CLOUDFLARE_ACCOUNT_ID=$(pass show turtletech/cloudflare/account-id) npx wrangler pages deploy dist/ --project-name=snapper --branch=main", depends-on = ["site-assemble"], description = "Build docs and deploy to Cloudflare Pages" }
+site-build = { cmd = "./scripts/build_site.sh", description = "Build the SvelteKit landing page (needs a ttech-ui checkout)" }
+site-assemble = { cmd = "./scripts/assemble_site.sh", depends-on = ["docbld", "site-build"], description = "Assemble and verify landing page + docs into dist/" }
+deploy = { cmd = "CLOUDFLARE_API_TOKEN=$(pass show turtletech/cloudflare/snapper-pages-token) CLOUDFLARE_ACCOUNT_ID=$(pass show turtletech/cloudflare/account-id) npx --yes wrangler@4 pages deploy dist/ --project-name=snapper --branch=main --commit-dirty=true", depends-on = ["site-assemble"], description = "Build docs and deploy to Cloudflare Pages" }
 
 [environments]
 dev = { features = ["dev"], solve-group = "default" }

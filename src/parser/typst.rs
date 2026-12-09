@@ -600,10 +600,10 @@ fn flush_open(
     regions: &mut Vec<SpannedRegion>,
 ) {
     flush_prose_spanned(prose, prose_span, regions);
-    if let Some(span) = term.take() {
-        if !span.is_empty() {
-            regions.push(SpannedRegion::structure(input, span));
-        }
+    if let Some(span) = term.take()
+        && !span.is_empty()
+    {
+        regions.push(SpannedRegion::structure(input, span));
     }
     *hang = None;
     *carry = LineCarry::default();
@@ -620,10 +620,10 @@ fn split_hang_after_terminator(
     regions: &mut Vec<SpannedRegion>,
 ) {
     flush_prose_spanned(prose, prose_span, regions);
-    if let Some(span) = term.take() {
-        if !span.is_empty() {
-            regions.push(SpannedRegion::structure(input, span));
-        }
+    if let Some(span) = term.take()
+        && !span.is_empty()
+    {
+        regions.push(SpannedRegion::structure(input, span));
     }
     let spaces = leading_spaces(line.text);
     if spaces > 0 {
@@ -732,15 +732,15 @@ pub(crate) fn typst_byte_in_raw(text: &str, at: usize) -> bool {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < text.len() && i <= at {
-        if bytes[i] == b'`' {
-            if let Some(end) = typst_raw_span_end(text, i) {
-                if i < at && at < end {
-                    return true;
-                }
-                if end > i {
-                    i = end;
-                    continue;
-                }
+        if bytes[i] == b'`'
+            && let Some(end) = typst_raw_span_end(text, i)
+        {
+            if i < at && at < end {
+                return true;
+            }
+            if end > i {
+                i = end;
+                continue;
             }
         }
         i += text[i..].chars().next().map_or(1, char::len_utf8);
@@ -828,11 +828,11 @@ fn line_carry(line: &str, mut raw: Option<usize>, mut break_after_raw: bool) -> 
             }
         }
         if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            if let Some(end) = typst_block_comment_end(line, i) {
-                if end < line.len() {
-                    i = end;
-                    continue;
-                }
+            if let Some(end) = typst_block_comment_end(line, i)
+                && end < line.len()
+            {
+                i = end;
+                continue;
             }
             return LineCarry {
                 raw: None,
@@ -859,18 +859,18 @@ fn line_carry(line: &str, mut raw: Option<usize>, mut break_after_raw: bool) -> 
         if bytes[i] == b'#' && hash_can_start(&line[i..]) {
             hard = true;
             let start = i;
-            if let Some(end) = typst_hash_expr_end(line, i) {
-                if end > i {
-                    if let Some(ticks) = raw_left_open(&line[start..end]) {
-                        return LineCarry {
-                            raw: Some(ticks),
-                            hard_break: false,
-                            break_after_raw: true,
-                        };
-                    }
-                    i = end;
-                    continue;
+            if let Some(end) = typst_hash_expr_end(line, i)
+                && end > i
+            {
+                if let Some(ticks) = raw_left_open(&line[start..end]) {
+                    return LineCarry {
+                        raw: Some(ticks),
+                        hard_break: false,
+                        break_after_raw: true,
+                    };
                 }
+                i = end;
+                continue;
             }
         }
         i += line[i..].chars().next().map_or(1, char::len_utf8);
@@ -1230,11 +1230,11 @@ pub(crate) fn typst_hash_expr_end(text: &str, start: usize) -> Option<usize> {
         if i >= bytes.len() || bytes[i] == b'\n' {
             return Some(i.max(start + 1));
         }
-        if bytes[i] == b'`' {
-            if let Some(end) = typst_raw_span_end(text, i) {
-                i = end;
-                continue;
-            }
+        if bytes[i] == b'`'
+            && let Some(end) = typst_raw_span_end(text, i)
+        {
+            i = end;
+            continue;
         }
         if let Some(&top) = stack.last() {
             if top == b'"' {

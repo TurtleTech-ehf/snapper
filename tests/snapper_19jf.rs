@@ -281,11 +281,13 @@ fn snapper_and_snapper_fmt_binaries_exist() {
 #[test]
 fn init_writes_working_git_hook() {
     let dir = tempfile::tempdir().unwrap();
+    let empty_cfg = dir.path().join(".empty-gitconfig");
+    fs::write(&empty_cfg, "").unwrap();
     let git_init = Command::new("git")
         .args(["-c", "init.templateDir=", "init"])
         .current_dir(dir.path())
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", &empty_cfg)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("git init");
     assert!(
@@ -297,6 +299,8 @@ fn init_writes_working_git_hook() {
     let output = Command::new(env!("CARGO_BIN_EXE_snapper"))
         .arg("init")
         .current_dir(dir.path())
+        .env("GIT_CONFIG_GLOBAL", &empty_cfg)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("snapper init");
     assert!(
@@ -313,6 +317,8 @@ fn init_writes_working_git_hook() {
     let hooks = Command::new("git")
         .args(["rev-parse", "--git-path", "hooks"])
         .current_dir(dir.path())
+        .env("GIT_CONFIG_GLOBAL", &empty_cfg)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("git rev-parse hooks");
     assert!(hooks.status.success());
@@ -347,6 +353,8 @@ fn init_writes_working_git_hook() {
     let filter = Command::new("git")
         .args(["config", "--get", "filter.snapper.clean"])
         .current_dir(dir.path())
+        .env("GIT_CONFIG_GLOBAL", &empty_cfg)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("git config");
     let clean = String::from_utf8_lossy(&filter.stdout);
@@ -366,12 +374,16 @@ fn init_writes_working_git_hook() {
     let add = Command::new("git")
         .args(["-c", "filter.snapper.clean=cat", "add", "note.md"])
         .current_dir(dir.path())
+        .env("GIT_CONFIG_GLOBAL", &empty_cfg)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .status()
         .unwrap();
     assert!(add.success(), "git add note.md must succeed");
     let hook_run = Command::new(&hook)
         .current_dir(dir.path())
         .env("PATH", &path)
+        .env("GIT_CONFIG_GLOBAL", &empty_cfg)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("run generated hook");
     assert!(

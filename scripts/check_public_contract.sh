@@ -17,6 +17,7 @@ required_patterns=(
   "cargo install snapper-fmt --features mcp"
   "snapper mcp"
   "marketplace.visualstudio.com/items?itemName=TurtleTech.snapper"
+  "play.google.com/store/apps/details?id=us.turtletech.snapper"
   "Development preview; not listed in Community Plugins"
   "Development preview; not published in AppSource"
 )
@@ -47,6 +48,10 @@ fi
 
 if grep -Eq 'npm[[:space:]]+install' "$repo_root/scripts/build_wasm_editors.sh"; then
   printf 'editor build helper must use locked npm installs\n' >&2
+  failed=1
+fi
+
+if ! bash "$repo_root/scripts/check_word_bundle.sh" --source-only; then
   failed=1
 fi
 

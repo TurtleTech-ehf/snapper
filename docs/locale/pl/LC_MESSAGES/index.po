@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: pl\n"
@@ -28,7 +28,7 @@ msgstr "Przewodniki"
 msgid "Reference"
 msgstr "Dokumentacja"
 
-#: ../../source/index.rst:41
+#: ../../source/index.rst:42
 msgid "Development"
 msgstr "Rozwój"
 

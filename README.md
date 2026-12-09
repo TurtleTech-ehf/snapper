@@ -13,6 +13,7 @@
     -   [Pre-commit hook](#pre-commit-hook)
     -   [Emacs (Apheleia)](#emacs)
     -   [VS Code](#vscode)
+    -   [Android](#android)
     -   [Neovim](#neovim)
     -   [Vim](#vim)
     -   [Obsidian](#obsidian)
@@ -46,7 +47,7 @@ By breaking at sentence boundaries instead, each edit affects only the sentence 
 This convention, often called [semantic line breaks](https://sembr.org/), enjoys longstanding support from technical writers.
 `snapper` is a deterministic formatter (UAX #29 plus abbreviation tables and optional nnsplit).
 It is not [admk/sembr](https://github.com/admk/sembr) (learned clause breaks) and not [sembr/skills](https://github.com/sembr/skills) (agent rewrite instructions).
-`latexindent.pl` covers LaTeX only; snapper is a standalone Rust binary for Org-mode, LaTeX, Markdown, RST, Typst, and plaintext.
+`latexindent.pl` covers LaTeX only; snapper is a standalone Rust binary for Org-mode, LaTeX, Markdown, RST, Typst, AsciiDoc, and plaintext.
 
 
 <a id="design"></a>
@@ -76,9 +77,8 @@ Pre-built binary (fastest):
     cargo binstall snapper-fmt
 
 `cargo binstall` fetches the archive for your platform from the [GitHub release](https://github.com/TurtleTech-ehf/snapper/releases/latest) and never compiles.
-Each release ships archives for Linux on x86_64 and aarch64 (glibc, and static musl for Alpine and minimal containers), macOS on x86_64 and Apple silicon, and Windows on x86_64 (a zip).
+Each release ships archives for Linux on x86\_64 and aarch64 (glibc, and static musl for Alpine and minimal containers), macOS on x86\_64 and Apple silicon, and Windows on x86\_64 (a zip).
 The static musl builds cannot load the optional in-process pandoc library, so `--use-pandoc` there runs the `pandoc` on `PATH`.
-
 Shell one-liner (Linux/macOS):
 
     curl -LsSf https://github.com/TurtleTech-ehf/snapper/releases/latest/download/snapper-fmt-installer.sh | sh
@@ -137,6 +137,15 @@ Check formatting without modifying (for CI):
 
     snapper --check paper.org paper.tex notes.md
 
+Limit that check to paragraphs that contain a line added or modified since a git ref (default HEAD):
+
+    snapper --check --changed
+    snapper --check --changed --changed-from origin/main
+
+With no file arguments, `--changed` reads `git diff` and untracked prose files.
+The ref is compared through its merge base with HEAD.
+An edit inside a paragraph reflows that paragraph.
+A paragraph nobody has touched is left as it is.
 Limit line width (wrap long sentences at word boundaries):
 
     snapper --max-width 80 paper.org
@@ -149,9 +158,10 @@ With the default unlimited width this inserts a newline after every such mark th
 With `--max-width` set, overflowing sentences prefer those marks.
 A one-clause sentence stays one line.
 Split before a lowercase word after a terminator (`pass. pytest` becomes two lines).
-Abbreviations such as `e.g.` and `vs.` still join:
+Abbreviations such as `e.g.` and `vs.` still join.
 
     snapper --lowercase-starts paper.md
+
 Preview changes as a unified diff before committing:
 
     snapper --diff paper.org
@@ -241,6 +251,12 @@ Configuration guide (org source in-tree): `docs/orgmode/howto/mcp-integration.or
 </tr>
 
 <tr>
+<td class="org-left">AsciiDoc</td>
+<td class="org-left"><code>.adoc</code>, <code>.asciidoc</code></td>
+<td class="org-left">Headings, attributes, listings, and macros stay; list bodies and example interiors reflow</td>
+</tr>
+
+<tr>
 <td class="org-left">Plaintext</td>
 <td class="org-left"><code>.txt</code></td>
 <td class="org-left">(none; all text treated as prose). Unknown extensions are refused unless <code>--format</code> is set</td>
@@ -254,7 +270,7 @@ Configuration guide (org source in-tree): `docs/orgmode/howto/mcp-integration.or
 ## Pre-commit hook
 
     - repo: https://github.com/TurtleTech-ehf/snapper
-      rev: v0.11.10
+      rev: v0.12.0
       hooks:
         - id: snapper
 
@@ -276,6 +292,14 @@ Install [TurtleTech.snapper](https://marketplace.visualstudio.com/items?itemName
 The extension uses the built-in LSP server for format-on-save, range formatting, diagnostics, and code actions.
 
 
+<a id="android"></a>
+
+## Android
+
+Install [Snapper on Google Play](https://play.google.com/store/apps/details?id=us.turtletech.snapper) (`us.turtletech.snapper`).
+Formatting runs on-device with no ads and no account, supports Before/After views, an Android text-selection menu action, optional `nnsplit` neural splitting, and built-in Pandoc conversion.
+
+
 <a id="neovim"></a>
 
 ## Neovim
@@ -284,7 +308,7 @@ With `lazy.nvim` (rocks support):
 
     {
       "TurtleTech-ehf/snapper",
-      ft = { "org", "tex", "markdown", "rst", "typst" },
+      ft = { "org", "tex", "markdown", "rst", "typst", "asciidoc" },
       config = function()
         vim.opt.runtimepath:append(
           vim.fn.stdpath("data") .. "/lazy/snapper/editors/nvim"
@@ -369,6 +393,13 @@ Drop a `.snapperrc.toml` in your project root:
     verbatim_commands = ["Verb"]
 
 Missing `[latex]` keys keep the built-in minted/lstlisting/verbatim/comment/Piton, equation/figure, and verb/lstinline/spverb/Verb/piton lists.
+An ordered `[[path]]` rule overrides those values for files that match its glob.
+The first match wins.
+
+    [[path]]
+    glob = "docs/**/*.md"
+    max_width = 72
+
 `snapper` walks up from the current directory to find it.
 
 

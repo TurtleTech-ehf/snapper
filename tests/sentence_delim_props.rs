@@ -415,14 +415,14 @@ fn matrix_wrappers_never_break_inside() {
                     let again = format_plain(&out);
                     assert_eq!(again, out, "idempotence\n input: {input:?}\n out:\n{out}");
                     // Must not place a newline between open and close markers.
-                    if let (Some(a), Some(b)) = (out.find(open), out.rfind(close)) {
-                        if a < b {
-                            let between = out.get(a..b + close.len()).unwrap_or("");
-                            assert!(
-                                !between.contains('\n'),
-                                "broke inside {open}...{close}\n input: {input:?}\n slice: {between:?}\n full:\n{out}"
-                            );
-                        }
+                    if let (Some(a), Some(b)) = (out.find(open), out.rfind(close))
+                        && a < b
+                    {
+                        let between = out.get(a..b + close.len()).unwrap_or("");
+                        assert!(
+                            !between.contains('\n'),
+                            "broke inside {open}...{close}\n input: {input:?}\n slice: {between:?}\n full:\n{out}"
+                        );
                     }
                 }
             }

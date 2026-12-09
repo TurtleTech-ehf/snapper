@@ -22,12 +22,15 @@ on:
       - 'editors/word/**'
       - '.github/workflows/wasm.yml'
 
+permissions:
+  contents: read
+
 jobs:
   test-features:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@5445741acf05630efa19e221cc588ebe0842b13d # 1.88
         with:
           targets: wasm32-unknown-unknown
 
@@ -45,17 +48,23 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
 
+      # mcp must build without lsp. The server starts its own tokio runtime.
+      - name: Check the CLI with the MCP server and no LSP
+        run: cargo check --no-default-features --features cli,mcp --bins
+        env:
+          RUSTFLAGS: -D warnings
+
       - name: Check WASM target compiles
         run: cargo check --no-default-features --features wasm --target wasm32-unknown-unknown --lib
 
   build-wasm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@5445741acf05630efa19e221cc588ebe0842b13d # 1.88
         with:
           targets: wasm32-unknown-unknown
-      - uses: jetli/wasm-pack-action@v0.4.0
+      - uses: jetli/wasm-pack-action@0d096b08b4e5a7de8c28de67e11e945404e9eefa # v0.4.0
         with:
           version: v0.15.0
 
@@ -72,7 +81,7 @@ jobs:
           fi
 
       - name: Upload WASM artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: snapper-wasm
           path: pkg/
@@ -81,11 +90,11 @@ jobs:
     needs: build-wasm
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: snapper-wasm
           path: packages/snapper-wasm/pkg/
@@ -94,6 +103,7 @@ jobs:
         working-directory: packages/snapper-wasm
         run: |
           npm install
+          npm test
           npm run build
 
       - name: Build Obsidian plugin
@@ -106,11 +116,11 @@ jobs:
     needs: build-wasm
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: snapper-wasm
           path: packages/snapper-wasm/pkg/
@@ -119,6 +129,7 @@ jobs:
         working-directory: packages/snapper-wasm
         run: |
           npm install
+          npm test
           npm run build
 
       - name: Build Word add-in
@@ -126,3 +137,6 @@ jobs:
         run: |
           npm install
           npm run build
+
+      - name: Verify Word add-in artifact size contract
+        run: bash scripts/check_word_bundle.sh

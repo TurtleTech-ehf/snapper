@@ -3,7 +3,7 @@
 
 * Overview
 :PROPERTIES:
-:CUSTOM_ID: overview
+:CUSTOM_ID: git-filter-overview
 :END:
 
 A git smudge/clean filter auto-formats files on commit (clean) and optionally restores the original wrapping on checkout (smudge).
@@ -11,7 +11,7 @@ This makes semantic line breaks transparent to collaborators who do not use snap
 
 * Setup
 :PROPERTIES:
-:CUSTOM_ID: setup
+:CUSTOM_ID: git-filter-setup
 :END:
 
 =snapper init= writes this filter into the local git config as =snapper-fmt --native --stdin-filepath %f= (extension auto-detect; =snapper-fmt= avoids openSUSE's Btrfs =snapper=) plus a working pre-commit hook.

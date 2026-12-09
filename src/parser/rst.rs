@@ -364,38 +364,38 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                 .or_else(|| rst_substitution_replace_marker_len(line_text))
                 .or_else(|| rst_table_marker_len(line_text))
                 .or_else(|| rst_include_marker_len(line_text))
+                && line_text.len() > marker_len
+                && !line_text[marker_len..].trim().is_empty()
             {
-                if line_text.len() > marker_len && !line_text[marker_len..].trim().is_empty() {
-                    in_meta = false;
-                    regions.push(SpannedRegion::structure(
-                        input,
-                        ByteSpan::new(line.start, line.start + marker_len),
-                    ));
-                    current_prose.push_str(line_text[marker_len..].trim());
-                    prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
-                    if rst_table_marker_len(line_text).is_some() {
-                        flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                        let leading = line_text.len() - trimmed.len();
-                        directive_indent = leading + 2;
-                        // Docutils arg_block continues until a blank or
-                        // a table border. The indented continuation
-                        // stays Structure, not a body paragraph.
-                        in_table_title = true;
-                        list_hang = Some(marker_len);
-                    } else if rst_include_marker_len(line_text).is_some() {
-                        // include / raw / literalinclude leftover: hang
-                        // same-line Prose, then freeze the indented body
-                        // (snapper-5den).
-                        flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                        let leading = line_text.len() - trimmed.len();
-                        directive_indent = leading + 2;
-                        in_directive = true;
-                    } else {
-                        list_hang = Some(marker_len);
-                    }
-                    i += 1;
-                    continue;
+                in_meta = false;
+                regions.push(SpannedRegion::structure(
+                    input,
+                    ByteSpan::new(line.start, line.start + marker_len),
+                ));
+                current_prose.push_str(line_text[marker_len..].trim());
+                prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
+                if rst_table_marker_len(line_text).is_some() {
+                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
+                    let leading = line_text.len() - trimmed.len();
+                    directive_indent = leading + 2;
+                    // Docutils arg_block continues until a blank or
+                    // a table border. The indented continuation
+                    // stays Structure, not a body paragraph.
+                    in_table_title = true;
+                    list_hang = Some(marker_len);
+                } else if rst_include_marker_len(line_text).is_some() {
+                    // include / raw / literalinclude leftover: hang
+                    // same-line Prose, then freeze the indented body
+                    // (snapper-5den).
+                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
+                    let leading = line_text.len() - trimmed.len();
+                    directive_indent = leading + 2;
+                    in_directive = true;
+                } else {
+                    list_hang = Some(marker_len);
                 }
+                i += 1;
+                continue;
             }
             regions.push(SpannedRegion::structure(input, line.span()));
             let dir_name = rst_directive_name(trimmed);

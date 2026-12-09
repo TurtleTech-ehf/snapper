@@ -302,22 +302,22 @@ struct Snap {
 
 impl<'a> Scorer<'a> {
     fn observe(&mut self, line: &str, start: usize, end: usize, next: usize) {
-        if line.as_bytes().contains(&b'`') {
-            if let Some(mark) = backtick_fence(line) {
-                let open_len = self.fence.as_ref().map(|fence| fence.len);
-                if let Some(open_len) = open_len {
-                    if mark.closer && mark.len >= open_len {
-                        self.close_fence(next);
-                        return;
-                    }
-                } else {
-                    let snap = self.snapshot();
-                    self.fence = Some(Fence {
-                        len: mark.len,
-                        start,
-                        snap,
-                    });
+        if line.as_bytes().contains(&b'`')
+            && let Some(mark) = backtick_fence(line)
+        {
+            let open_len = self.fence.as_ref().map(|fence| fence.len);
+            if let Some(open_len) = open_len {
+                if mark.closer && mark.len >= open_len {
+                    self.close_fence(next);
+                    return;
                 }
+            } else {
+                let snap = self.snapshot();
+                self.fence = Some(Fence {
+                    len: mark.len,
+                    start,
+                    snap,
+                });
             }
         }
         self.note_signals(line);
@@ -1081,10 +1081,10 @@ fn show_rule(rest: &str) -> bool {
     let Some((end, bare)) = parse_selector(rest) else {
         return false;
     };
-    if let Some(name) = bare {
-        if !is_global_selector(name) {
-            return false;
-        }
+    if let Some(name) = bare
+        && !is_global_selector(name)
+    {
+        return false;
     }
     let Some(body) = rest[end..].trim_start().strip_prefix(':') else {
         return false;
@@ -1270,10 +1270,10 @@ fn primary(text: &str, idx: usize) -> Option<usize> {
     if rest.starts_with('"') {
         return string_end(rest).map(|end| idx + end);
     }
-    if let Some((word, len)) = word_at(text, idx) {
-        if word == "set" {
-            return set_end(text, skip_ws(text, idx + len));
-        }
+    if let Some((word, len)) = word_at(text, idx)
+        && word == "set"
+    {
+        return set_end(text, skip_ws(text, idx + len));
     }
     let (name, len) = word_at(text, idx)?;
     if is_operator_keyword(name) {

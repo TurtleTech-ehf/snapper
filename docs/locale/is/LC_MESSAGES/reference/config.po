@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-14 02:13-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: is <LL@li.org>\n"
@@ -44,26 +44,26 @@ msgstr ""
 msgid "Config format"
 msgstr "Snið stillingarskrár"
 
-#: ../../source/reference/config.rst:73
+#: ../../source/reference/config.rst:81
 msgid "Fields"
 msgstr "Svið"
 
-#: ../../source/reference/config.rst:78
+#: ../../source/reference/config.rst:86
 msgid "lang"
 msgstr ""
 
-#: ../../source/reference/config.rst:80
+#: ../../source/reference/config.rst:88
 msgid ""
 "String. Language code for the built-in abbreviation set used by the rule-"
 "based splitter. One of: ``en`` (default), ``de``, ``fr``, ``is``, ``pl``. "
 "Also selectable via ``--lang`` CLI flag."
 msgstr ""
 
-#: ../../source/reference/config.rst:88
+#: ../../source/reference/config.rst:96
 msgid "extra\\ :sub:`abbreviations`"
 msgstr "extra\\ :sub:`abbreviations`"
 
-#: ../../source/reference/config.rst:90
+#: ../../source/reference/config.rst:98
 #, fuzzy
 msgid ""
 "String array. Each entry names an abbreviation that should not trigger a "
@@ -75,11 +75,11 @@ msgstr ""
 "setningarskil þegar punktur fylgir á eftir. Gagnlegt fyrir sérhæfð hugtök "
 "sem ritgerðirnar þínar nota oft."
 
-#: ../../source/reference/config.rst:98
+#: ../../source/reference/config.rst:106
 msgid "ignore"
 msgstr "ignore"
 
-#: ../../source/reference/config.rst:100
+#: ../../source/reference/config.rst:108
 msgid ""
 "String array of glob patterns. Files matching these patterns get skipped "
 "during ``--in-place`` and ``--check`` operations. Does not affect stdin/"
@@ -89,24 +89,25 @@ msgstr ""
 "slepptar í ``--in-place`` og ``--check`` aðgerðum. Hefur ekki áhrif á stdin/"
 "stdout stillingu."
 
-#: ../../source/reference/config.rst:107
+#: ../../source/reference/config.rst:115
 msgid "format"
 msgstr "format"
 
-#: ../../source/reference/config.rst:109
+#: ../../source/reference/config.rst:117
 #, fuzzy
 msgid ""
 "String. Default format when auto-detection from file extension does not "
-"apply. One of: ``org``, ``latex``, ``markdown``, ``rst``, ``plaintext``."
+"apply. One of: ``org``, ``latex``, ``markdown``, ``rst``, ``typst``, "
+"``plaintext``."
 msgstr ""
 "Strengur. Sjálfgefið snið þegar sjálfgreining frá skráarendingu á ekki við. "
 "Eitt af: ``org``, ``latex``, ``markdown``, ``plaintext``."
 
-#: ../../source/reference/config.rst:116
+#: ../../source/reference/config.rst:124
 msgid "max\\ :sub:`width`"
 msgstr "max\\ :sub:`width`"
 
-#: ../../source/reference/config.rst:118
+#: ../../source/reference/config.rst:126
 #, fuzzy
 msgid ""
 "Integer. Sentences exceeding this width get wrapped at word boundaries. Set "
@@ -116,80 +117,119 @@ msgstr ""
 "Heiltala. Setningar sem fara yfir þessa breidd eru umbrotnar við orðamörk. "
 "Settu á ``0`` fyrir ótakmarkað (sjálfgefið)."
 
-#: ../../source/reference/config.rst:126
+#: ../../source/reference/config.rst:134
 #, fuzzy
 msgid "clause\\ :sub:`breaks`"
 msgstr "extra\\ :sub:`abbreviations`"
 
-#: ../../source/reference/config.rst:128
+#: ../../source/reference/config.rst:136
 msgid "Boolean. Default: ``false``. Also selectable via ``--clause-breaks``."
 msgstr ""
 
-#: ../../source/reference/config.rst:132
+#: ../../source/reference/config.rst:140
 msgid ""
 "When true, snapper inserts a soft break after independent-clause punctuation "
 "(comma, semicolon, colon, em dash, or ASCII ``--``) that is already followed "
 "by whitespace."
 msgstr ""
 
-#: ../../source/reference/config.rst:134
+#: ../../source/reference/config.rst:142
 msgid ""
 "``max_width = 0`` (the default): every such mark starts a new line. A "
 "sentence that is already one independent clause stays one line."
 msgstr ""
 
-#: ../../source/reference/config.rst:137
+#: ../../source/reference/config.rst:145
 msgid ""
 "``max_width > 0``: overflowing sentences prefer those marks; a sentence that "
 "already fits stays on one line."
 msgstr ""
 
-#: ../../source/reference/config.rst:139
+#: ../../source/reference/config.rst:147
 msgid ""
 "Tokens such as ``1,000``, ``10:30``, URLs, ``--flags``, and unspaced dashes "
 "never split. ``--check`` uses the same mode when this flag or config is on."
 msgstr ""
 
-#: ../../source/reference/config.rst:145
+#: ../../source/reference/config.rst:153
+#, fuzzy
+msgid "lowercase\\ :sub:`starts`"
+msgstr "extra\\ :sub:`abbreviations`"
+
+#: ../../source/reference/config.rst:155
+msgid ""
+"Boolean. Default: ``false``. Also selectable via ``--lowercase-starts``."
+msgstr ""
+
+#: ../../source/reference/config.rst:159
+msgid ""
+"When true, a lowercase word after a terminator and a space opens a sentence. "
+"Abbreviations such as ``e.g.`` and ``vs.`` still join. A per-format "
+"``lowercase_starts`` overrides this top-level value. Editors and the LSP "
+"read the same key."
+msgstr ""
+
+#: ../../source/reference/config.rst:167
+#, fuzzy
+msgid "use\\ :sub:`pandoc`"
+msgstr "extra\\ :sub:`abbreviations`"
+
+#: ../../source/reference/config.rst:169
+msgid ""
+"Boolean. Default: ``false``. Also selectable via ``--use-pandoc`` (and "
+"forced off by ``--native``)."
+msgstr ""
+
+#: ../../source/reference/config.rst:173
+msgid ""
+"When true, the CLI takes the pandoc path for every format. Markdown is read "
+"and written as ``gfm``. A render mismatch leaves the file unchanged and "
+"warns on stderr. A list item or blockquote at the end of the file still "
+"splits when the final newline is missing. Editors, wasm, and LSP stay on the "
+"native parsers."
+msgstr ""
+
+#: ../../source/reference/config.rst:182
 msgid "long\\ :sub:`threshold`"
 msgstr ""
 
-#: ../../source/reference/config.rst:147
+#: ../../source/reference/config.rst:184
 msgid ""
 "Integer. Character threshold for advisory ``long`` diagnostics when "
 "``max_width`` is unset. Default: 120. A ``long`` finding is never the sole "
 "cause of ``--check`` exit 1 unless ``--strict-long`` is set."
 msgstr ""
 
-#: ../../source/reference/config.rst:155
+#: ../../source/reference/config.rst:192
 msgid "Per-format sections"
 msgstr ""
 
-#: ../../source/reference/config.rst:157
+#: ../../source/reference/config.rst:194
 msgid ""
-"Add ``[org]``, ``[latex]``, ``[markdown]``, ``[rst]``, or ``[plaintext]`` "
-"sections to override settings for specific formats."
+"Add ``[org]``, ``[latex]``, ``[markdown]``, ``[rst]``, ``[typst]``, or "
+"``[plaintext]`` sections to override settings for specific formats."
 msgstr ""
 
-#: ../../source/reference/config.rst:159
+#: ../../source/reference/config.rst:196
 msgid ""
 "Per-format ``extra_abbreviations`` merge with the top-level list. Per-format "
-"``max_width`` overrides the top-level value."
+"``max_width`` overrides the top-level value. Per-format ``lowercase_starts`` "
+"overrides the top-level value."
 msgstr ""
 
-#: ../../source/reference/config.rst:162
+#: ../../source/reference/config.rst:200
 msgid ""
 "The following keys are meaningful under ``[latex]`` only. Missing keys (or "
 "empty arrays) keep the built-in lists; present entries are added to those "
-"lists. There is no regex ``other:`` key (latexindent's pattern-based extra "
-"matching is not supported)."
+"lists. A regex ``other:`` key is rejected. Latexindent's pattern-based extra "
+"matching is not supported, and the error names the unknown field."
 msgstr ""
 
-#: ../../source/reference/config.rst:169
+#: ../../source/reference/config.rst:208
 msgid "verbatim\\ :sub:`envs`\\ (latex)"
 msgstr ""
 
-#: ../../source/reference/config.rst:171
+#: ../../source/reference/config.rst:210
 msgid ""
 "String array of environment names treated like ``minted`` / ``lstlisting`` / "
 "``verbatim`` / ``comment`` (``Region::Code``, no reflow). Built-in: "
@@ -209,11 +249,12 @@ msgid ""
 "``filecontents*``, filecontentsdef.sty ``filecontentsdef`` / "
 "``filecontentsgdef`` / ``filecontentsdefmacro`` / "
 "``filecontentsgdefmacro`` / ``filecontentshere`` and starred twins "
-"``filecontentsdef*`` / ``filecontentsgdef*`` / ``filecontentshere*``, "
-"scontents.sty ``scontents`` / ``verbatimsc``, tree-sitter-latex "
-"``sagesilent`` / ``sageblock``, sagetex.sty ``sageverbatim`` / "
-"``sageexample`` / ``sagecommandline``, pythontex.sty ``pycode`` / "
-"``pycode*`` / ``pyblock`` / ``pyblock*`` / ``pyverbatim`` / "
+"``filecontentsdef*`` / ``filecontentsgdef*`` / ``filecontentshere*`` plus "
+"aliases ``filecontentsdefstarred`` / ``filecontentsgdefstarred`` / "
+"``filecontentsherestarred``, scontents.sty ``scontents`` / ``verbatimsc``, "
+"tree-sitter-latex ``sagesilent`` / ``sageblock``, sagetex.sty "
+"``sageverbatim`` / ``sageexample`` / ``sagecommandline``, pythontex.sty "
+"``pycode`` / ``pycode*`` / ``pyblock`` / ``pyblock*`` / ``pyverbatim`` / "
 "``pyverbatim*`` / ``pyconsole`` / ``pyconsole*`` / ``pygments`` / "
 "``sympycode`` / ``sympyblock`` / ``sympyverbatim`` / ``sympyconsole`` / "
 "``pylabcode`` / ``pylabblock`` / ``pylabverbatim`` / ``pylabconsole`` and "
@@ -230,15 +271,15 @@ msgid ""
 "``demohigh*``."
 msgstr ""
 
-#: ../../source/reference/config.rst:175
+#: ../../source/reference/config.rst:214
 msgid "Adding an unlisted name stops reflow of that environment."
 msgstr ""
 
-#: ../../source/reference/config.rst:180
+#: ../../source/reference/config.rst:219
 msgid "structure\\ :sub:`envs`\\ (latex)"
 msgstr ""
 
-#: ../../source/reference/config.rst:182
+#: ../../source/reference/config.rst:221
 msgid ""
 "String array of environment names treated like ``equation`` "
 "(``Region::Structure``, no reflow). Built-in: the ``NON_PROSE_ENVS`` list "
@@ -247,11 +288,11 @@ msgid ""
 "argument is Prose. Adding ``algorithm`` stops reflow of that environment."
 msgstr ""
 
-#: ../../source/reference/config.rst:190
+#: ../../source/reference/config.rst:229
 msgid "verbatim\\ :sub:`commands`\\ (latex)"
 msgstr ""
 
-#: ../../source/reference/config.rst:192
+#: ../../source/reference/config.rst:231
 msgid ""
 "String array of extra command names tokenized like the built-in verb command "
 "before sentence split. The next character after the name is the delimiter. "
@@ -259,14 +300,15 @@ msgid ""
 "``lstinputlisting``, leftover ``spverb``, leftover ``mintinline``, "
 "``inputminted``, leftover ``mint``, leftover fancyvrb ``Verb`` / ``Verb*`` / "
 "leftover ``SaveVerb`` / leftover ``UseVerb`` / leftover ``UseVerbatim`` / "
-"leftover ``LUseVerbatim`` / leftover ``BUseVerbatim`` / leftover fvextra "
+"leftover ``LUseVerbatim`` / leftover ``BUseVerbatim`` / leftover "
+"``\\DefineShortVerb`` / ``\\UndefineShortVerb`` / leftover fvextra "
 "``EscVerb`` / leftover fvextra ``VerbatimInsertBuffer`` / "
-"``VerbatimClearBuffer`` / ``InsertBuffer`` / ``IterateBuffer`` / leftover "
-"fancyvrb ``DefineShortVerb`` / ``UndefineShortVerb`` / ``VerbatimInput`` / "
-"``BVerbatimInput`` / ``LVerbatimInput``, piton.sty leftover ``\\piton`` / "
-"``\\PitonInputFile`` / ``\\PitonInputFileT`` / ``\\PitonInputFileF`` / "
-"``\\PitonInputFileTF``, tools/verbatim.sty ``\\verbatiminput``, tcolorbox "
-"``\\tcbinputlisting``, pythontex.sty ``\\inputpy`` / ``\\inputpycon`` / "
+"``VerbatimClearBuffer`` / ``InsertBuffer`` / ``IterateBuffer`` / "
+"``VerbatimInput`` / ``BVerbatimInput`` / ``LVerbatimInput``, piton.sty "
+"leftover ``\\piton`` / ``\\PitonInputFile`` / ``\\PitonInputFileT`` / "
+"``\\PitonInputFileF`` / ``\\PitonInputFileTF``, tools/verbatim.sty "
+"``\\verbatiminput``, tcolorbox ``\\tcbinputlisting``, pythontex.sty "
+"``\\inputpy`` / ``\\inputpycon`` / ``\\inputpylab`` / ``\\inputsympy`` / "
 "leftover inline ``\\py`` / ``\\pyc`` / ``\\pys`` / ``\\pyb`` / ``\\pyv`` / "
 "``\\pycon`` and twins / ``\\sympy`` / ``\\pylab`` and twins / leftover "
 "usefamily ``\\ruby`` / ``\\rb`` / ``\\julia`` / ``\\jl`` / ``\\matlab`` / "
@@ -278,58 +320,57 @@ msgid ""
 "``\\CatchFileBetweenTags`` / ``\\CatchFileBetweenDelims`` / "
 "``\\ExecuteMetaData``, catchfile.sty leftover ``\\CatchFileDef`` / "
 "``\\CatchFileEdef``, moreverb ``\\listinginput`` / leftover "
-"``\\listingcont`` / leftover ``\\verbatimtabinput`` / "
-"``\\verbatimtabinput*`` / leftover ``\\verbatimwrite`` / "
-"``\\verbatimwrite*``, sagetex ``\\sageinput`` / leftover inline "
-"``\\sageplot`` / ``\\sagestr``, scontents leftover ``\\Scontents`` / "
-"``\\Scontents*`` / ``\\typestored`` / ``\\getstored`` / ``\\mergesc`` / "
-"``\\meaningsc`` / ``\\foreachsc``; ``lstinline`` still accepts optional "
-"``[...]`` and ``{...}``. ``verb`` / ``verb*`` / ``lstinline`` / ``spverb`` "
-"take a delimiter or, for ``lstinline``, optional ``[...]`` then a delimiter "
-"or ``{...}``; following flush prose stays on its own line. ``mintinline`` / "
-"``mint`` take optional ``[...]``, a ``{lang}`` argument, then a delimiter or "
-"``{...}`` body; following flush prose stays on its own line. "
-"``\\inputminted`` takes the same optional ``[...]`` and ``{lang}`` then a "
+"``\\verbatimtabinput`` / ``\\verbatimtabinput*`` / leftover "
+"``\\verbatimwrite`` / ``\\verbatimwrite*`` / leftover ``\\listingcont``, "
+"sagetex ``\\sageinput`` / leftover inline ``\\sageplot`` / ``\\sagestr``, "
+"scontents leftover ``\\Scontents`` / ``\\Scontents*`` / ``\\typestored`` / "
+"``\\getstored`` / ``\\mergesc`` / ``\\meaningsc`` / ``\\foreachsc``; "
+"``lstinline`` still accepts optional ``[...]`` and ``{...}``. ``verb`` / "
+"``verb*`` / ``lstinline`` / ``spverb`` take a delimiter or, for "
+"``lstinline``, optional ``[...]`` then a delimiter or ``{...}``; following "
+"flush prose stays on its own line. ``mintinline`` / ``mint`` take optional "
+"``[...]``, a ``{lang}`` argument, then a delimiter or ``{...}`` body; "
+"following flush prose stays on its own line. ``\\inputminted`` takes the "
+"same optional ``[...]`` and ``{lang}`` then a required ``{filename}``; "
+"following flush prose stays on its own line. ``SaveVerb`` takes optional "
+"``[...]``, a ``{name}`` argument, then the same delimiter body as ``Verb``; "
+"following flush prose stays on its own line. ``UseVerb`` / ``UseVerb*`` take "
+"optional ``[...]`` then a required ``{name}``; ``UseVerbatim`` / "
+"``LUseVerbatim`` / ``BUseVerbatim`` take optional ``[...]`` then a required "
+"``{name}``; following flush prose stays on its own line. leftover "
+"``\\DefineShortVerb`` takes optional ``[...]`` then a ``{char}``; leftover "
+"``\\UndefineShortVerb`` takes a ``{char}``; following flush prose stays on "
+"its own line. ``Verb`` takes a delimiter like ``verb``; ``EscVerb`` takes a "
+"delimiter or ``{code}``; following flush prose stays on its own line. "
+"``\\VerbatimInsertBuffer`` / ``\\InsertBuffer`` take optional ``[...]``; "
+"``\\VerbatimClearBuffer`` takes no args; ``\\IterateBuffer`` takes optional "
+"``[...]`` then a required ``{cmd}``; following flush prose stays on its own "
+"line. ``\\piton|...|`` is verb-like (interior ``.!?%`` stay one token); "
+"``\\piton{...}`` stays one token via the generic command argument; following "
+"flush prose stays on its own line. ``\\lstinputlisting`` takes optional "
+"``[...]`` then a required ``{filename}``; following flush prose stays on its "
+"own line. ``\\VerbatimInput`` / ``\\BVerbatimInput`` / ``\\LVerbatimInput`` "
+"take optional ``[...]`` then a required ``{filename}``; following flush "
+"prose stays on its own line. ``\\verbatiminput`` / ``\\verbatiminput*`` take "
+"a required ``{filename}``; following flush prose stays on its own line. "
+"``\\PitonInputFile`` takes optional ``<...>``, optional ``[...]``, then a "
 "required ``{filename}``; following flush prose stays on its own line. "
-"``SaveVerb`` takes optional ``[...]``, a ``{name}`` argument, then the same "
-"delimiter body as ``Verb``; following flush prose stays on its own line. "
-"``UseVerb`` / ``UseVerb*`` take optional ``[...]`` then a required ``{name}"
-"``; ``UseVerbatim`` / ``LUseVerbatim`` / ``BUseVerbatim`` take optional "
-"``[...]`` then a required ``{name}``; following flush prose stays on its own "
-"line. leftover ``\\DefineShortVerb`` takes optional ``[...]`` then a ``{char}"
-"``; leftover ``\\UndefineShortVerb`` takes a ``{char}``; following flush "
-"prose stays on its own line. ``Verb`` takes a delimiter like ``verb``; "
-"``EscVerb`` takes a delimiter or ``{code}``; following flush prose stays on "
-"its own line. ``\\VerbatimInsertBuffer`` / ``\\InsertBuffer`` take optional "
-"``[...]``; ``\\VerbatimClearBuffer`` takes no args; ``\\IterateBuffer`` "
-"takes optional ``[...]`` then a required ``{cmd}``; following flush prose "
-"stays on its own line. ``\\piton|...|`` is verb-like (interior ``.!?%`` stay "
-"one token); ``\\piton{...}`` stays one token via the generic command "
-"argument; following flush prose stays on its own line. ``\\lstinputlisting`` "
-"takes optional ``[...]`` then a required ``{filename}``; following flush "
-"prose stays on its own line. ``\\VerbatimInput`` / ``\\BVerbatimInput`` / "
-"``\\LVerbatimInput`` take optional ``[...]`` then a required ``{filename}``; "
-"following flush prose stays on its own line. ``\\verbatiminput`` / "
-"``\\verbatiminput*`` take a required ``{filename}``; following flush prose "
-"stays on its own line. ``\\PitonInputFile`` takes optional ``<...>``, "
-"optional ``[...]``, then a required ``{filename}``; following flush prose "
-"stays on its own line. ``\\PitonInputFileT`` / ``\\PitonInputFileF`` take "
-"the same optional args then ``{file}`` and one extra required brace; "
-"``\\PitonInputFileTF`` takes two extra braces; following flush prose stays "
-"on its own line. ``\\tcbinputlisting`` takes one required ``{keyval}`` "
-"group; following flush prose stays on its own line. ``\\inputpy`` / "
-"``\\inputpycon`` take optional ``[...]`` then a required ``{filename}``; "
-"following flush prose stays on its own line. ``\\py`` / ``\\pyc`` / "
-"``\\pys`` / ``\\pyb`` / ``\\pyv`` / ``\\pycon`` and twins / ``\\sympy`` / "
-"``\\pylab`` and twins take optional ``[...]`` then a delimiter or ``{body}"
-"``; following flush prose stays on its own line. ``\\inputpygments`` takes "
-"optional ``[...]``, ``{lang}``, then a required ``{filename}``; "
-"``\\pygment`` takes ``{lang}`` then a delimiter or ``{code}`` body; "
-"following flush prose stays on its own line. ``\\inputpython`` takes "
-"required ``{file}`` ``{first}`` ``{last}``; ``\\inputpythonfile`` takes "
-"required ``{file}`` then optional ``[first]`` ``[last]``; following flush "
-"prose stays on its own line. ``\\pyth`` takes a delimiter or ``{code}`` "
-"body; following flush prose stays on its own line. "
+"``\\PitonInputFileT`` / ``\\PitonInputFileF`` take the same optional args "
+"then ``{file}`` and one extra required brace; ``\\PitonInputFileTF`` takes "
+"two extra braces; following flush prose stays on its own line. "
+"``\\tcbinputlisting`` takes one required ``{keyval}`` group; following flush "
+"prose stays on its own line. ``\\inputpy`` / ``\\inputpycon`` take optional "
+"``[...]`` then a required ``{filename}``; following flush prose stays on its "
+"own line. ``\\py`` / ``\\pyc`` / ``\\pys`` / ``\\pyb`` / ``\\pyv`` / "
+"``\\pycon`` and twins / ``\\sympy`` / ``\\pylab`` and twins take optional "
+"``[...]`` then a delimiter or ``{body}``; following flush prose stays on its "
+"own line. ``\\inputpygments`` takes optional ``[...]``, ``{lang}``, then a "
+"required ``{filename}``; ``\\pygment`` takes ``{lang}`` then a delimiter or "
+"``{code}`` body; following flush prose stays on its own line. "
+"``\\inputpython`` takes required ``{file}`` ``{first}`` ``{last}``; "
+"``\\inputpythonfile`` takes required ``{file}`` then optional ``[first]`` "
+"``[last]``; following flush prose stays on its own line. ``\\pyth`` takes a "
+"delimiter or ``{code}`` body; following flush prose stays on its own line. "
 "``\\CatchFileBetweenTags`` takes ``{macro}`` ``{file}`` ``{tag}``; "
 "``\\CatchFileBetweenDelims`` takes ``{macro}`` ``{file}`` ``{start}`` ``{end}"
 "``; ``\\ExecuteMetaData`` takes optional ``[file]`` then ``{tag}``; "
@@ -337,30 +378,32 @@ msgid ""
 "``\\CatchFileEdef`` take ``{macro}`` ``{file}`` ``{setup}``; following flush "
 "prose stays on its own line. ``\\listinginput`` takes optional "
 "``[interval]`` then required ``{start}`` and ``{filename}``; following flush "
-"prose stays on its own line. leftover ``\\listingcont`` takes no args; "
-"following flush prose stays on its own line. ``\\verbatimtabinput`` / "
+"prose stays on its own line. ``\\verbatimtabinput`` / "
 "``\\verbatimtabinput*`` take optional ``[tabwidth]`` then a required "
 "``{filename}``; following flush prose stays on its own line. "
 "``\\verbatimwrite`` / ``\\verbatimwrite*`` take a required ``{filename}``; "
-"following flush prose stays on its own line. ``\\sageinput`` takes optional "
-"``[...]`` then a required ``{filename}``; following flush prose stays on its "
-"own line. ``\\sageplot`` takes optional ``[ltx opts]`` ``[fmt]`` then a "
-"required ``{graphics}``; ``\\sagestr`` takes a required ``{code}``; "
-"following flush prose stays on its own line. ``\\pythontexcustomc`` takes "
-"optional ``[begin|end]``, a required ``{type}``, then a delimiter or ``{code}"
-"`` body; following flush prose stays on its own line. ``\\Scontents`` / "
-"``\\Scontents*`` take optional ``[...]`` then a standard or verbatim arg; "
-"``\\typestored`` / ``\\getstored`` / ``\\mergesc`` / ``\\meaningsc`` / "
-"``\\foreachsc`` take optional ``[...]`` then a required ``{seq}``; following "
-"flush prose stays on its own line. Adding another name keeps that command's "
-"delimited body atomic and treats an inner ``%`` as content, not a comment."
+"following flush prose stays on its own line. leftover ``\\listingcont`` "
+"takes no args; following flush prose stays on its own line. ``\\sageinput`` "
+"takes optional ``[...]`` then a required ``{filename}``; following flush "
+"prose stays on its own line. ``\\sageplot`` takes optional ``[ltx opts]`` "
+"``[fmt]`` then a required ``{graphics}``; ``\\sagestr`` takes a required "
+"``{code}``; following flush prose stays on its own line. ``\\inputsc`` takes "
+"optional ``[...]`` then a required ``{name}``; following flush prose stays "
+"on its own line. ``\\pythontexcustomc`` takes optional ``[begin|end]``, a "
+"required ``{type}``, then a delimiter or ``{code}`` body; following flush "
+"prose stays on its own line. ``\\Scontents`` / ``\\Scontents*`` take "
+"optional ``[...]`` then a standard or verbatim arg; ``\\typestored`` / "
+"``\\getstored`` / ``\\mergesc`` / ``\\meaningsc`` / ``\\foreachsc`` take "
+"optional ``[...]`` then a required ``{seq}``; following flush prose stays on "
+"its own line. Adding another name keeps that command's delimited body atomic "
+"and treats an inner ``%`` as content, not a comment."
 msgstr ""
 
-#: ../../source/reference/config.rst:230
+#: ../../source/reference/config.rst:270
 msgid "Code-block sections (``[code.<lang>]``)"
 msgstr ""
 
-#: ../../source/reference/config.rst:232
+#: ../../source/reference/config.rst:272
 msgid ""
 "Each ``[code.<lang>]`` table configures how fenced or delimited source "
 "blocks for that language are handled. ``snapper init`` writes seed entries "
@@ -368,57 +411,57 @@ msgid ""
 "``html``, ``javascript``)."
 msgstr ""
 
-#: ../../source/reference/config.rst:238
+#: ../../source/reference/config.rst:278
 msgid "line\\ :sub:`comment`"
 msgstr ""
 
-#: ../../source/reference/config.rst:240
+#: ../../source/reference/config.rst:280
 msgid ""
 "String. Marker for single-line comments (for example ``\"//\"`` or "
 "``\"#\"``). Comment text after the marker is reflowed with the sentence "
 "splitter; the marker and indentation are preserved."
 msgstr ""
 
-#: ../../source/reference/config.rst:244
+#: ../../source/reference/config.rst:284
 msgid ""
 "A marker that repeats or decorates this one keeps its written form, so ``///"
 "`` and ``//!`` survive a split instead of collapsing to ``//``. A ``#!`` "
 "shebang is left alone."
 msgstr ""
 
-#: ../../source/reference/config.rst:247
+#: ../../source/reference/config.rst:287
 msgid ""
 "Where a grammar backs the language (see `grammar-backed-languages`_), the "
 "reflow also reaches a comment that follows code on the same line, aligning "
 "continuation sentences under the comment:"
 msgstr ""
 
-#: ../../source/reference/config.rst:254
+#: ../../source/reference/config.rst:294
 msgid ""
 "Without a grammar the marker must open the line. That rule keeps the ``//`` "
 "inside ``\"// not a comment.\"`` out of the reflow."
 msgstr ""
 
-#: ../../source/reference/config.rst:260
+#: ../../source/reference/config.rst:300
 msgid "block\\ :sub:`comment`"
 msgstr ""
 
-#: ../../source/reference/config.rst:262
+#: ../../source/reference/config.rst:302
 msgid ""
 "String array of length two: open and close markers (for example ``[\"/*\", "
 "\"*/\"]``). One-line and multi-line block comments are reflowed as prose "
 "between the markers."
 msgstr ""
 
-#: ../../source/reference/config.rst:268
+#: ../../source/reference/config.rst:308
 msgid "string\\ :sub:`delims`"
 msgstr ""
 
-#: ../../source/reference/config.rst:270
+#: ../../source/reference/config.rst:310
 msgid "String array of quote characters. Defaults to ``[\"\\\"\", \"'\"]``."
 msgstr ""
 
-#: ../../source/reference/config.rst:273
+#: ../../source/reference/config.rst:313
 msgid ""
 "Without a grammar, quoting is the only thing separating a comment marker "
 "from the same characters inside a literal: a marker that trails code "
@@ -428,46 +471,46 @@ msgid ""
 "marker after it goes unreflowed rather than mangled."
 msgstr ""
 
-#: ../../source/reference/config.rst:276
+#: ../../source/reference/config.rst:316
 msgid ""
 "Grammar-backed languages ignore this field; the parse already knows which "
 "bytes belong to a string."
 msgstr ""
 
-#: ../../source/reference/config.rst:281
+#: ../../source/reference/config.rst:321
 msgid "escape"
 msgstr ""
 
-#: ../../source/reference/config.rst:283
+#: ../../source/reference/config.rst:323
 msgid ""
 "String holding one character that escapes the next inside a string literal. "
 "Defaults to a backslash."
 msgstr ""
 
-#: ../../source/reference/config.rst:289
+#: ../../source/reference/config.rst:329
 #, fuzzy
 msgid "formatter"
 msgstr "format"
 
-#: ../../source/reference/config.rst:291
+#: ../../source/reference/config.rst:331
 msgid ""
 "String array treated as argv for ``std::process::Command``. Only runs when "
 "the CLI flag ``--format-code`` is set. Missing binaries, non-zero exits, and "
 "a ~30s watchdog timeout each leave the reflowed body in place (non-fatal)."
 msgstr ""
 
-#: ../../source/reference/config.rst:295
+#: ../../source/reference/config.rst:335
 msgid ""
 "If a language has no ``[code.<lang>]`` entry (or the fence has no language), "
 "the block body passes through unchanged aside from normal trailing-newline "
 "preservation."
 msgstr ""
 
-#: ../../source/reference/config.rst:300
+#: ../../source/reference/config.rst:340
 msgid "Grammar-backed languages"
 msgstr ""
 
-#: ../../source/reference/config.rst:302
+#: ../../source/reference/config.rst:342
 msgid ""
 "The ``treesitter`` feature, on by default, parses code blocks in ``rust``, "
 "``python``, ``javascript``, ``c``, ``cpp``, ``go``, ``bash`` and ``html`` to "
@@ -475,38 +518,38 @@ msgid ""
 "``js``, ``sh``."
 msgstr ""
 
-#: ../../source/reference/config.rst:305
+#: ../../source/reference/config.rst:345
 msgid ""
 "A build feature governs this, not a config field, and a ``[code.<lang>]`` "
 "entry remains required. The grammar decides which bytes form a comment; the "
 "entry supplies the markers used to re-emit it."
 msgstr ""
 
-#: ../../source/reference/config.rst:308
+#: ../../source/reference/config.rst:348
 msgid ""
 "Two builds carry no grammars and fall back to the scanner for every language:"
 msgstr ""
 
-#: ../../source/reference/config.rst:310
+#: ../../source/reference/config.rst:350
 msgid ""
 "``wasm32-unknown-unknown``, the target behind the Obsidian and Word "
 "integrations, where the C runtime and its grammars would need a ``wasm`` "
 "libc."
 msgstr ""
 
-#: ../../source/reference/config.rst:312
+#: ../../source/reference/config.rst:352
 msgid ""
 "Any build configured with ``--no-default-features`` that does not opt back "
 "in."
 msgstr ""
 
-#: ../../source/reference/config.rst:314
+#: ../../source/reference/config.rst:354
 msgid ""
 "The VS Code extension runs the CLI rather than the wasm build, so it has "
 "grammars."
 msgstr ""
 
-#: ../../source/reference/config.rst:316
+#: ../../source/reference/config.rst:356
 msgid ""
 "The scanner reads `field-string-delims`_ to find trailing comments on its "
 "own, so both engines agree on ordinary code. A grammar still wins on raw "
@@ -514,7 +557,7 @@ msgid ""
 "counting alone gives the wrong answer."
 msgstr ""
 
-#: ../../source/reference/config.rst:319
+#: ../../source/reference/config.rst:359
 msgid ""
 "Block comments stay on the scanner. A close marker inside a string does not "
 "end the comment, so ``let s = \"*/\";`` in a ``/* ... */`` block stays in "
@@ -523,15 +566,58 @@ msgid ""
 "reflow."
 msgstr ""
 
-#: ../../source/reference/config.rst:326
+#: ../../source/reference/config.rst:366
+msgid "Path rules"
+msgstr ""
+
+#: ../../source/reference/config.rst:368
+msgid ""
+"Add an ordered ``[[path]]`` array to override settings for files that match "
+"a glob. The first matching rule wins. Later rules are not consulted. Globs "
+"are relative to the directory that holds ``.snapperrc.toml``. A relative "
+"path is joined to the working directory and then made relative to that "
+"directory. A path outside the config directory does not match. Both the file "
+"and the config directory are canonicalized, so a symlink to the tree still "
+"matches. A pattern with no slash also matches the file name, so ``\\*.md`` "
+"covers ``docs/a.md``. A leading ``./`` is ignored, and a trailing slash "
+"means the directory and everything under it. ``docs/`` matches ``docs/a.md`` "
+"and ``docs/sub/a.md``. Every ``[[path]]`` rule needs a non-empty ``glob`` or "
+"``globs`` entry. A missing or empty pattern is an error and the run exits 1. "
+"An unknown key, such as ``max_wdith``, is also an error and the message "
+"names the field. ``\\*\\*`` crosses directories. ``\\*`` and ``?`` stay "
+"inside one directory. Character classes, braces, escapes, and a ``\\*\\*`` "
+"that is not its own segment are not matched as written. Snapper warns about "
+"those patterns when the config is loaded."
+msgstr ""
+
+#: ../../source/reference/config.rst:402
+msgid ""
+"Keys that the matching rule leaves unset fall through to the per-format "
+"section and then the top-level keys. ``format`` is one of ``org``, "
+"``latex``, ``markdown``, ``rst``, ``typst``, ``asciidoc``, or ``plaintext``. "
+"It applies when the command line did not pass ``--format``. ``ignore = "
+"true`` skips the file during ``--check`` and ``--in-place``, the same way "
+"the top-level ``ignore`` list does. The same skip leaves stdin unchanged "
+"when ``--stdin-filepath`` matches, and the language server reports no "
+"diagnostics and makes no edits. The MCP ``format_text`` and "
+"``check_formatting`` tools do the same when their ``path`` is set. The WASM "
+"API does the same when ``set_path`` and ``add_ignore`` name a match. Both "
+"use the ``[[path]]`` matcher. The language server reads the same width, "
+"break, abbreviation, and threshold keys. It applies them to the buffer path. "
+"``--stdin-filepath`` is the path those rules see when the text arrives on "
+"stdin."
+msgstr ""
+
+#: ../../source/reference/config.rst:417
 msgid "Precedence"
 msgstr "Forgangur"
 
-#: ../../source/reference/config.rst:328
+#: ../../source/reference/config.rst:419
 msgid ""
-"CLI flags override config file values. Per-format sections override top-"
-"level config values. Config file values override ``.editorconfig`` values. "
-"``.editorconfig`` overrides built-in defaults."
+"CLI flags override config file values. The first matching ``[[path]]`` rule "
+"overrides per-format values for the keys it sets. Per-format sections "
+"override top-level config values. Config file values override "
+"``.editorconfig`` values. ``.editorconfig`` overrides built-in defaults."
 msgstr ""
 
 #~ msgid ""

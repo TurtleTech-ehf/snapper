@@ -735,11 +735,10 @@ impl OrgParser {
                 let marker = bytes[i] as char;
                 if let Some(end) =
                     crate::sentence::unicode::find_org_display_paired_span(s, i, marker)
+                    && end > i
                 {
-                    if end > i {
-                        i = end;
-                        continue;
-                    }
+                    i = end;
+                    continue;
                 }
             }
             if bytes[i] == b'\\' && bytes[i + 1] == closer && (i == 0 || bytes[i - 1] != b'\\') {
@@ -760,10 +759,10 @@ impl OrgParser {
     ) {
         let trimmed = piece.trim();
         if trimmed.is_empty() {
-            if let Some(term) = term {
-                if !term.is_empty() {
-                    regions.push(SpannedRegion::structure(input, term));
-                }
+            if let Some(term) = term
+                && !term.is_empty()
+            {
+                regions.push(SpannedRegion::structure(input, term));
             }
             return;
         }
@@ -819,10 +818,10 @@ impl OrgParser {
                 return;
             }
         }
-        if let Some(term) = term {
-            if !term.is_empty() {
-                regions.push(SpannedRegion::structure(input, term));
-            }
+        if let Some(term) = term
+            && !term.is_empty()
+        {
+            regions.push(SpannedRegion::structure(input, term));
         }
     }
 
@@ -1113,15 +1112,15 @@ impl FormatParser for OrgParser {
 
             // Source block begin (#+BEGIN_SRC LANG ...). Unmatched opener
             // is a paragraph (org-element src-block-parser / GitHub #355).
-            if let Some(lang) = Self::is_src_begin(line_text) {
-                if Self::remaining_has_src_end(&input[line.end..]) {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    in_src_block = true;
-                    src_lang = lang;
-                    src_header = line.span();
-                    src_body_start = line.end;
-                    continue;
-                }
+            if let Some(lang) = Self::is_src_begin(line_text)
+                && Self::remaining_has_src_end(&input[line.end..])
+            {
+                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
+                in_src_block = true;
+                src_lang = lang;
+                src_header = line.span();
+                src_body_start = line.end;
+                continue;
             }
 
             // #+BEGIN_NAME: container open (quote/center/special) or opaque.
@@ -1133,17 +1132,16 @@ impl FormatParser for OrgParser {
                     flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
                     let container = Self::is_container_block_name(&name);
                     Self::push_greater(&mut block_stack, name);
-                    if container {
-                        if let Some(marker_len) = Self::block_begin_marker_len(line_text) {
-                            if !line_text[marker_len..].trim().is_empty() {
-                                regions.push(SpannedRegion::structure(
-                                    input,
-                                    ByteSpan::new(line.start, line.start + marker_len),
-                                ));
-                                Self::emit_hung_text(input, &line, marker_len, &mut regions);
-                                continue;
-                            }
-                        }
+                    if container
+                        && let Some(marker_len) = Self::block_begin_marker_len(line_text)
+                        && !line_text[marker_len..].trim().is_empty()
+                    {
+                        regions.push(SpannedRegion::structure(
+                            input,
+                            ByteSpan::new(line.start, line.start + marker_len),
+                        ));
+                        Self::emit_hung_text(input, &line, marker_len, &mut regions);
+                        continue;
                     }
                     regions.push(SpannedRegion::structure(input, line.span()));
                     continue;
@@ -1519,15 +1517,15 @@ impl FormatParser for OrgParser {
                         regions.pop();
                         if let Some(break_at) = org_line_break_at(line_text) {
                             let content = line_text[..break_at].trim();
-                            if !content.is_empty() {
-                                if let Some(prev) = regions.last_mut() {
-                                    if let Region::Prose(prose) = &mut prev.region {
-                                        join_prose_gap_string(prose);
-                                        prose.push_str(content);
-                                    }
-                                    if let Some(RegionOrigin::Whole(span)) = &mut prev.origin {
-                                        span.end = line.start + break_at;
-                                    }
+                            if !content.is_empty()
+                                && let Some(prev) = regions.last_mut()
+                            {
+                                if let Region::Prose(prose) = &mut prev.region {
+                                    join_prose_gap_string(prose);
+                                    prose.push_str(content);
+                                }
+                                if let Some(RegionOrigin::Whole(span)) = &mut prev.origin {
+                                    span.end = line.start + break_at;
                                 }
                             }
                             let hard = ByteSpan::new(line.start + break_at, line.end);

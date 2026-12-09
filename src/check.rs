@@ -114,18 +114,16 @@ pub fn collect_diagnostics(
             });
         }
 
-        if let Some(prev) = prev_prose.as_deref() {
-            if !ends_clause_or_quote(prev) {
-                if let Some(word) = leading_lowercase_word(payload) {
-                    if !WRAP_CONNECTORS.contains(&word.as_str()) {
-                        diagnostics.push(LineDiagnostic {
-                            line: line_no,
-                            kind: DiagnosticKind::Wrap,
-                            excerpt: excerpt.clone(),
-                        });
-                    }
-                }
-            }
+        if let Some(prev) = prev_prose.as_deref()
+            && !ends_clause_or_quote(prev)
+            && let Some(word) = leading_lowercase_word(payload)
+            && !WRAP_CONNECTORS.contains(&word.as_str())
+        {
+            diagnostics.push(LineDiagnostic {
+                line: line_no,
+                kind: DiagnosticKind::Wrap,
+                excerpt: excerpt.clone(),
+            });
         }
 
         let width = payload.chars().count();

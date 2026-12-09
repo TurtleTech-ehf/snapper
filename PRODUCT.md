@@ -12,7 +12,7 @@ web
 
 ## Product Purpose
 
-(Inferred from `README.md`) Snapper is a format-aware semantic line-break formatter. The static page in `site/` is the public face of that tool.
+(Inferred from `README.md`) Snapper is a format-aware semantic line-break formatter. The landing page in `site-svelte/` is the public face of that tool.
 
 ## Positioning
 
@@ -20,7 +20,7 @@ web
 
 ## Operating Context
 
-(Inferred) The page in `site/index.html` is the rendered interface in this checkout. The ops catalogue also names `Git/Github/Rust/snapper`, and that path is not on this machine.
+(Inferred) The page in `site-svelte/` is the rendered interface in this checkout. The ops catalogue also names `Git/Github/Rust/snapper`, and that path is not on this machine.
 
 ## Capabilities and Constraints
 
@@ -28,11 +28,11 @@ web
 
 ## Brand Commitments
 
-The site sets `--teal: #004D40` and `--sans: 'Atkinson Hyperlegible Next', system-ui, sans-serif` in `site/index.html`.
+The site sets `--teal: #004D40` and `--sans: 'Atkinson Hyperlegible Next', system-ui, sans-serif` in `site-svelte/`.
 
 ## Evidence on Hand
 
-`README.md` and `site/index.html`.
+`README.md` and `site-svelte/`.
 
 ## Product Principles
 

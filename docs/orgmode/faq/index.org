@@ -41,7 +41,7 @@ You can also add project-specific abbreviations via =extra_abbreviations= in the
 
 * What about non-English text?
 :PROPERTIES:
-:CUSTOM_ID: non-english
+:CUSTOM_ID: faq-non-english
 :END:
 
 Snapper supports non-English text in two ways:
@@ -87,7 +87,7 @@ let output = format_text(input, &config).unwrap();
 
 * How fast is it?
 :PROPERTIES:
-:CUSTOM_ID: performance
+:CUSTOM_ID: faq-performance
 :END:
 
 Snapper processes typical academic papers (10-50 pages) in under 10ms with the rule-based splitter.
@@ -124,10 +124,10 @@ Useful for poetry, aligned text, or ASCII art.
 :CUSTOM_ID: formats
 :END:
 
-Org-mode, LaTeX, Markdown, reStructuredText, Typst, and plaintext.
-Format auto-detects from the file extension (=.org=, =.tex=, =.md=, =.rst=, =.typ=, =.txt=).
+Org-mode, LaTeX, Markdown, reStructuredText, Typst, AsciiDoc, and plaintext.
+Format auto-detects from the file extension (=.org=, =.tex=, =.md=, =.rst=, =.typ=, =.adoc=, =.txt=).
 Unknown extensions (=.rs=, =.py=, no extension) are refused so source files are not treated as prose.
-Override with =--format rst= (or =org=, =latex=, =markdown=, =typst=, =plaintext=).
+Override with =--format rst= (or =org=, =latex=, =markdown=, =typst=, =asciidoc=, =plaintext=).
 
 * How do I compare versions at the sentence level?
 :PROPERTIES:

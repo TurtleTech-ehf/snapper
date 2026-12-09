@@ -62,7 +62,7 @@ If [[https://github.com/openSUSE/snapper][openSUSE snapper]] (Btrfs/LVM snapshot
 
 ** Basic usage
 :PROPERTIES:
-:CUSTOM_ID: basic-usage
+:CUSTOM_ID: quickstart-basic-usage
 :END:
 
 Format a file, printing to stdout:
@@ -126,6 +126,7 @@ Source blocks are code regions: fences stay fixed and configured language commen
 - =.md=, =.markdown= -- Markdown
 - =.rst=, =.rest= -- reStructuredText
 - =.typ=, =.typst= -- Typst
+- =.adoc=, =.asciidoc= -- AsciiDoc
 - =.txt= -- plaintext
 
 Unknown extensions (=.rs=, =.py=, no extension) are refused unless =--format= is explicit.
@@ -239,12 +240,12 @@ Add to your =.pre-commit-config.yaml=:
 
 #+begin_src yaml
 - repo: https://github.com/TurtleTech-ehf/snapper
-  rev: v0.11.10
+  rev: v0.12.0
   hooks:
     - id: snapper
 #+end_src
 
-Runs =snapper --in-place= on =*.org=, =*.tex=/=*.latex=, =*.md=/=*.markdown=, =*.rst=, =*.typ=/=*.typst=, and =*.txt= (extension match; identify has no =org= type).
+Runs =snapper --in-place= on =*.org=, =*.tex=/=*.latex=, =*.md=/=*.markdown=, =*.rst=, =*.typ=/=*.typst=, =*.adoc=/=*.asciidoc=, and =*.txt= (extension match; identify has no =org= type).
 Requires a Rust toolchain so pre-commit can build the hook from this repo.
 
 ** Editor integration
@@ -254,11 +255,19 @@ Requires a Rust toolchain so pre-commit can build the hook from this repo.
 
 *** VS Code
 :PROPERTIES:
-:CUSTOM_ID: vscode
+:CUSTOM_ID: quickstart-vscode
 :END:
 
 Install [[https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper][TurtleTech.snapper]] from the Marketplace.
 Provides format-on-save, range formatting, diagnostics, and code actions out of the box.
+
+*** Android
+:PROPERTIES:
+:CUSTOM_ID: quickstart-android
+:END:
+
+Install [[https://play.google.com/store/apps/details?id=us.turtletech.snapper][Snapper on Google Play]].
+Runs formatting on-device with no ads and no account, includes a text-selection menu action in other apps, and supports optional neural splitting and built-in Pandoc conversion.
 
 *** Neovim
 :PROPERTIES:
@@ -284,7 +293,7 @@ autocmd FileType org setlocal formatprg=snapper\ --native\ --format\ org
 
 *** Obsidian
 :PROPERTIES:
-:CUSTOM_ID: obsidian
+:CUSTOM_ID: quickstart-obsidian
 :END:
 
 Development preview; not listed in Community Plugins.
@@ -292,7 +301,7 @@ Use the source in =editors/obsidian= for development builds.
 
 *** Word
 :PROPERTIES:
-:CUSTOM_ID: word
+:CUSTOM_ID: quickstart-word
 :END:
 
 Development preview; not published in AppSource.

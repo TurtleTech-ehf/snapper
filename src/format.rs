@@ -16,6 +16,7 @@ pub enum Format {
     Rst,
     Plaintext,
     Typst,
+    AsciiDoc,
 }
 
 impl Format {
@@ -23,13 +24,16 @@ impl Format {
     /// touch" (`.rs`, `.py`, no extension). `.txt` is plaintext; unknown
     /// extensions are not silently treated as prose.
     pub fn recognized_from_extension(ext: &str) -> Option<Self> {
-        match ext {
+        match ext.to_ascii_lowercase().as_str() {
             "org" => Some(Format::Org),
             "tex" | "latex" | "ltx" | "sty" | "cls" => Some(Format::Latex),
             "md" | "markdown" | "mkd" | "mdx" => Some(Format::Markdown),
             "rst" | "rest" => Some(Format::Rst),
             "txt" | "text" => Some(Format::Plaintext),
             "typ" | "typst" => Some(Format::Typst),
+            // `.asc` is OpenPGP armor. Treating it as AsciiDoc turns the
+            // `-----BEGIN` line into a listing and eats the message.
+            "adoc" | "asciidoc" => Some(Format::AsciiDoc),
             _ => None,
         }
     }
@@ -57,12 +61,34 @@ impl Format {
     /// Prefer `path` when its extension is a known prose format.
     /// Otherwise score `text` over the whole document.
     pub fn detect(path: Option<&Path>, text: &str) -> Self {
-        if let Some(path) = path {
-            if let Some(format) = Self::recognized_from_path(path) {
-                return format;
-            }
+        if let Some(path) = path
+            && let Some(format) = Self::recognized_from_path(path)
+        {
+            return format;
         }
-        crate::detect::score_text(text)
+        let scored = crate::detect::score_text(text);
+        if scored == Format::Plaintext && crate::parser::asciidoc::looks_like_asciidoc(text) {
+            Format::AsciiDoc
+        } else {
+            scored
+        }
+    }
+
+    /// Format name as it appears in `.snapperrc.toml` (`org`, `latex`, …).
+    ///
+    /// Extension aliases (`md`, `tex`, `typ`, `txt`) are accepted. An unknown
+    /// name is `None` so a typo in a path rule can be reported.
+    pub fn from_config_key(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "org" => Some(Format::Org),
+            "latex" | "tex" => Some(Format::Latex),
+            "markdown" | "md" => Some(Format::Markdown),
+            "rst" | "rest" => Some(Format::Rst),
+            "plaintext" | "text" | "txt" => Some(Format::Plaintext),
+            "typst" | "typ" => Some(Format::Typst),
+            "asciidoc" | "adoc" => Some(Format::AsciiDoc),
+            _ => None,
+        }
     }
 
     pub fn config_key(self) -> &'static str {
@@ -73,6 +99,7 @@ impl Format {
             Format::Rst => "rst",
             Format::Plaintext => "plaintext",
             Format::Typst => "typst",
+            Format::AsciiDoc => "asciidoc",
         }
     }
 
@@ -85,6 +112,7 @@ impl Format {
             crate::cli::FormatArg::Rst => Format::Rst,
             crate::cli::FormatArg::Plaintext => Format::Plaintext,
             crate::cli::FormatArg::Typst => Format::Typst,
+            crate::cli::FormatArg::Asciidoc => Format::AsciiDoc,
         }
     }
 }
@@ -124,6 +152,15 @@ mod tests {
             Format::recognized_from_extension("typst"),
             Some(Format::Typst)
         );
+        assert_eq!(
+            Format::recognized_from_path(Path::new("notes.adoc")),
+            Some(Format::AsciiDoc)
+        );
+        assert_eq!(
+            Format::recognized_from_extension("asciidoc"),
+            Some(Format::AsciiDoc)
+        );
+        assert_eq!(Format::recognized_from_extension("asc"), None);
     }
 
     #[test]
@@ -131,5 +168,28 @@ mod tests {
         assert_eq!(Format::recognized_from_path(Path::new("main.rs")), None);
         assert_eq!(Format::recognized_from_path(Path::new("app.py")), None);
         assert_eq!(Format::recognized_from_path(Path::new("README")), None);
+    }
+
+    #[test]
+    fn extensions_and_config_keys_ignore_ascii_case() {
+        assert_eq!(
+            Format::recognized_from_path(Path::new("README.MD")),
+            Some(Format::Markdown)
+        );
+        assert_eq!(
+            Format::recognized_from_path(Path::new("PAPER.TEX")),
+            Some(Format::Latex)
+        );
+        assert_eq!(
+            Format::recognized_from_path(Path::new("DOC.ADOC")),
+            Some(Format::AsciiDoc)
+        );
+        assert_eq!(Format::recognized_from_extension("ASC"), None);
+        assert_eq!(
+            Format::from_config_key("Plaintext"),
+            Some(Format::Plaintext)
+        );
+        assert_eq!(Format::from_config_key("ORG"), Some(Format::Org));
+        assert_eq!(Format::from_config_key("AsciiDoc"), Some(Format::AsciiDoc));
     }
 }

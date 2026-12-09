@@ -71,10 +71,10 @@ pub fn get_json(format: &str, input: &str) -> Option<Arc<str>> {
         return None;
     }
     let key = cache_key(format, input);
-    if let Ok(guard) = mem().lock() {
-        if let Some(v) = guard.get(&key) {
-            return Some(Arc::clone(v));
-        }
+    if let Ok(guard) = mem().lock()
+        && let Some(v) = guard.get(&key)
+    {
+        return Some(Arc::clone(v));
     }
     let path = disk_path(&key)?;
     let bytes = fs::read(&path).ok()?;

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-14 02:13-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: is <LL@li.org>\n"
@@ -39,656 +39,1760 @@ msgid ""
 msgstr ""
 
 #: ../../../CHANGELOG.md:5
-msgid "Unreleased (main)"
+msgid "v0.12.0 - 2026-12-08"
+msgstr ""
+
+#: ../../../CHANGELOG.md:6 ../../../CHANGELOG.md:389 ../../../CHANGELOG.md:423
+#: ../../../CHANGELOG.md:473 ../../../CHANGELOG.md:487
+#: ../../../CHANGELOG.md:496 ../../../CHANGELOG.md:525
+msgid "Features"
+msgstr ""
+
+#: ../../../CHANGELOG.md:7
+msgid ""
+"(**cli** / **check**) `--changed` limits check, diff, and reflow to "
+"paragraphs that contain a line added or modified since a git ref"
+msgstr ""
+
+#: ../../../CHANGELOG.md:8
+msgid ""
+"(**config**) `[[path]]` rules set width, breaks, abbreviations, format, and "
+"ignore for the first matching glob"
 msgstr ""
 
 #: ../../../CHANGELOG.md:9
-msgid "v0.11.2 - 2026-09-11"
+msgid ""
+"(**asciidoc**) native reflow for `.adoc` and `.asciidoc`, including lists, "
+"admonitions, and example interiors"
 msgstr ""
 
-#: ../../../CHANGELOG.md:10 ../../../CHANGELOG.md:136 ../../../CHANGELOG.md:154
-#: ../../../CHANGELOG.md:178 ../../../CHANGELOG.md:205
-#: ../../../CHANGELOG.md:227 ../../../CHANGELOG.md:244
-#: ../../../CHANGELOG.md:260 ../../../CHANGELOG.md:275
-#: ../../../CHANGELOG.md:285 ../../../CHANGELOG.md:291
+#: ../../../CHANGELOG.md:10
+msgid ""
+"(**site**) unify the landing page on SvelteKit (`site-svelte`) and list "
+"editors and the Snapper Android app on Google Play"
+msgstr ""
+
+#: ../../../CHANGELOG.md:11 ../../../CHANGELOG.md:49 ../../../CHANGELOG.md:67
+#: ../../../CHANGELOG.md:87 ../../../CHANGELOG.md:125 ../../../CHANGELOG.md:162
+#: ../../../CHANGELOG.md:172 ../../../CHANGELOG.md:178
+#: ../../../CHANGELOG.md:189 ../../../CHANGELOG.md:267
+#: ../../../CHANGELOG.md:393 ../../../CHANGELOG.md:411
+#: ../../../CHANGELOG.md:435 ../../../CHANGELOG.md:462
+#: ../../../CHANGELOG.md:484 ../../../CHANGELOG.md:501
+#: ../../../CHANGELOG.md:517 ../../../CHANGELOG.md:532
+#: ../../../CHANGELOG.md:542 ../../../CHANGELOG.md:548
 msgid "Bug Fixes"
 msgstr ""
 
-#: ../../../CHANGELOG.md:11
-msgid "(**latex**) treat sagetex sageverbatim family as code (#301)"
-msgstr ""
-
 #: ../../../CHANGELOG.md:12
-msgid "(**latex**) treat filecontentsdef leftover sibling envs as code (#300)"
+msgid ""
+"(**cli** / **check**) `--changed` creates its replacement with a private "
+"name and the file's permission bits, and does not follow a symlink planted "
+"at the temporary path"
 msgstr ""
 
 #: ../../../CHANGELOG.md:13
-msgid "(**latex**) treat fvextra VerbatimBuffer as code (#296)"
+msgid ""
+"(**cli** / **check**) a hard-linked file is left unchanged and the command "
+"exits non-zero; `--break-hardlinks` replaces that path only, and the other "
+"names keep the previous text"
 msgstr ""
 
 #: ../../../CHANGELOG.md:14
-msgid "(**latex**) treat fvextra VerbEnv as code (#293) (#297)"
+msgid ""
+"(**cli** / **check**) a replacement is synced before rename, permissions and "
+"owner are set on the file descriptor, and a path that changes between stat "
+"and open is left unwritten"
 msgstr ""
 
 #: ../../../CHANGELOG.md:15
-msgid "(**latex**) treat filecontentsdef env as code (#295)"
+msgid ""
+"(**cli** / **check**) a Unix replacement opens the parent directory once and "
+"creates, writes, and renames the temporary file through that descriptor; it "
+"protects races on the target's own name and its parent directory entry, and "
+"does not defend against an attacker who controls an ancestor above that "
+"parent"
 msgstr ""
 
 #: ../../../CHANGELOG.md:16
-msgid "(**latex**) treat tcolorbox verbatim write envs as code (#290)"
+msgid ""
+"(**cli** / **check**) a hard-link count that cannot be read is refused "
+"unless `--break-hardlinks` is set; Windows still replaces by path and is "
+"best-effort"
 msgstr ""
 
 #: ../../../CHANGELOG.md:17
-msgid "(**latex**) treat pythontex pylab envs as verbatim (#278) (#289)"
+msgid ""
+"(**cli** / **check**) `--in-place` uses that same writer without `--changed`"
 msgstr ""
 
 #: ../../../CHANGELOG.md:18
-msgid "(**latex**) treat moreverb listing envs as code (#288)"
+msgid ""
+"(**cli** / **check**) a path `--changed` cannot resolve is a resolve error, "
+"not an outside-repository warning"
 msgstr ""
 
 #: ../../../CHANGELOG.md:19
-msgid "(**latex**) treat pythontex sympy envs as verbatim (#277) (#287)"
+msgid ""
+"(**cli** / **check**) `--changed` skips a symlink whose target is outside "
+"the repository, still checks the other files, and replaces the resolved file "
+"so a swapped link is not followed"
 msgstr ""
 
 #: ../../../CHANGELOG.md:20
-msgid "(**latex**) treat pythontex starred py envs as verbatim (#276) (#286)"
+msgid ""
+"(**cli** / **check**) a ranged reflow keeps the ending of a line that splits "
+"into several sentences, including a mix of LF and CRLF"
 msgstr ""
 
 #: ../../../CHANGELOG.md:21
-msgid "(**latex**) treat minted-star env as code (#284)"
+msgid ""
+"(**cli** / **check**) a mixed LF and CRLF range is formatted once; the "
+"formatted text is reused for the per-line endings"
 msgstr ""
 
 #: ../../../CHANGELOG.md:22
-msgid "(**latex**) tokenize fancyvrb SaveVerb like Verb (#275) (#283)"
+msgid ""
+"(**cli** / **check**) a mixed-ending range keeps each line's ending only "
+"when that line's own sentence count matches, and a width or clause-break "
+"reflow does not use the one-pass count"
 msgstr ""
 
 #: ../../../CHANGELOG.md:23
-msgid "(**latex**) treat pythontex pygments env as verbatim (#282)"
+msgid ""
+"(**cli** / **check**) `--changed` rejects a file outside this repository or "
+"in a different git repository"
 msgstr ""
 
 #: ../../../CHANGELOG.md:24
-msgid "(**latex**) treat pythontex pyblock pyverbatim pyconsole as code (#257)"
+msgid "(**lsp**) `.asc` stays unformatted when the language id is plaintext"
 msgstr ""
 
 #: ../../../CHANGELOG.md:25
-msgid "(**latex**) treat moreverb verbatimtab as code (#256)"
+msgid ""
+"(**wasm**) the package accepts `path` and `ignore`, and `detectFormat` is "
+"null for `.asc`"
 msgstr ""
 
 #: ../../../CHANGELOG.md:26
-msgid "(**latex**) treat fvextra VerbatimWrite as code (#255)"
+msgid ""
+"(**mcp**) a malformed `.snapperrc.toml` is an error instead of being ignored"
 msgstr ""
 
 #: ../../../CHANGELOG.md:27
-msgid "(**latex**) treat tcolorbox tcblisting-star as code (#254)"
+msgid ""
+"(**build**) the MSRV is 1.88, matching darling 0.23, and CI installs that "
+"toolchain"
 msgstr ""
 
 #: ../../../CHANGELOG.md:28
-msgid "(**latex**) tokenize fancyvrb Verb and Verb* like verb (#253)"
+msgid ""
+"(**cli** / **check**) `--changed` diffs the merge base, literal pathspecs, "
+"and keeps CRLF"
 msgstr ""
 
 #: ../../../CHANGELOG.md:29
-msgid "(**latex**) tokenize minted mintinline and mint like lstinline (#252)"
+msgid ""
+"(**cli** / **check**) `--changed` keeps each line's ending, checks a "
+"paragraph that only lost a line, accepts a repository with no commits, and "
+"prints repo-relative paths"
 msgstr ""
 
 #: ../../../CHANGELOG.md:30
-msgid "(**latex**) treat fancyvrb Verbatim-star envs as code (#251)"
+msgid ""
+"(**config**) `[[path]]` globs match from the config file, a broken config is "
+"an error, and ignore covers stdin and the language server"
 msgstr ""
 
 #: ../../../CHANGELOG.md:31
-msgid "(**latex**) treat spverbatim and spverb as verbatim (#242)"
+msgid ""
+"(**config**) unknown keys and a `[[path]]` rule with no glob are errors; `./"
+"` and a trailing `/` are normalized; symlinks match; MCP and WASM use the "
+"same ignore matcher"
 msgstr ""
 
 #: ../../../CHANGELOG.md:32
-msgid "(**latex**) treat listings lstlisting* as code (#238)"
+msgid ""
+"(**asciidoc**) keep `+` continuations, hard breaks, styled paragraphs, "
+"numbered lists, and exact listing closers; `.asc` is not AsciiDoc"
 msgstr ""
 
 #: ../../../CHANGELOG.md:33
+msgid ""
+"(**asciidoc**) `[%hardbreaks]`, `[source]` on an open block, a tab hard "
+"break, and `link:…[a. b]` stay intact; `.asc` is not plaintext in the "
+"language server or WASM"
+msgstr ""
+
+#: ../../../CHANGELOG.md:34
+msgid ""
+"(**lsp**) document formatting covers a trailing newline, so a second format "
+"no longer appends another one (#537)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:35
+msgid ""
+"(**check**) the render check accepts a list item or blockquote that ends the "
+"file without a final newline (#538)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:36
+msgid ""
+"(**core**) a multibyte character before a reported offset no longer panics "
+"the line lookup (#547)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:37
+msgid "(**markdown**) a long paragraph is reflowed in a single linear pass"
+msgstr ""
+
+#: ../../../CHANGELOG.md:38
+msgid "(**mcp**) the server builds without the `lsp` feature"
+msgstr ""
+
+#: ../../../CHANGELOG.md:39
+msgid ""
+"(**cli**) format, config, output, git-diff, files, and init argument "
+"handling reject inconsistent input instead of guessing"
+msgstr ""
+
+#: ../../../CHANGELOG.md:40
+msgid ""
+"(**lsp** / **watch** / **mcp**) align project config discovery, ignore "
+"rules, CRLF preservation, and atomic file replacement across server and "
+"watch modes"
+msgstr ""
+
+#: ../../../CHANGELOG.md:41
+msgid ""
+"(**build**) gate `tempfile` off `wasm32`, drop unused WASM dependencies, and "
+"split the `snapper-fmt` binary entry point"
+msgstr ""
+
+#: ../../../CHANGELOG.md:42
+msgid ""
+"(**docs**) translated pages publish canonical, hreflang, and sitemap URLs "
+"that match their deployed paths"
+msgstr ""
+
+#: ../../../CHANGELOG.md:43
+msgid ""
+"(**docs**) clear Sphinx build warnings across English, Icelandic, and Polish "
+"locales and switch analytics to Antics"
+msgstr ""
+
+#: ../../../CHANGELOG.md:44
+msgid "(**site**) the deployed site serves the custom 404 page"
+msgstr ""
+
+#: ../../../CHANGELOG.md:45
+msgid "(**word**) `icon-32.png` is 32x32"
+msgstr ""
+
+#: ../../../CHANGELOG.md:48
+msgid "v0.11.10 - 2026-10-11"
+msgstr ""
+
+#: ../../../CHANGELOG.md:50
+msgid ""
+"(**sentence**) keep journal title abbreviations inside the sentence - "
+"(4904216) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:51
+msgid ""
+"default to native parsers, fix markdown sentence splits and binstall assets "
+"(#524) - (d57a91d) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:52
+msgid "keep filled labels readable in dark themes - (b71af34) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:53
+msgid "keep link hover off filled buttons - (15c336b) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:54 ../../../CHANGELOG.md:83 ../../../CHANGELOG.md:405
+#: ../../../CHANGELOG.md:448 ../../../CHANGELOG.md:489
+#: ../../../CHANGELOG.md:505 ../../../CHANGELOG.md:534
+msgid "Documentation"
+msgstr ""
+
+#: ../../../CHANGELOG.md:55
+msgid ""
+"describe the release archives and journal title abbreviations - (12f8f41) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:56
+msgid "record the section padding as 6rem 0 - (c5fd704) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:57
+msgid "record the page radii and section padding - (bcc9722) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:58
+msgid "record the product and the shipping design - (1bacd33) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:59
+msgid "Miscellaneous Chores"
+msgstr ""
+
+#: ../../../CHANGELOG.md:60
+msgid "turn on the design detector hook - (202286b) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:61 ../../../CHANGELOG.md:114
+msgid "Style"
+msgstr ""
+
+#: ../../../CHANGELOG.md:62
+msgid ""
+"keep the scroll hint still when motion is reduced - (c9b079c) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:63
+msgid "lead the feature list with one proof - (872900e) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:64
+msgid "share one face across the TurtleTech sites - (7e39642) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:66
+msgid "v0.11.9 - 2026-10-04"
+msgstr ""
+
+#: ../../../CHANGELOG.md:68
+msgid ""
+"(**pandoc**) keep org file keywords and add no heading drawers - (18520c0) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:69
+msgid "(**site**) pin the homepage to v0.11.8 - (783e674) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:71
+msgid "v0.11.8 - 2026-10-03"
+msgstr ""
+
+#: ../../../CHANGELOG.md:72 ../../../CHANGELOG.md:407 ../../../CHANGELOG.md:519
+msgid "Tests"
+msgstr ""
+
+#: ../../../CHANGELOG.md:73
+msgid ""
+"(**markdown**) accept the line-block terminator on the structure span - "
+"(6f3cd8c) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:74
+msgid ""
+"(**markdown**) keep the paragraph after an unclosed bracket - (037c3de) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:75
+msgid ""
+"(**markdown**) unclosed bracket math must not swallow the next line - "
+"(9223256) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:76
+msgid ""
+"restore the 42 CLI tests the consolidated binary overwrote - (df6b271) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:77
+msgid ""
+"the fancyvrb VerbatimInput test is named for what it checks - (9d043bb) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:78
+msgid ""
+"a nested test runs at the top level, and the clippy lints in the "
+"consolidated tests are cleared - (eeb13b4) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:79
+msgid "Buildsystem"
+msgstr ""
+
+#: ../../../CHANGELOG.md:80
+msgid ""
+"(**release**) the bump moves every pre-commit rev pin, which now live under "
+"docs/orgmode - (ed8847a) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:81
+msgid ""
+"(**release**) a bump moves only the workspace crates in the lockfile - "
+"(439519a) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:82
+msgid ""
+"(**tests**) one integration test binary links the library once - (f0c1e75) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:84
+msgid ""
+"(**org**) hang the vale item description under its tag - (9bda344) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:85
+msgid ""
+"cli reference reflowed where a sentence opens with a number - (918162e) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:86
+msgid "keep the 0.11.7 changelog on the released notes - (1029ef1) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:88
+msgid ""
+"(**build**) use thin LTO for the release profile - (bf92050) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:89
+msgid ""
+"(**latex**) keep letter-delimited verb and url spans whole - (dee2151) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:90
+msgid ""
+"(**latex**) keep pgfplots group and special axes whole - (c8fb922) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:91
+msgid "(**latex**) keep breqn dgroup and darray whole - (4ca94ae) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:92
+msgid ""
+"(**latex**) keep more math and verbatim environments whole - (1e41fb9) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:93
+msgid ""
+"(**latex**) keep leftover math and filecontents bodies whole - (2af7677) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:94
+msgid ""
+"(**markdown**) keep mid-line bracket display math whole - (3633660) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:95
+msgid ""
+"(**markdown**) hang the second sentence of a pandoc example item - (d1a833f) "
+"- *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:96
+msgid ""
+"(**markdown**) match shortcut labels without lookahead - (45405fd) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:97
+msgid ""
+"(**markdown**) keep shortcut labels, citations, and dollar math whole - "
+"(25d078f) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:98
+msgid ""
+"(**markdown**) keep pandoc line blocks and example lists whole - (37f3086) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:99
+msgid ""
+"(**markdown**) keep LaTeX non-prose environments whole - (c22f021) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:100
+msgid ""
+"(**markdown**) end a bracket math search at a blank line - (3b1e7bd) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:101
+msgid ""
+"(**markdown**) do not treat a div fence as a definition marker - (c124ffa) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:102
+msgid ""
+"(**markdown**) keep bracket math and div fences out of prose - (2a93456) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:103
+msgid ""
+"(**org**) take the item tag through the last separator - (ad67258) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:104
+msgid "(**org**) keep list item tags on the item line - (7a13061) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:105
+msgid ""
+"(**org,rst**) keep continued tags and titles whole - (711f7a8) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:106
+msgid ""
+"(**pandoc**) shield alltt, BVerbatim, and luacode - (3e207aa) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:107
+msgid ""
+"(**pandoc**) shield starred verbatim, lstlisting, and minted - (ceb11e5) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:108
+msgid ""
+"(**plaintext**) do not split a balanced quote on a period - (7a87430) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:109
+msgid ""
+"(**rst**) hang the indented line after a same-line title - (66651ec) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:110
+msgid ""
+"(**rst**) keep csv-table title continuations as structure - (2547a67) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:111
+msgid ""
+"(**rst**) keep directive title arguments on the directive line - (389e864) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:112
+msgid ""
+"(**sentence**) lowercase academic abbreviations rejoin a number after them - "
+"(67b0547) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:113
+msgid ""
+"(**sentence**) a number opens a sentence, and a lowercase start can be asked "
+"for - (e0a7df2) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:115
+msgid ""
+"(**latex**) sort imports with the edition 2024 formatter - (b5de4ca) - "
+"*HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:116
+msgid "(**org,rst**) wrap the lines rustfmt rejected - (3356281) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:117
+msgid ""
+"(**pandoc**) wrap the starred-verbatim test input - (1aefe7d) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:118
+msgid ""
+"(**rst**) keep the title-body fixture on one line - (c325926) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:119
+msgid ""
+"unwrap_or_else with panic! over expect(&format!) in tests, and two needless "
+"borrows - (db7b015) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:120
+msgid ""
+"clear the clippy lints Rust 1.98 raises in tests and the LaTeX parser - "
+"(ee1f49e) - *HaoZeke*"
+msgstr ""
+
+#: ../../../CHANGELOG.md:124
+msgid "v0.11.7 - 2026-09-23"
+msgstr ""
+
+#: ../../../CHANGELOG.md:126
+msgid ""
+"generated pre-commit hook runs under bash so the format loop runs on Ubuntu"
+msgstr ""
+
+#: ../../../CHANGELOG.md:127
+msgid "leftover LaTeX yquant body stays non-prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:128
+msgid "leftover LaTeX quantikz body stays non-prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:129
+msgid "leftover LaTeX numcases body stays non-prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:130
+msgid "leftover LaTeX intertext argument stays prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:131
+msgid "leftover LaTeX empheq body stays non-prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:132
+msgid "leftover LaTeX prooftree body stays non-prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:133
+msgid "leftover LaTeX CD diagram body stays non-prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:134
+msgid "leftover LaTeX subarray body stays non-prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:135
+msgid "leftover LaTeX xalignat body stays non-prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:136
+msgid "leftover LaTeX smallmatrix body stays non-prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:137
+msgid "leftover markdown hang-plus-four line stays in an open list paragraph"
+msgstr ""
+
+#: ../../../CHANGELOG.md:138
+msgid "leftover org nested item returns to the parent list"
+msgstr ""
+
+#: ../../../CHANGELOG.md:139
+msgid "leftover org item ends at the bullet column"
+msgstr ""
+
+#: ../../../CHANGELOG.md:140
+msgid "leftover LaTeX verb with an internal space stays one wrap token"
+msgstr ""
+
+#: ../../../CHANGELOG.md:141
+msgid "leftover markdown HTML type 6 and 7 blocks run to a blank line"
+msgstr ""
+
+#: ../../../CHANGELOG.md:142
+msgid "leftover markdown footnote continuation keeps an ATX heading"
+msgstr ""
+
+#: ../../../CHANGELOG.md:143
+msgid "leftover markdown list marker remainder stays blocks"
+msgstr ""
+
+#: ../../../CHANGELOG.md:144
+msgid "leftover org plain list ends on two blanks"
+msgstr ""
+
+#: ../../../CHANGELOG.md:145
+msgid "leftover RST anonymous target keeps its indented link block"
+msgstr ""
+
+#: ../../../CHANGELOG.md:146
+msgid "leftover bare colon paragraph opens an RST literal block"
+msgstr ""
+
+#: ../../../CHANGELOG.md:147
+msgid "leftover org ordered marker past nine digits skip-cut"
+msgstr ""
+
+#: ../../../CHANGELOG.md:148
+msgid "leftover short markdown setext underline is escaped"
+msgstr ""
+
+#: ../../../CHANGELOG.md:149
+msgid "leftover wrap-created LaTeX sectioning command skip-cut"
+msgstr ""
+
+#: ../../../CHANGELOG.md:150
+msgid "leftover org item bullet allows a tab"
+msgstr ""
+
+#: ../../../CHANGELOG.md:151
+msgid ""
+"leftover markdown closing fence with a non-space tail stays inside the code "
+"block"
+msgstr ""
+
+#: ../../../CHANGELOG.md:152
+msgid "leftover wrap-created RST plus-fragment skip-cut"
+msgstr ""
+
+#: ../../../CHANGELOG.md:153
+msgid "leftover wrap-created RST jinja statement and anonymous target skip-cut"
+msgstr ""
+
+#: ../../../CHANGELOG.md:154
+msgid "leftover wrap-created RST grid-table top skip-cut"
+msgstr ""
+
+#: ../../../CHANGELOG.md:155
+msgid ""
+"leftover type-6 void HTML (`param`/`track`) does not swallow following prose"
+msgstr ""
+
+#: ../../../CHANGELOG.md:156
+msgid "leftover wrap-created RST simple-table border skip-cut"
+msgstr ""
+
+#: ../../../CHANGELOG.md:157
+msgid "leftover org bibtex/eshell/w3m plain links hang and wrap"
+msgstr ""
+
+#: ../../../CHANGELOG.md:161
+msgid "v0.11.6 - 2026-09-20"
+msgstr ""
+
+#: ../../../CHANGELOG.md:163
+msgid "leftover wrap-created RST section adornment skip-cut (snapper-7xd3)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:164
+msgid ""
+"leftover type-6 void HTML (`hr`/`col`/`link`/`base`) does not swallow "
+"following prose (snapper-56tj)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:165
+msgid "leftover RST include/raw/literalinclude same-line hang"
+msgstr ""
+
+#: ../../../CHANGELOG.md:166
+msgid "leftover wrap-created org/md markers and extra-compact DL hang"
+msgstr ""
+
+#: ../../../CHANGELOG.md:167
+msgid "site 404 page instead of the landing page"
+msgstr ""
+
+#: ../../../CHANGELOG.md:171
+msgid "v0.11.5 - 2026-09-15"
+msgstr ""
+
+#: ../../../CHANGELOG.md:173
+msgid ""
+"leftover native-parser walkers vs Docutils pulldown org-element and TeX "
+"(#482)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:177
+msgid "v0.11.4 - 2026-09-13"
+msgstr ""
+
+#: ../../../CHANGELOG.md:179
+msgid "(**latex**) tokenize leftover moreverb listingcont as one walker (#477)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:180
+msgid ""
+"(**latex**) tokenize leftover fancyvrb DefineShortVerb as one walker (#474)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:181
+msgid ""
+"(**latex**) tokenize leftover moreverb verbatimwrite as one walker (#472)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:182
+msgid "(**latex**) tokenize leftover fvextra buffer cmds as one walker (#469)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:183
+msgid ""
+"(**latex**) tokenize leftover moreverb verbatimtabinput as one walker (#466)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:184
+msgid ""
+"(**latex**) tokenize leftover CatchFileDef CatchFileEdef as one walker (#464)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:188
+msgid "v0.11.3 - 2026-09-13"
+msgstr ""
+
+#: ../../../CHANGELOG.md:190
+msgid "(**org**) do not slice #+CAPTION prefix inside a UTF-8 char (#460)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:191
+msgid "(**latex**) tokenize leftover UseVerb Verb EscVerb as one walker (#458)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:192
+msgid "(**latex**) tokenize leftover verb-span cmds as one walker (#456)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:193
+msgid "(**latex**) tokenize scontents leftover cmds as one walker (#455)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:194
+msgid "(**latex**) tokenize pythonhighlight leftover pyth as one walker (#454)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:195
+msgid ""
+"(**latex**) tokenize pythontex leftover pythontexcustomc as one walker (#453)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:196
+msgid "(**latex**) tokenize sagetex leftover inline cmds as one walker (#448)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:197
+msgid ""
+"(**latex**) tokenize pythontex usefamily leftover inlines as one walker "
+"(#447)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:198
+msgid ""
+"(**latex**) tokenize pythonhighlight leftover file-input as one walker (#444)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:199
+msgid ""
+"(**latex**) tokenize pythontex leftover inline cmds as one walker (#442)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:200
+msgid "(**latex**) tokenize leftover filename-input cmds as one walker (#440)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:201
+msgid ""
+"(**latex**) tokenize scontents inputsc like lstinputlisting (#437) (#438)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:202
+msgid "(**rst**) hang and split same-line meta field body (#434) (#435)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:203
+msgid ""
+"(**latex**) tokenize pythontex inputpylab inputsympy like inputpy (#436)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:204
+msgid "(**rst**) hang and split same-line line-block body (#432)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:205
+msgid ""
+"(**latex**) tokenize sagetex sageinput like lstinputlisting (#428) (#431)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:206
+msgid "(**rst**) hang and split same-line parsed-literal body (#426) (#429)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:207
+msgid "(**latex**) tokenize moreverb listinginput like lstinputlisting (#427)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:208
+msgid "(**rst**) hang and split same-line header footer body (#422) (#425)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:209
+msgid ""
+"(**latex**) tokenize pythontex inputpy like lstinputlisting (#419) (#423)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:210
+msgid ""
+"(**rst**) hang and split same-line substitution replace body (#417) (#421)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:211
+msgid "(**org**) leftover object-lex steals src_ after word-underscore (#420)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:212
+msgid "(**latex**) tokenize piton PitonInputFile like lstinputlisting (#418)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:213
+msgid ""
+"(**latex**) tokenize tcolorbox tcbinputlisting like lstinputlisting (#401)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:214
+msgid "(**md**) treat footnote definition body as leftover prose (#415)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:215
+msgid "(**rst**) do not swallow flush prose after line-block (#409) (#414)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:216
+msgid "(**latex**) tokenize fancyvrb VerbatimInput like lstinputlisting (#403)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:217
+msgid "(**latex**) tokenize verbatim verbatiminput like lstinputlisting (#402)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:218
+msgid "(**latex**) tokenize minted inputminted like mintinline (#397)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:219
+msgid "(**org**) treat verse-block body as leftover structure (#395) (#396)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:220
+msgid "(**latex**) tokenize listings lstinputlisting like lstinline (#393)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:221
+msgid "(**rst**) hang and reflow parsed-literal bodies (#392)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:222
+msgid "(**latex**) treat luacode leftover luaexec as code (#390)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:223
+msgid "(**rst**) hang leftover container directive bodies (#389)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:224
+msgid "(**latex**) treat pythontex option-family envs as code (#388)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:225
+msgid "(**latex**) treat sverb leftover write and demo envs as code (#387)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:226
+msgid "(**rst**) hang and split same-line note body after :: (#349) (#384)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:227
+msgid ""
+"(**sentence**) do not split markup closers inside an open quote (#374) (#383)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:228
+msgid "(**latex**) treat codehigh leftover envs as code (#382)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:229
+msgid "(**latex**) treat luamplib mplibcode as code (#381)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:230
+msgid "(**rst**) treat unmatched simple-table top as structure (#347) (#380)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:231
+msgid ""
+"(**md**) keep mid-paragraph link-reference definitions in prose (#357) (#379)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:232
+msgid "(**org**) treat unmatched begin blocks as paragraphs (#355) (#378)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:233
+msgid "(**latex**) treat pyluatex pythonq and pythonrepl as code (#377)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:234
+msgid "(**rst**) do not swallow flush prose after compact note (#344) (#376)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:235
+msgid "(**md**) end closed type-7 HTML blocks at the matching close (#373)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:236
+msgid "(**latex**) treat showexpl LTXexample as code (#375)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:237
+msgid ""
+"(**org**) keep export-snippet trailing prose and Emacs backends (#354) (#372)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:238
+msgid ""
+"(**rst**) treat lone .. as empty comment not section underline (#343) (#371)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:239
+msgid "(**latex**) treat texments/pygmentex pygmented as code (#342) (#370)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:240
+msgid "(**md**) do not join unquoted prose onto quoted HTML blocks (#369)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:241
+msgid "(**rst**) treat interior-colon field names as field markers (#368)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:242
+msgid "(**md**) treat quoted empty list markers as Structure (#339) (#367)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:243
+msgid "(**org**) keep brace subscript wrap atomic across interior punct (#366)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:244
+msgid ""
+"(**org**) keep latex-fragments atomic across interior punctuation (#365)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:245
+msgid ""
+"(**org**) keep angular links atomic across interior punctuation (#335) (#364)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:246
+msgid ""
+"(**md**) treat padded empty CommonMark list markers as Structure (#337) "
+"(#363)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:247
+msgid ""
+"(**latex**) treat leftover tcolorbox write and listing envs as code (#362)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:248
+msgid ""
+"(**md**) end closed type-6 HTML blocks at the matching close (#332) (#360)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:249
+msgid "(**latex**) treat leftover pythontex default-family envs as code (#361)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:250
+msgid "(**rst**) treat empty doctest opener as Structure (#331) (#359)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:251
+msgid ""
+"(**rst**) treat empty field-list markers at EOL as Structure (#330) (#358)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:252
+msgid "(**md**) treat empty CommonMark list markers as Structure (#326) (#329)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:253
+msgid "(**md**) treat empty ATX headings as Structure (#327) (#328)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:254
+msgid ""
+"(**rst**) treat empty and unicode Docutils bullets as Structure (#324) (#325)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:255
+msgid "(**org**) treat empty list bullets at EOL as Structure (#320) (#323)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:256
+msgid "(**org**) treat Emacs word-char drawer names as structure (#318) (#322)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:257
+msgid "(**org**) treat mixed-case planning and clock as Structure (#321)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:258
+msgid "(**latex**) treat verbments pyglist as code (#316)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:259
+msgid "(**org**) treat table-rule lines as structure (#310) (#317)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:260
+msgid "(**org**) treat column-0 diary-sexp as Structure (#315)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:261
+msgid "(**latex**) treat pythonhighlight python as code (#314)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:262
+msgid "(**latex**) treat piton.sty Piton env and piton pipe as code (#312)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:263
+msgid "(**latex**) treat moreverb verbatimwrite as code (#313)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:264
+msgid "(**latex**) treat scontents and verbatimsc as code (#311)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:266
+msgid "v0.11.2 - 2026-09-11"
+msgstr ""
+
+#: ../../../CHANGELOG.md:268
+msgid "(**latex**) treat sagetex sageverbatim family as code (#301)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:269
+msgid "(**latex**) treat filecontentsdef leftover sibling envs as code (#300)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:270
+msgid "(**latex**) treat fvextra VerbatimBuffer as code (#296)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:271
+msgid "(**latex**) treat fvextra VerbEnv as code (#293) (#297)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:272
+msgid "(**latex**) treat filecontentsdef env as code (#295)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:273
+msgid "(**latex**) treat tcolorbox verbatim write envs as code (#290)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:274
+msgid "(**latex**) treat pythontex pylab envs as verbatim (#278) (#289)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:275
+msgid "(**latex**) treat moreverb listing envs as code (#288)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:276
+msgid "(**latex**) treat pythontex sympy envs as verbatim (#277) (#287)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:277
+msgid "(**latex**) treat pythontex starred py envs as verbatim (#276) (#286)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:278
+msgid "(**latex**) treat minted-star env as code (#284)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:279
+msgid "(**latex**) tokenize fancyvrb SaveVerb like Verb (#275) (#283)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:280
+msgid "(**latex**) treat pythontex pygments env as verbatim (#282)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:281
+msgid "(**latex**) treat pythontex pyblock pyverbatim pyconsole as code (#257)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:282
+msgid "(**latex**) treat moreverb verbatimtab as code (#256)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:283
+msgid "(**latex**) treat fvextra VerbatimWrite as code (#255)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:284
+msgid "(**latex**) treat tcolorbox tcblisting-star as code (#254)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:285
+msgid "(**latex**) tokenize fancyvrb Verb and Verb* like verb (#253)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:286
+msgid "(**latex**) tokenize minted mintinline and mint like lstinline (#252)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:287
+msgid "(**latex**) treat fancyvrb Verbatim-star envs as code (#251)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:288
+msgid "(**latex**) treat spverbatim and spverb as verbatim (#242)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:289
+msgid "(**latex**) treat listings lstlisting* as code (#238)"
+msgstr ""
+
+#: ../../../CHANGELOG.md:290
 msgid ""
 "(**latex**) treat alltt as code so listing bodies do not reflow as prose "
 "(#236)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:34
+#: ../../../CHANGELOG.md:291
 msgid "(**latex**) treat fancyvrb SaveVerbatim and VerbatimOut as code (#224)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:35
+#: ../../../CHANGELOG.md:292
 msgid "(**latex**) treat fancyvrb BVerbatim and LVerbatim as code (#223)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:36
+#: ../../../CHANGELOG.md:293
 msgid ""
 "(**latex**) treat IEEEeqnarray xltabular and math-star as structure (#187)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:37
+#: ../../../CHANGELOG.md:294
 msgid ""
 "(**latex**) treat NiceTabular listabla and spreadtab as structure (#188)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:38
+#: ../../../CHANGELOG.md:295
 msgid "(**latex**) reflow figure and table caption long arguments (#156)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:39
+#: ../../../CHANGELOG.md:296
 msgid "(**latex**) treat tikzcd axis and pgfpicture as structure (#152)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:40
+#: ../../../CHANGELOG.md:297
 msgid "(**latex**) treat optional section short title as Structure (#150)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:41
+#: ../../../CHANGELOG.md:298
 msgid "(**latex**) treat Verbatim boxedverbatim and tcblisting as code (#147)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:42
+#: ../../../CHANGELOG.md:299
 msgid "(**latex**) treat mid-line display math opener as Structure (#124)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:43
+#: ../../../CHANGELOG.md:300
 msgid "(**latex**) keep comment env and iffalse as raw (#116)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:44
+#: ../../../CHANGELOG.md:301
 msgid "(**latex**) treat dollar-dollar display math as Structure (#115)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:45
+#: ../../../CHANGELOG.md:302
 msgid ""
 "(**latex**) treat tree-sitter and latexindent math/table envs as structure "
 "(#114)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:46
+#: ../../../CHANGELOG.md:303
 msgid "(**latex**) treat filecontents and trivia envs as code (#113)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:47
+#: ../../../CHANGELOG.md:304
 msgid "(**latex**) hang enumerate item continuation sentences (#78)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:48
+#: ../../../CHANGELOG.md:305
 msgid ""
 "(**markdown**) treat dest-on-next-line link references as Structure (#202)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:49
+#: ../../../CHANGELOG.md:306
 msgid ""
 "(**markdown**) treat link-reference and footnote definitions as Structure "
 "(#190)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:50
+#: ../../../CHANGELOG.md:307
 msgid "(**markdown**) treat 0-3 space ATX headings as Structure (#189)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:51
+#: ../../../CHANGELOG.md:308
 msgid "(**markdown**) treat CommonMark > with optional space as a quote (#155)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:52
+#: ../../../CHANGELOG.md:309
 msgid "(**markdown**) treat CommonMark thematic breaks as Structure (#149)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:53
+#: ../../../CHANGELOG.md:310
 msgid ""
 "(**markdown**) keep GFM tables without flanking pipes as structure (#140)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:54
+#: ../../../CHANGELOG.md:311
 msgid "(**markdown**) keep list items open across blank indent (#137)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:55
+#: ../../../CHANGELOG.md:312
 msgid "(**markdown**) treat $$ display math as Structure (#123)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:56
+#: ../../../CHANGELOG.md:313
 msgid "(**markdown**) treat CommonMark HTML blocks as Structure (#122)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:57
+#: ../../../CHANGELOG.md:314
 msgid "(**markdown**) treat CommonMark indented code as Code (#121)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:58
+#: ../../../CHANGELOG.md:315
 msgid "(**markdown**) treat quoted fences as Code (#119)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:59
+#: ../../../CHANGELOG.md:316
 msgid "(**md**) treat ordered start != 1 as setext title text (#271)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:60
+#: ../../../CHANGELOG.md:317
 msgid ""
 "(**md**) reject list setext underlines shallower than the open item hang "
 "(#270)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:61
+#: ../../../CHANGELOG.md:318
 msgid ""
 "(**md**) count every quote marker so matching >  > setext promotes (#269)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:62
+#: ../../../CHANGELOG.md:319
 msgid "(**md**) do not treat 4-space > - as a quoted list opener (#268)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:63
+#: ../../../CHANGELOG.md:320
 msgid "(**md**) count nested quote markers after 0-3 spaces (#267)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:64
+#: ../../../CHANGELOG.md:321
 msgid ""
 "(**md**) reject list setext underlines shallower than the item hang (#265)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:65
+#: ../../../CHANGELOG.md:322
 msgid "(**md**) promote only the open paragraph for setext titles (#228)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:66
+#: ../../../CHANGELOG.md:323
 msgid "(**md**) keep definition list terms and : markers as structure (#225)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:67
+#: ../../../CHANGELOG.md:324
 msgid "(**md**) keep GFM alert type markers as structure (#222)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:68
+#: ../../../CHANGELOG.md:325
 msgid ""
 "(**md**) close YAML front matter on ... and keep blank --- as a break (#217)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:69
+#: ../../../CHANGELOG.md:326
 msgid "(**md**) cap ordered list markers at 9 digits (#191)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:70
+#: ../../../CHANGELOG.md:327
 msgid "(**md**) keep same-line 0. A. opener with its sentence (#184)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:71
+#: ../../../CHANGELOG.md:328
 msgid "(**md**) keep sentence break after punct inside link tails (#201)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:72
+#: ../../../CHANGELOG.md:329
 msgid "(**org**) keep two-sentence verse lines as one physical line (#285)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:73
+#: ../../../CHANGELOG.md:330
 msgid "(**org**) keep timestamps atomic across interior punctuation (#264)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:74
+#: ../../../CHANGELOG.md:331
 msgid "(**org**) keep inline src_ and call_ atomic (#240)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:75
+#: ../../../CHANGELOG.md:332
 msgid "(**org**) treat \\\\ at EOL as an org-element line break (#239)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:76
+#: ../../../CHANGELOG.md:333
 msgid "(**org**) keep inline footnote references atomic (#237)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:77
+#: ../../../CHANGELOG.md:334
 msgid "(**org**) keep macros atomic across interior punctuation (#229)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:78
+#: ../../../CHANGELOG.md:335
 msgid "(**org**) keep radio and angle targets atomic (#226)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:79
+#: ../../../CHANGELOG.md:336
 msgid "(**org**) hang and reflow #+CAPTION values (#221)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:80
+#: ../../../CHANGELOG.md:337
 msgid "(**org**) treat footnote definitions as hung prose (#199)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:81
+#: ../../../CHANGELOG.md:338
 msgid "(**org**) reflow special-block interiors as prose (#197)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:82
+#: ../../../CHANGELOG.md:339
 msgid "(**org**) stop file: token swallowing sentence punct (#185)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:83
+#: ../../../CHANGELOG.md:340
 msgid "(**org**) treat #+BEGIN: dynamic blocks as Structure (#178) (#195)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:84
+#: ../../../CHANGELOG.md:341
 msgid "(**org**) require space or EOL after hash comments (#194)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:85
+#: ../../../CHANGELOG.md:342
 msgid "(**org**) treat [cite...] as an atomic inline token (#153)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:86
+#: ../../../CHANGELOG.md:343
 msgid "(**org**) treat indented star lists as list items (#148)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:87
+#: ../../../CHANGELOG.md:344
 msgid "(**org**) treat planning and clock lines as Structure (#145)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:88
+#: ../../../CHANGELOG.md:345
 msgid "(**org**) classify same-line display math and latex env (#141)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:89
+#: ../../../CHANGELOG.md:346
 msgid "(**org**) treat quote/verse/center as structure plus inner prose (#139)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:90
+#: ../../../CHANGELOG.md:347
 msgid "(**org**) classify drawers, fixed-width, and rules (#128)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:91
+#: ../../../CHANGELOG.md:348
 msgid "(**org**) treat $$ display math as Structure (#120)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:92
+#: ../../../CHANGELOG.md:349
 msgid "(**org**) close greater blocks by matching NAME (#117)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:93
+#: ../../../CHANGELOG.md:350
 msgid "(**reflow**) hang RST enumerated item continuations (#74)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:94
+#: ../../../CHANGELOG.md:351
 msgid "(**rst**) keep substitution references atomic (#241)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:95
+#: ../../../CHANGELOG.md:352
 msgid "(**rst**) hang and reflow admonition and figure bodies (#219)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:96
+#: ../../../CHANGELOG.md:353
 msgid ""
 "(**rst**) keep substitution references out of leftover table rows (#218)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:97
+#: ../../../CHANGELOG.md:354
 msgid "(**rst**) keep consecutive Jinja statements on their own lines (#216)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:98
+#: ../../../CHANGELOG.md:355
 msgid "(**rst**) treat footnotes and citations as hung prose (#193)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:99
+#: ../../../CHANGELOG.md:356
 msgid "(**rst**) keep two-space list hang inside open inline literals (#164)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:100
+#: ../../../CHANGELOG.md:357
 msgid "(**rst**) keep line blocks out of the grid-table arm (#192)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:101
+#: ../../../CHANGELOG.md:358
 msgid "(**rst**) keep two-space list hang inside open quotes (#160)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:102
+#: ../../../CHANGELOG.md:359
 msgid "(**rst**) blank closes comments so later indent is a hung quote (#198)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:103
+#: ../../../CHANGELOG.md:360
 msgid "(**rst**) treat suffix role closer as sentence end (#183)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:104
+#: ../../../CHANGELOG.md:361
 msgid "(**rst**) keep compact list-like prose as one paragraph (#163)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:105
+#: ../../../CHANGELOG.md:362
 msgid "(**rst**) keep two-space bullet marker hang width (#162)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:106
+#: ../../../CHANGELOG.md:363
 msgid "(**rst**) keep definition hang after nested directives (#165)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:107
+#: ../../../CHANGELOG.md:364
 msgid "(**rst**) keep two-space list hang inside open parentheses (#161)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:108
+#: ../../../CHANGELOG.md:365
 msgid "(**rst**) keep nested list continuation hang at inner width (#154)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:109
+#: ../../../CHANGELOG.md:366
 msgid "(**rst**) keep two-space list hang after abbreviations (#158)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:110
+#: ../../../CHANGELOG.md:367
 msgid "(**rst**) keep over-indented list continuation as a definition (#159)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:111
+#: ../../../CHANGELOG.md:368
 msgid "(**rst**) hang list sentences after a :role:` continuation (#157)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:112
+#: ../../../CHANGELOG.md:369
 msgid ""
 "(**rst**) treat full Docutils adornment charset as section underline (#151)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:113
+#: ../../../CHANGELOG.md:370
 msgid "(**rst**) scan simple tables to the matching-width closer (#146)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:114
+#: ../../../CHANGELOG.md:371
 msgid "(**rst**) treat anonymous hyperlink targets as structure (#144)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:115
+#: ../../../CHANGELOG.md:372
 msgid "(**rst**) treat quoted literal blocks as structure (#142)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:116
+#: ../../../CHANGELOG.md:373
 msgid "(**rst**) treat doctest blocks as structure (#138)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:117
+#: ../../../CHANGELOG.md:374
 msgid "(**rst**) hang alpha, roman, and paren enumerators (#136)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:118
+#: ../../../CHANGELOG.md:375
 msgid "(**rst**) treat option lists as structure plus hung prose (#127)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:119
+#: ../../../CHANGELOG.md:376
 msgid "(**rst**) treat role closer as sentence end (#76)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:120
+#: ../../../CHANGELOG.md:377
 msgid "(**rst**) keep block quote indent (#75)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:121
+#: ../../../CHANGELOG.md:378
 msgid "(**rst**) keep section adornments on their own line (#73)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:122
+#: ../../../CHANGELOG.md:379
 msgid "(**rst**) keep two-space code-block bodies indented (#72)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:123
+#: ../../../CHANGELOG.md:380
 msgid "(**sentence**) peel shortest closer before quote-capital (#272)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:124
+#: ../../../CHANGELOG.md:381
 msgid "(**sentence**) keep markdown reference links atomic (#227)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:125
+#: ../../../CHANGELOG.md:382
 msgid ""
 "(**sentence**) split same-line lowercase proper noun after period (#186)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:126
+#: ../../../CHANGELOG.md:383
 msgid "(**sentence**) do not split bang inside markdown code (#118)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:127
+#: ../../../CHANGELOG.md:384
 msgid "(**sentence**) keep break before lowercase proper noun (#77)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:128
+#: ../../../CHANGELOG.md:385
 msgid "Continuous Integration"
 msgstr ""
 
-#: ../../../CHANGELOG.md:129
+#: ../../../CHANGELOG.md:386
 msgid "(**docs**) do not serialize PR builds on the pages lock (#200)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:131
+#: ../../../CHANGELOG.md:388
 msgid "v0.11.1 - 2026-09-09"
 msgstr ""
 
-#: ../../../CHANGELOG.md:132 ../../../CHANGELOG.md:166
-#: ../../../CHANGELOG.md:216 ../../../CHANGELOG.md:230
-#: ../../../CHANGELOG.md:239 ../../../CHANGELOG.md:268
-msgid "Features"
-msgstr ""
-
-#: ../../../CHANGELOG.md:133
+#: ../../../CHANGELOG.md:390
 msgid "(**cli**) default to pandoc when a writer is available (#68)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:134
+#: ../../../CHANGELOG.md:391
 msgid "(**pandoc**) keep RST comments and snapper pragmas on write (#67)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:135
+#: ../../../CHANGELOG.md:392
 msgid "(**pandoc**) write reflowed AST through pandoc writer (#56)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:137
+#: ../../../CHANGELOG.md:394
 msgid "(**ci**) install cargo-dist on Windows and macOS ARM (#42)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:138
+#: ../../../CHANGELOG.md:395
 msgid "(**markdown**) keep indented inner fences as code body (#55)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:139
+#: ../../../CHANGELOG.md:396
 msgid "(**pandoc**) write in-process when FFI exports a writer (#63)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:140
+#: ../../../CHANGELOG.md:397
 msgid ""
 "(**pandoc**) refuse comments and snapper pragmas instead of dropping them "
 "(#62)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:141
+#: ../../../CHANGELOG.md:398
 msgid "(**rst**) join compact list hangs into one prose region (#66)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:142
+#: ../../../CHANGELOG.md:399
 msgid "(**rst**) keep two-space directive bodies as structure (#54)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:143
+#: ../../../CHANGELOG.md:400
 msgid "(**rst**) keep comment bodies as structure (#52)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:144
+#: ../../../CHANGELOG.md:401
 msgid "(**rst**) keep list continuation paragraph hang (#51)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:145
+#: ../../../CHANGELOG.md:402
 msgid "(**rst**) keep definition lists as structure (#50)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:146
+#: ../../../CHANGELOG.md:403
 msgid "(**rst**) keep simple tables as structure (#49)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:147
+#: ../../../CHANGELOG.md:404
 msgid "(**sentence**) markup closer-split needs a real next sentence (#53)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:148 ../../../CHANGELOG.md:191
-#: ../../../CHANGELOG.md:232 ../../../CHANGELOG.md:248
-#: ../../../CHANGELOG.md:277
-msgid "Documentation"
-msgstr ""
-
-#: ../../../CHANGELOG.md:149
+#: ../../../CHANGELOG.md:406
 msgid "(**i18n**) regenerate gettext catalogs for v0.11 docs (#69)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:150 ../../../CHANGELOG.md:262
-msgid "Tests"
-msgstr ""
-
-#: ../../../CHANGELOG.md:151
+#: ../../../CHANGELOG.md:408
 msgid "(**pandoc**) keep wasm and editors on native parsers (#64)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:153
+#: ../../../CHANGELOG.md:410
 msgid "v0.11.0 - 2026-09-08"
 msgstr ""
 
-#: ../../../CHANGELOG.md:155
+#: ../../../CHANGELOG.md:412
 msgid ""
 "(**mcp**) `#[tool_handler]` implements `list_tools` / `call_tool`; "
 "`initialize` advertises tools and names the server `snapper` instead of the "
 "empty `rmcp` default"
 msgstr ""
 
-#: ../../../CHANGELOG.md:156
+#: ../../../CHANGELOG.md:413
 msgid ""
 "(**vscode**) `vscode-languageclient` is a runtime dependency only, so `vsce "
 "package` ships the module the extension `require`s"
 msgstr ""
 
-#: ../../../CHANGELOG.md:157
+#: ../../../CHANGELOG.md:414
 msgid ""
 "(**vscode**) `out/extension.js` is an esbuild bundle (`vscode` stays "
 "external); the VSIX no longer needs `node_modules` at runtime"
 msgstr ""
 
-#: ../../../CHANGELOG.md:158
+#: ../../../CHANGELOG.md:415
 msgid ""
 "(**ci**) release and nvim workflows install cargo-dist from a sha256-pinned "
 "archive and Rust via `dtolnay/rust-toolchain`; they no longer pipe rustup.sh "
 "or cargo-dist-installer.sh into `sh`"
 msgstr ""
 
-#: ../../../CHANGELOG.md:159
+#: ../../../CHANGELOG.md:416
 msgid ""
 "(**sentence**) a period immediately before Markdown/Org closers (`**`, `*`, "
 "backticks, `](url)`) is a sentence end, so `**Bold sentence.** Next` splits "
 "and a hand break survives the next run"
 msgstr ""
 
-#: ../../../CHANGELOG.md:160
+#: ../../../CHANGELOG.md:417
 msgid ""
 "(**latex**) `% snapper:no-preamble` and chapter files with no `\\"
 "\\begin{document}` / `\\\\documentclass` are body; class and package files "
 "stay preamble"
 msgstr ""
 
-#: ../../../CHANGELOG.md:161
+#: ../../../CHANGELOG.md:418
 msgid ""
 "(**rst**) adjacent `*`, `-`, `+`, `1.`, and `#.` list items stay separate "
 "regions, so compact lists are not glued onto one line"
 msgstr ""
 
-#: ../../../CHANGELOG.md:165
+#: ../../../CHANGELOG.md:422
 msgid "v0.10.0 - 2026-08-10"
 msgstr ""
 
-#: ../../../CHANGELOG.md:167
+#: ../../../CHANGELOG.md:424
 msgid ""
 "(**latex**) `[latex].verbatim_envs` / `structure_envs` / `verbatim_commands` "
 "in `.snapperrc.toml` add names to the built-in lists (minted/lstlisting/"
@@ -697,7 +1801,7 @@ msgid ""
 "split. No regex `other:` key"
 msgstr ""
 
-#: ../../../CHANGELOG.md:168
+#: ../../../CHANGELOG.md:425
 msgid ""
 "(**reflow**) `--clause-breaks` / `clause_breaks` with `max_width = 0` "
 "inserts a newline after every independent-clause mark (`,`, `;`, `:`, em "
@@ -707,7 +1811,7 @@ msgid ""
 "the same mode"
 msgstr ""
 
-#: ../../../CHANGELOG.md:169
+#: ../../../CHANGELOG.md:426
 msgid ""
 "(**cli** / **check**) `--check --output-format json|sarif` emits 1-indexed "
 "`fused` / `wrap` / `long` diagnostics with excerpts; `long` is advisory "
@@ -716,33 +1820,33 @@ msgid ""
 "`invocations[0].workingDirectory`)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:170
+#: ../../../CHANGELOG.md:427
 msgid ""
 "(**mcp**) `mcp` is a default feature, so published `snapper` / `snapper-fmt` "
 "binaries include the stdio server; agents should call it (or the CLI) "
 "instead of applying sembr/skills by hand"
 msgstr ""
 
-#: ../../../CHANGELOG.md:171
+#: ../../../CHANGELOG.md:428
 msgid ""
 "(**mcp**) `format_text` accepts `clause_breaks`, `range` (`start`/`end`, 1-"
 "indexed inclusive), and `max_width` (default 0)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:172
+#: ../../../CHANGELOG.md:429
 msgid ""
 "(**mcp**) `check_formatting` accepts `clause_breaks` (default false) and "
 "returns `would_reformat` identical to CLI `--check`, plus the same line "
 "diagnostics"
 msgstr ""
 
-#: ../../../CHANGELOG.md:173
+#: ../../../CHANGELOG.md:430
 msgid ""
 "(**safety**) native parsers record source byte ranges and splice reflowed "
 "prose into the original document; Structure/Code/Blank are input slices"
 msgstr ""
 
-#: ../../../CHANGELOG.md:174
+#: ../../../CHANGELOG.md:431
 msgid ""
 "(**safety**) `format_text` runs to a byte fixpoint (cap 4, including A/B "
 "cycles) or returns the original; a format-local oracle (region-kind + slice "
@@ -750,33 +1854,33 @@ msgid ""
 "original"
 msgstr ""
 
-#: ../../../CHANGELOG.md:175
+#: ../../../CHANGELOG.md:432
 msgid ""
 "(**safety**) `format_bytes` refuses invalid UTF-8 with `InvalidUtf8Error`; "
 "`--use-pandoc` refuses (`PandocCannotSplice`) because the AST has no source "
 "offsets"
 msgstr ""
 
-#: ../../../CHANGELOG.md:176
+#: ../../../CHANGELOG.md:433
 msgid ""
 "(**safety**) property tests and a `cargo fuzz` target (fixture corpus) drive "
 "`format_text` per format with the backstops off"
 msgstr ""
 
-#: ../../../CHANGELOG.md:177
+#: ../../../CHANGELOG.md:434
 msgid ""
 "(**code-block**) comment reflow copies non-comment lines as original slices; "
 "only comment spans are rewritten"
 msgstr ""
 
-#: ../../../CHANGELOG.md:179
+#: ../../../CHANGELOG.md:436
 msgid ""
 "(**latex**) render oracle and `--check` payloads honor `[latex]` extras, so "
 "a configured `\\\\Verb!%!` is not a comment and production backstops no "
 "longer revert the file"
 msgstr ""
 
-#: ../../../CHANGELOG.md:180
+#: ../../../CHANGELOG.md:437
 msgid ""
 "(**latex**) tokenize `\\\\verb` / `\\\\lstinline` (optional `[...]`) before "
 "split so inner `%` is not a comment and inner `.!?` do not split; unmatched "
@@ -789,19 +1893,19 @@ msgid ""
 "`print(\\\"%\\\")` still close"
 msgstr ""
 
-#: ../../../CHANGELOG.md:181
+#: ../../../CHANGELOG.md:438
 msgid ""
 "(**check**) fused and long run on the parser prose payload, so `1. Hello "
 "world.` and `See Fig. 1. % TODO cite` are not false fused"
 msgstr ""
 
-#: ../../../CHANGELOG.md:182
+#: ../../../CHANGELOG.md:439
 msgid ""
 "(**reflow**) splice keeps the trailing space before a mid-line TeX `%` "
 "comment so that line stays one source line"
 msgstr ""
 
-#: ../../../CHANGELOG.md:183
+#: ../../../CHANGELOG.md:440
 msgid ""
 "(**reflow**) `--max-width` keeps links, images, inline code, autolinks, "
 "`$math$`, and Org `[[...]]` on one line (overlong token may sit alone; no "
@@ -817,47 +1921,47 @@ msgid ""
 "splice does not return the original"
 msgstr ""
 
-#: ../../../CHANGELOG.md:184
+#: ../../../CHANGELOG.md:441
 msgid ""
 "(**reflow**) list continuation sentences hang at the marker width so Org "
 "rejoins the item on reparse; Markdown quotes repeat the `>` prefix (`> "
 "One.` / `> Two.`, nested `> >`)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:185
+#: ../../../CHANGELOG.md:442
 msgid ""
 "(**latex**) a trailing `%` eats the newline (TeX nospace join), so `foo%\\"
 "\\nbar` is no longer emitted as `foo% bar` (which comments out `bar`); mid-"
 "line `%` comments leave prose"
 msgstr ""
 
-#: ../../../CHANGELOG.md:186
+#: ../../../CHANGELOG.md:443
 msgid ""
 "(**sentence**) `w.r.t.` is a multi-word abbreviation; `\\\\(...\\\\)` and `$"
 "$...$$` stay atomic like `$...$`"
 msgstr ""
 
-#: ../../../CHANGELOG.md:187
+#: ../../../CHANGELOG.md:444
 msgid ""
 "(**cli**) unknown source extensions (`.rs`, `.py`, no extension) are refused "
 "unless `--format` is explicit; `.txt` remains plaintext"
 msgstr ""
 
-#: ../../../CHANGELOG.md:188
+#: ../../../CHANGELOG.md:445
 msgid ""
 "(**org** / **sentence**) verbatim and inline-code spans pair to the first "
 "closer that satisfies Org's border and post rules, so an `=` or `~` inside "
 "the span no longer orphans the real closer onto the next line"
 msgstr ""
 
-#: ../../../CHANGELOG.md:189
+#: ../../../CHANGELOG.md:446
 msgid ""
 "(**sentence**) CommonMark `*`/`**` and GFM `~~` pair by flanking rules, so "
 "`**the end. Still bold**` stays one sentence while `**complex**. Equity` may "
 "split after the closer"
 msgstr ""
 
-#: ../../../CHANGELOG.md:190
+#: ../../../CHANGELOG.md:447
 msgid ""
 "(**markdown**) `>` is kept on each reflowed content line (including "
 "`max_width` wraps; prefix counts toward width); two-space and backslash hard "
@@ -866,65 +1970,65 @@ msgid ""
 "(`<!-- snapper:off -->` still works)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:192
+#: ../../../CHANGELOG.md:449
 msgid ""
 "README distinguishes snapper from admk/sembr and sembr/skills; crate "
 "keywords include `sembr` and `markdown`"
 msgstr ""
 
-#: ../../../CHANGELOG.md:193
+#: ../../../CHANGELOG.md:450
 msgid ""
 "(**markdown** / **sentence**) inline code delimited by two or more backticks "
 "can contain a shorter backtick run"
 msgstr ""
 
-#: ../../../CHANGELOG.md:194
+#: ../../../CHANGELOG.md:451
 msgid ""
 "(**code-block**) a block-comment closer inside a string no longer ends the "
 "comment; quote-sequence closers (`\"\"\"`) still match naively so Python "
 "docstrings reflow"
 msgstr ""
 
-#: ../../../CHANGELOG.md:195
+#: ../../../CHANGELOG.md:452
 msgid ""
 "(**sentence**) abbreviation merge does not invent a space before LaTeX `~` "
 "(so `Eq.~\\ref{}` stays attached once org `~code~` pairing no longer "
 "swallows that tilde)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:196
+#: ../../../CHANGELOG.md:453
 msgid ""
 "(**sentence**) restore wrapped placeholders from the outside in, so a "
 "markdown-link regex match that contains a paired-span token cannot leak "
 "`\\x00PHn\\x00` into output"
 msgstr ""
 
-#: ../../../CHANGELOG.md:197 ../../../CHANGELOG.md:209
-#: ../../../CHANGELOG.md:219 ../../../CHANGELOG.md:254
+#: ../../../CHANGELOG.md:454 ../../../CHANGELOG.md:466
+#: ../../../CHANGELOG.md:476 ../../../CHANGELOG.md:511
 msgid "Notes"
 msgstr ""
 
-#: ../../../CHANGELOG.md:198
+#: ../../../CHANGELOG.md:455
 msgid ""
 "Native `format_text` refuses `--use-pandoc` (`PandocCannotSplice`); splice "
 "needs source offsets the AST does not carry"
 msgstr ""
 
-#: ../../../CHANGELOG.md:199
+#: ../../../CHANGELOG.md:456
 msgid ""
 "`--clause-breaks` with the default `max_width = 0` is SemBr rule 5 (break at "
 "existing whitespace after clause punct); `max_width > 0` still wrap-prefers"
 msgstr ""
 
-#: ../../../CHANGELOG.md:200
+#: ../../../CHANGELOG.md:457
 msgid "Published binaries include the MCP server (`mcp` is a default feature)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:204
+#: ../../../CHANGELOG.md:461
 msgid "v0.9.1 - 2026-08-04"
 msgstr ""
 
-#: ../../../CHANGELOG.md:206
+#: ../../../CHANGELOG.md:463
 msgid ""
 "(**reflow**) clause breaks only engage when a sentence exceeds `max_width` "
 "and only at whitespace after the punctuation; v0.9.0 split at every clause "
@@ -932,104 +2036,104 @@ msgid ""
 "em dashes), which inserted spaces into rendered output"
 msgstr ""
 
-#: ../../../CHANGELOG.md:207
+#: ../../../CHANGELOG.md:464
 msgid "(**cli**) `--color auto` honors the `NO_COLOR` environment variable"
 msgstr ""
 
-#: ../../../CHANGELOG.md:208
+#: ../../../CHANGELOG.md:465
 msgid ""
 "(**neural**) nnsplit model loads are serialized process-wide; concurrent "
 "first-use construction could read a partially downloaded model"
 msgstr ""
 
-#: ../../../CHANGELOG.md:210
+#: ../../../CHANGELOG.md:467
 msgid ""
 "v0.9.1 supersedes v0.9.0 on every channel; do not use v0.9.0 with `--clause-"
 "breaks`"
 msgstr ""
 
-#: ../../../CHANGELOG.md:211
+#: ../../../CHANGELOG.md:468
 msgid ""
 "`RELEASING.md` documents the release channels and recovery rules; `scripts/"
 "check_release_ready.sh` gates version parity, tag hygiene, and the conda "
 "sha256"
 msgstr ""
 
-#: ../../../CHANGELOG.md:215
+#: ../../../CHANGELOG.md:472
 msgid "v0.9.0 - 2026-08-04"
 msgstr ""
 
-#: ../../../CHANGELOG.md:217
+#: ../../../CHANGELOG.md:474
 msgid ""
 "(**cli** / **diff**) global `--color auto|always|never` for top-level `--"
 "diff`, `sdiff`, and `git-diff`; shared ANSI styling for headers, hunks, "
 "additions, and removals (closes #6)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:218
+#: ../../../CHANGELOG.md:475
 msgid ""
 "(**reflow**) `--clause-breaks` / `clause_breaks` config: prefer soft breaks "
 "after independent-clause punctuation (comma, semicolon, colon, em dash) "
 "under `max_width` (closes #7)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:220
+#: ../../../CHANGELOG.md:477
 msgid "Subcommand `--no-color` remains as an alias for `--color never`"
 msgstr ""
 
-#: ../../../CHANGELOG.md:221
+#: ../../../CHANGELOG.md:478
 msgid "`--color auto` honors the `NO_COLOR` environment variable"
 msgstr ""
 
-#: ../../../CHANGELOG.md:222
+#: ../../../CHANGELOG.md:479
 msgid ""
 "Clause breaks only apply to sentences that exceed `max_width`, and only at "
 "whitespace after the punctuation; tokens such as `1,000`, `10:30`, URLs, and "
 "`--flags` never split"
 msgstr ""
 
-#: ../../../CHANGELOG.md:226
+#: ../../../CHANGELOG.md:483
 msgid "v0.8.1 - 2026-07-20"
 msgstr ""
 
-#: ../../../CHANGELOG.md:228
+#: ../../../CHANGELOG.md:485
 msgid ""
 "(**pre-commit**) ship a real `id: snapper` hook (`snapper --in-place`) with "
 "extension-based `files` matching; drop leftover SemBr `id`/`entry` and "
 "invalid identify type `org`"
 msgstr ""
 
-#: ../../../CHANGELOG.md:229
+#: ../../../CHANGELOG.md:486
 msgid ""
 "(**lockfile**) CI asserts `Cargo.toml` package version equals the `snapper-"
 "fmt` entry in `Cargo.lock` and that `cargo metadata --locked` succeeds "
 "(catches the 0.7.9 tag skew)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:231
+#: ../../../CHANGELOG.md:488
 msgid ""
 "(**cli**) install `snapper-fmt` as a second binary name (same program as "
 "`snapper`) so hosts that already own openSUSE's `snapper` can call the "
 "formatter without PATH surgery"
 msgstr ""
 
-#: ../../../CHANGELOG.md:233
+#: ../../../CHANGELOG.md:490
 msgid ""
 "Installation: name collision with openSUSE snapper; prefer `snapper-fmt` on "
 "those systems"
 msgstr ""
 
-#: ../../../CHANGELOG.md:234
+#: ../../../CHANGELOG.md:491
 msgid ""
 "Pre-commit section: which extensions the hook matches and that Rust is "
 "required to build it"
 msgstr ""
 
-#: ../../../CHANGELOG.md:238
+#: ../../../CHANGELOG.md:495
 msgid "v0.8.0 - 2026-07-20"
 msgstr ""
 
-#: ../../../CHANGELOG.md:240
+#: ../../../CHANGELOG.md:497
 msgid ""
 "(**pandoc**) optional `--use-pandoc` path: parse with pandoc (CLI JSON or in-"
 "process FFI), classify regions from AST node kinds, reflow only prose "
@@ -1037,20 +2141,20 @@ msgid ""
 "islands) preserved"
 msgstr ""
 
-#: ../../../CHANGELOG.md:241
+#: ../../../CHANGELOG.md:498
 msgid ""
 "(**pandoc**) `--pandoc-backend auto|ffi|cli` (default auto: prefer warm FFI "
 "when available, else CLI); explicit `ffi` fails closed if the library is "
 "missing"
 msgstr ""
 
-#: ../../../CHANGELOG.md:242
+#: ../../../CHANGELOG.md:499
 msgid ""
 "(**pandoc**) content-addressed AST cache (`SNAPPER_PANDOC_CACHE` / "
 "`SNAPPER_PANDOC_CACHE_DIR`)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:243
+#: ../../../CHANGELOG.md:500
 msgid ""
 "(**pandoc-colink**) opt-in Cargo feature: absorb `libsnapper_pandoc.a` from "
 "`native/snapper-pandoc/build-static.sh` (`ghc -staticlib`) into one "
@@ -1058,43 +2162,43 @@ msgid ""
 "graph; **not** enabled by default (default/cargo-dist remain GHC-free)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:245
+#: ../../../CHANGELOG.md:502
 msgid ""
 "(**org** / **latex**) keep full headline and sectioning lines as Structure "
 "(do not reflow multi-sentence titles; no orphan title lines without stars / "
 "mid-brace splits)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:246
+#: ../../../CHANGELOG.md:503
 msgid ""
 "(**markdown**) keep setext headings (title + `=`/`-` underline) as Structure "
 "so multi-sentence titles do not reflow and underlines are not glued onto "
 "title text"
 msgstr ""
 
-#: ../../../CHANGELOG.md:247
+#: ../../../CHANGELOG.md:504
 msgid ""
 "(**ci**) exclude `pandoc-colink` from WASM feature matrix (`--all-features` "
 "panic without static archive); colink still fail-closed in main CI"
 msgstr ""
 
-#: ../../../CHANGELOG.md:249
+#: ../../../CHANGELOG.md:506
 msgid ""
 "Native flib README: static archive vs shared dlopen; howto orgmode pandoc "
 "backend; UPX is optional packer only (not used in release)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:250
+#: ../../../CHANGELOG.md:507
 msgid ""
 "Formats reference: Org headlines, LaTeX sectioning, Markdown ATX and setext "
 "headings are full Structure lines"
 msgstr ""
 
-#: ../../../CHANGELOG.md:251 ../../../CHANGELOG.md:279
+#: ../../../CHANGELOG.md:508 ../../../CHANGELOG.md:536
 msgid "Tests / CI"
 msgstr ""
 
-#: ../../../CHANGELOG.md:252
+#: ../../../CHANGELOG.md:509
 msgid ""
 "AST fixture tests (JSON on disk) run without pandoc binary; live CLI/FFI "
 "parity tests skip cleanly when neither is installed; CI asserts colink "
@@ -1102,108 +2206,108 @@ msgid ""
 "without GHC"
 msgstr ""
 
-#: ../../../CHANGELOG.md:253
+#: ../../../CHANGELOG.md:510
 msgid ""
 "Unit and format_text coverage for multi-sentence Org headlines, LaTeX "
 "`\\section{...}` titles, and Markdown setext"
 msgstr ""
 
-#: ../../../CHANGELOG.md:255
+#: ../../../CHANGELOG.md:512
 msgid ""
 "Plain release binaries stay ~16 MiB class; static-colink builds are larger "
 "(~64 MiB class on linux) and optional for multi-format in-process use"
 msgstr ""
 
-#: ../../../CHANGELOG.md:259
+#: ../../../CHANGELOG.md:516
 msgid "v0.7.9 - 2026-07-07"
 msgstr ""
 
-#: ../../../CHANGELOG.md:261
+#: ../../../CHANGELOG.md:518
 msgid ""
 "(**markdown**) keep ATX headings as a single Structure line (do not reflow "
 "titles after `### 1.` or mid-heading periods; fixes orphan `### N.` lines, "
 "snapper-25kc)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:263
+#: ../../../CHANGELOG.md:520
 msgid ""
 "Unit and integration coverage for numbered ATX headings with inline code"
 msgstr ""
 
-#: ../../../CHANGELOG.md:267
+#: ../../../CHANGELOG.md:524
 msgid "v0.7.8 - 2026-06-27"
 msgstr ""
 
-#: ../../../CHANGELOG.md:269
+#: ../../../CHANGELOG.md:526
 msgid ""
 "(**wasm** / **word**) local `wasm-pack` build of `packages/snapper-wasm` and "
 "Word add-in `dist/` for sideload; VS Code extension published **0.7.8** to "
 "Marketplace"
 msgstr ""
 
-#: ../../../CHANGELOG.md:270
+#: ../../../CHANGELOG.md:527
 msgid ""
 "(**parser**) `Region::Code` for Org/Markdown/LaTeX/RST source blocks; `[code."
 "<lang>]` comment reflow and optional `--format-code`"
 msgstr ""
 
-#: ../../../CHANGELOG.md:271
+#: ../../../CHANGELOG.md:528
 msgid ""
 "(**sentence**) delimiter-span post-pipeline (quotes, parens, brackets); "
 "shared by rules and `--neural`"
 msgstr ""
 
-#: ../../../CHANGELOG.md:272
+#: ../../../CHANGELOG.md:529
 msgid ""
 "(**sentence**) neural path protects inline tokens (links, emphasis, …) "
 "before the model, then restores and refines"
 msgstr ""
 
-#: ../../../CHANGELOG.md:273
+#: ../../../CHANGELOG.md:530
 msgid ""
 "(**cli**) multi-file splitter reuse (one build per format/lang/neural/extras "
 "key); parallel multi-file always"
 msgstr ""
 
-#: ../../../CHANGELOG.md:274
+#: ../../../CHANGELOG.md:531
 msgid ""
 "(**reflow**) parallel region reflow for large documents (`cli` feature, ≥32 "
 "regions)"
 msgstr ""
 
-#: ../../../CHANGELOG.md:276
+#: ../../../CHANGELOG.md:533
 msgid ""
 "(**org** / **sentence**) trailing `>` on headings; org emphasis not pseudo-"
 "headlines; space-safe segment glue after neural cuts"
 msgstr ""
 
-#: ../../../CHANGELOG.md:278
+#: ../../../CHANGELOG.md:535
 msgid ""
 "Span policy in formats reference; README/pre-commit pin **v0.7.8**; MCP/site/"
 "VS Code code-block accuracy"
 msgstr ""
 
-#: ../../../CHANGELOG.md:280
+#: ../../../CHANGELOG.md:537
 msgid ""
 "`sentence_delim_props` matrix + proptest; multi-format and code-comment span "
 "tests; CI dogfood `snapper --check` on docs/examples"
 msgstr ""
 
-#: ../../../CHANGELOG.md:284
+#: ../../../CHANGELOG.md:541
 msgid "v0.7.7 - 2026-04-11"
 msgstr ""
 
-#: ../../../CHANGELOG.md:286
+#: ../../../CHANGELOG.md:543
 msgid ""
 "(**config**) honor project config across cli and watch - (5f5179d) - "
 "*HaoZeke*"
 msgstr ""
 
-#: ../../../CHANGELOG.md:290
+#: ../../../CHANGELOG.md:547
 msgid "v0.7.6 - 2026-04-09"
 msgstr ""
 
-#: ../../../CHANGELOG.md:292
+#: ../../../CHANGELOG.md:549
 msgid ""
 "(**markdown**) join list-item continuation lines before sentence splitting - "
 "(8e45528) - *HaoZeke*"

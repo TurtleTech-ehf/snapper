@@ -17,7 +17,7 @@ pub fn run_watch(
     native: bool,
     use_pandoc_flag: bool,
 ) -> Result<()> {
-    let project_config = ProjectConfig::resolve(config_path).unwrap_or_default();
+    let project_config = ProjectConfig::resolve(config_path)?;
     let use_pandoc = if native {
         false
     } else if use_pandoc_flag {
@@ -47,15 +47,11 @@ pub fn run_watch(
     // Watch each file's parent directory
     let mut watched_dirs = std::collections::HashSet::new();
     for file in &files {
-        if let Some(parent) = file.parent() {
-            let dir = parent
-                .canonicalize()
-                .unwrap_or_else(|_| parent.to_path_buf());
-            if watched_dirs.insert(dir.clone()) {
-                watcher
-                    .watch(&dir, RecursiveMode::NonRecursive)
-                    .with_context(|| format!("failed to watch {}", dir.display()))?;
-            }
+        let dir = watch_dir_for(file);
+        if watched_dirs.insert(dir.clone()) {
+            watcher
+                .watch(&dir, RecursiveMode::NonRecursive)
+                .with_context(|| format!("failed to watch {}", dir.display()))?;
         }
     }
 
@@ -83,10 +79,10 @@ pub fn run_watch(
 
                     // Debounce
                     let now = Instant::now();
-                    if let Some(last) = last_format.get(&canonical) {
-                        if now.duration_since(*last) < debounce {
-                            continue;
-                        }
+                    if let Some(last) = last_format.get(&canonical)
+                        && now.duration_since(*last) < debounce
+                    {
+                        continue;
                     }
                     last_format.insert(canonical.clone(), now);
 
@@ -111,45 +107,70 @@ pub fn run_watch(
     Ok(())
 }
 
+fn watch_dir_for(path: &std::path::Path) -> PathBuf {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    parent
+        .canonicalize()
+        .unwrap_or_else(|_| parent.to_path_buf())
+}
+
 fn format_file_in_place(
     path: &std::path::Path,
     format_override: Option<Format>,
     project_config: &ProjectConfig,
     use_pandoc: bool,
 ) -> Result<bool> {
-    if project_config.is_ignored(path) {
+    if project_config.file_skipped(path) {
         return Ok(false);
     }
 
     let input = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read {}", path.display()))?;
 
-    let format = match format_override.or_else(|| Format::recognized_from_path(path)) {
-        Some(f) => f,
-        None => return Ok(false),
+    let format = if let Some(format) = format_override {
+        format
+    } else if let Some(name) = project_config
+        .matching_rule(path)
+        .and_then(|rule| rule.format.as_deref())
+    {
+        match Format::from_config_key(name) {
+            Some(format) => format,
+            None => return Ok(false),
+        }
+    } else {
+        match Format::recognized_from_path(path) {
+            Some(format) => format,
+            None => return Ok(false),
+        }
     };
     let format_key = format.config_key();
 
     let config = FormatConfig {
         format,
-        max_width: project_config.max_width_for_format(format_key).unwrap_or(0),
+        max_width: project_config
+            .max_width_for_path(format_key, Some(path))
+            .unwrap_or(0),
         neural_lang: project_config
             .lang
             .clone()
             .unwrap_or_else(|| "en".to_string()),
-        extra_abbreviations: project_config.abbreviations_for_format(format_key),
+        extra_abbreviations: project_config.abbreviations_for_path(format_key, Some(path)),
+        code: project_config.code.clone(),
         latex_verbatim_envs: project_config.latex_verbatim_envs(),
         latex_structure_envs: project_config.latex_structure_envs(),
         latex_verbatim_commands: project_config.latex_verbatim_commands(),
-        clause_breaks: project_config.clause_breaks.unwrap_or(false),
-        lowercase_starts: project_config.lowercase_starts_for_format(format_key),
+        clause_breaks: project_config.clause_breaks_for_path(Some(path)),
+        lowercase_starts: project_config.lowercase_starts_for_path(format_key, Some(path)),
         use_pandoc,
         ..Default::default()
     };
 
     let output = format_text(&input, &config)?;
     if output != input {
-        std::fs::write(path, &output)
+        crate::changed::replace_file(path, &output, crate::changed::HardlinkPolicy::Refuse)
             .with_context(|| format!("failed to write {}", path.display()))?;
         return Ok(true);
     }
@@ -177,4 +198,67 @@ fn resolve_patterns(patterns: &[String]) -> Result<Vec<PathBuf>> {
         }
     }
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watch_dir_for_bare_filename_uses_current_dir() {
+        let expected = std::path::Path::new(".")
+            .canonicalize()
+            .expect("canonical cwd");
+        assert_eq!(watch_dir_for(std::path::Path::new("notes.md")), expected);
+    }
+
+    #[test]
+    fn run_watch_surfaces_malformed_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join(".snapperrc.toml");
+        std::fs::write(&cfg, "max_wdith = 72\n").unwrap();
+        let file = dir.path().join("doc.md");
+        std::fs::write(&file, "One. Two.\n").unwrap();
+
+        let err = run_watch(&[file.display().to_string()], None, Some(&cfg), true, false)
+            .expect_err("malformed config must fail run_watch");
+        assert!(
+            err.to_string().contains("max_wdith") || err.to_string().contains("unknown field"),
+            "got: {err:#}"
+        );
+    }
+
+    #[test]
+    fn format_file_in_place_wires_code_config_and_refuses_hardlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg_path = dir.path().join(".snapperrc.toml");
+        std::fs::write(&cfg_path, "[code.rust]\nline_comment = \"//\"\n").unwrap();
+        let config = ProjectConfig::load(&cfg_path).unwrap();
+
+        let file = dir.path().join("doc.md");
+        std::fs::write(&file, "```rust\n// First sentence. Second sentence.\n```\n").unwrap();
+        let changed = format_file_in_place(&file, None, &config, false).unwrap();
+        assert!(changed, "code-block comment config must be wired in watch");
+        let updated = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(
+            updated,
+            "```rust\n// First sentence.\n// Second sentence.\n```\n"
+        );
+
+        #[cfg(unix)]
+        {
+            let target = dir.path().join("linked.md");
+            let alias = dir.path().join("alias.md");
+            std::fs::write(&target, "One. Two.\n").unwrap();
+            std::fs::hard_link(&target, &alias).unwrap();
+            let err = format_file_in_place(&target, None, &config, false)
+                .expect_err("watch must refuse to replace hardlinked file");
+            assert!(
+                err.to_string().contains("failed to write")
+                    || format!("{err:#}").contains("hard link"),
+                "got: {err:#}"
+            );
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), "One. Two.\n");
+        }
+    }
 }

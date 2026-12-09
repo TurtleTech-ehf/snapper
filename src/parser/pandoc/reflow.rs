@@ -366,12 +366,11 @@ fn emit_str_at<F>(
             continue;
         }
         let rel = at - start;
-        if rel > last {
-            if let Some(chunk) = s.get(last..rel) {
-                if !chunk.is_empty() {
-                    out.push(wrap(chunk.to_string()));
-                }
-            }
+        if rel > last
+            && let Some(chunk) = s.get(last..rel)
+            && !chunk.is_empty()
+        {
+            out.push(wrap(chunk.to_string()));
         }
         push_soft_break(out);
         *bi += 1;

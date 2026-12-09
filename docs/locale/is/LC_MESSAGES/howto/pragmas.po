@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: is <LL@li.org>\n"
@@ -69,38 +69,56 @@ msgid "Markdown"
 msgstr "Markdown"
 
 #: ../../source/howto/pragmas.rst:82
+msgid "reStructuredText"
+msgstr ""
+
+#: ../../source/howto/pragmas.rst:84
+msgid ""
+"A bare line (the same payload as plaintext). A ``..`` comment is *not* "
+"stripped, so ``.. snapper:off`` is not a pragma."
+msgstr ""
+
+#: ../../source/howto/pragmas.rst:101
+msgid "Typst"
+msgstr ""
+
+#: ../../source/howto/pragmas.rst:103
+msgid "Line comments and a one-line block comment carry the same payload."
+msgstr ""
+
+#: ../../source/howto/pragmas.rst:124
 msgid "Plaintext"
 msgstr "Hreinn texti"
 
-#: ../../source/howto/pragmas.rst:98
+#: ../../source/howto/pragmas.rst:140
 msgid "Use cases"
 msgstr "Notkunardæmi"
 
-#: ../../source/howto/pragmas.rst:100
+#: ../../source/howto/pragmas.rst:142
 msgid "Poetry or verse with intentional line breaks"
 msgstr "Ljóð eða vísuorð með ásetningarlegum linuskiptum"
 
-#: ../../source/howto/pragmas.rst:102
+#: ../../source/howto/pragmas.rst:144
 msgid "ASCII art or diagrams in comments"
 msgstr "ASCII-list eða skýringarmyndir í athugasemdum"
 
-#: ../../source/howto/pragmas.rst:104
+#: ../../source/howto/pragmas.rst:146
 msgid "Carefully aligned reference lists"
 msgstr "Vandlega jafnaðir tilvísanalistar"
 
-#: ../../source/howto/pragmas.rst:106
+#: ../../source/howto/pragmas.rst:148
 msgid "License headers with specific formatting"
 msgstr "Leyfishausa með sérstakri sniðmótun"
 
-#: ../../source/howto/pragmas.rst:108
+#: ../../source/howto/pragmas.rst:150
 msgid "Text that should match an external source exactly"
 msgstr "Texti sem á að samsvara ytri heimild nákvæmlega"
 
-#: ../../source/howto/pragmas.rst:113
+#: ../../source/howto/pragmas.rst:155
 msgid "Nesting"
 msgstr "Hreiðrun"
 
-#: ../../source/howto/pragmas.rst:115
+#: ../../source/howto/pragmas.rst:157
 msgid ""
 "Pragmas do not nest. A ``snapper:off`` disables formatting until the next "
 "``snapper:on``. If the file ends without a ``snapper:on``, the rest of the "
@@ -110,11 +128,11 @@ msgstr ""
 "næsta ``snapper:on``. Ef skráin endar án ``snapper:on`` fer afgangur "
 "skráarinnar í gegn óbreyttur."
 
-#: ../../source/howto/pragmas.rst:122
+#: ../../source/howto/pragmas.rst:164
 msgid "Interaction with other features"
 msgstr "Samspil við aðra eiginleika"
 
-#: ../../source/howto/pragmas.rst:124
+#: ../../source/howto/pragmas.rst:166
 msgid ""
 "Pragmas take priority over all other parsing. Inside an off region, no "
 "sentence splitting, no format-aware parsing, and no abbreviation handling "
@@ -125,7 +143,7 @@ msgstr ""
 "skammstafana fram. Forskriftaathugasemdarlínurnar sjálfar fara alltaf í gegn "
 "sem bygging."
 
-#: ../../source/howto/pragmas.rst:128
+#: ../../source/howto/pragmas.rst:170
 msgid ""
 "The pandoc path keeps ``snapper:off`` / ``snapper:on`` in the written output "
 "(the reader would otherwise delete them). Off-region text is shielded so it "

@@ -14,15 +14,17 @@
   (push '(snapper-latex . ("snapper" "--native" "--format" "latex")) apheleia-formatters)
   (push '(snapper-md . ("snapper" "--native" "--format" "markdown")) apheleia-formatters)
   (push '(snapper-typst . ("snapper" "--native" "--format" "typst")) apheleia-formatters)
+  (push '(snapper-adoc . ("snapper" "--native" "--format" "asciidoc")) apheleia-formatters)
   (push '(org-mode . snapper-org) apheleia-mode-alist)
   (push '(latex-mode . snapper-latex) apheleia-mode-alist)
   (push '(markdown-mode . snapper-md) apheleia-mode-alist)
   (push '(typst-mode . snapper-typst) apheleia-mode-alist)
-  (push '(typst-ts-mode . snapper-typst) apheleia-mode-alist))
+  (push '(typst-ts-mode . snapper-typst) apheleia-mode-alist)
+  (push '(adoc-mode . snapper-adoc) apheleia-mode-alist))
 #+end_src
 
 =--format= does not auto-detect from the buffer name.
-Each mode must pass the matching format token (=org=, =latex=, =markdown=, =rst=, =typst=, =plaintext=).
+Each mode must pass the matching format token (=org=, =latex=, =markdown=, =rst=, =typst=, =asciidoc=, =plaintext=).
 
 * Vim / Neovim
 :PROPERTIES:
@@ -36,6 +38,7 @@ autocmd FileType org setlocal formatprg=snapper\ --native\ --format\ org
 autocmd FileType tex setlocal formatprg=snapper\ --native\ --format\ latex
 autocmd FileType markdown setlocal formatprg=snapper\ --native\ --format\ markdown
 autocmd FileType typst setlocal formatprg=snapper\ --native\ --format\ typst
+autocmd FileType asciidoc setlocal formatprg=snapper\ --native\ --format\ asciidoc
 #+end_src
 
 Then =gq= to reformat selected text, or =gggqG= to reformat the entire buffer.
@@ -62,7 +65,7 @@ require("conform").setup({
 
 * VS Code extension (recommended)
 :PROPERTIES:
-:CUSTOM_ID: vscode
+:CUSTOM_ID: editor-integration-vscode
 :END:
 
 Install [[https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper][TurtleTech.snapper]] from the VS Code Marketplace.
@@ -205,7 +208,7 @@ args = ["lsp"]
 
 * Obsidian
 :PROPERTIES:
-:CUSTOM_ID: obsidian
+:CUSTOM_ID: editor-integration-obsidian
 :END:
 
 Development preview; not listed in Community Plugins.
@@ -224,7 +227,7 @@ Development builds use the source in =editors/obsidian= and the build sequence i
 
 * Microsoft Word
 :PROPERTIES:
-:CUSTOM_ID: word
+:CUSTOM_ID: editor-integration-word
 :END:
 
 The snapper Word add-in provides a task pane for formatting documents with semantic line breaks.
@@ -250,6 +253,24 @@ The task pane provides:
 - "Format Document" -- formats all paragraphs
 - "Format Selection" -- formats the selected text
 - Settings for max width, language, and extra abbreviations
+
+* Android
+:PROPERTIES:
+:CUSTOM_ID: editor-integration-android
+:END:
+
+Install [[https://play.google.com/store/apps/details?id=us.turtletech.snapper][Snapper on Google Play]] (=us.turtletech.snapper=).
+The app is free, carries no ads, requires no account, and runs formatting on-device.
+
+Supported formats in the app: Auto, Plain, Markdown, Org, LaTeX, reStructuredText, and Typst.
+
+Features:
+- Paste and tap Snap, or enable Snap as you type
+- Before and After views with quick Copy, Share, and Share-in from other apps
+- Android text-selection menu action to format selected prose inside other apps
+- On-device history for recent runs
+- Optional SHA-256-verified =nnsplit= neural model download (~4 MB)
+- Built-in Pandoc conversion (Org, LaTeX, reStructuredText, and Typst to Markdown; Markdown and plain text to Org)
 
 * Generic (any editor)
 :PROPERTIES:

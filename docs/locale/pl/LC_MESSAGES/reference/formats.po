@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-14 02:18-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: pl <LL@li.org>\n"
@@ -38,9 +38,9 @@ msgstr ""
 msgid "Org-mode (``--format org``)"
 msgstr "Org-mode (``--format org``)"
 
-#: ../../source/reference/formats.rst:20 ../../source/reference/formats.rst:136
-#: ../../source/reference/formats.rst:273
-#: ../../source/reference/formats.rst:355
+#: ../../source/reference/formats.rst:20 ../../source/reference/formats.rst:149
+#: ../../source/reference/formats.rst:261
+#: ../../source/reference/formats.rst:352
 msgid "Structure regions (preserved)"
 msgstr "Regiony strukturalne (zachowane)"
 
@@ -56,37 +56,37 @@ msgid ""
 "export-block-parser)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:26
+#: ../../source/reference/formats.rst:27
 msgid ""
 "Dynamic blocks (``#+BEGIN: NAME`` ... ``#+END:``), including the generated "
 "body"
 msgstr ""
 
-#: ../../source/reference/formats.rst:28
+#: ../../source/reference/formats.rst:29
 msgid ""
 "Quote, center, and special-block (NOTE and other unknown NAME) open/close "
 "lines"
 msgstr ""
 
-#: ../../source/reference/formats.rst:30
+#: ../../source/reference/formats.rst:31
 msgid ""
 "Verse-block body (org-element verse-lines; leftover opaque walker, GitHub "
 "#395)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:32
+#: ../../source/reference/formats.rst:33
 msgid "Special-block interiors (NOTE, ABSTRACT, WARNING, ...) reflow as prose"
 msgstr ""
 
-#: ../../source/reference/formats.rst:34
+#: ../../source/reference/formats.rst:35
 msgid "``:PROPERTIES:`` ..."
 msgstr "``:PROPERTIES:`` ..."
 
-#: ../../source/reference/formats.rst:36
+#: ../../source/reference/formats.rst:37
 msgid "``:END:`` drawers"
 msgstr "szuflady ``:END:``"
 
-#: ../../source/reference/formats.rst:38
+#: ../../source/reference/formats.rst:39
 #, fuzzy
 msgid ""
 "``#+KEYWORD:`` directives (TITLE, AUTHOR, DATE, OPTIONS, NAME, "
@@ -94,173 +94,181 @@ msgid ""
 "only"
 msgstr "dyrektywy ``#+KEYWORD:`` (TITLE, AUTHOR, DATE, OPTIONS itp.)"
 
-#: ../../source/reference/formats.rst:40
+#: ../../source/reference/formats.rst:41
 msgid "Standalone bracket-link lines (``[[file:plot.png]]``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:42
+#: ../../source/reference/formats.rst:43
 msgid "Table rows (lines starting with ``|``)"
 msgstr "Wiersze tabeli (linie zaczynające się od ``|``)"
 
-#: ../../source/reference/formats.rst:44
+#: ../../source/reference/formats.rst:45
 msgid "Comment lines (starting with ``#`` but not ``#+`` )"
 msgstr "Linie komentarzy (zaczynające się od ``#``, ale nie ``#+``)"
 
-#: ../../source/reference/formats.rst:46
+#: ../../source/reference/formats.rst:47
 msgid "Column-0 diary-sexp lines (``%%(...)``; org-element-diary-sexp-parser)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:48
+#: ../../source/reference/formats.rst:49
 msgid "Full headline lines (stars, optional TODO keyword, and title text)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:50
-#, fuzzy
+#: ../../source/reference/formats.rst:51
 msgid ""
-"List item markers (``-``, ``+``, ``1.``); continuation sentences hang at the "
-"marker width"
-msgstr "Znaczniki elementów listy (``-``, ``+``, ``1.``)"
+"List item markers (``-``, ``+``, ``1.``, including a tab after the bullet). "
+"An ordered marker is one or more digits. A wrap cut that would park it at "
+"column 0 skip-cuts the token onto the previous line. Continuation sentences "
+"hang at the marker width. One blank line stays inside the item. Two blank "
+"lines end the plain list. An item also ends at a line indented less than or "
+"equal to its bullet, so a two-space line stays in a column-0 item. A line "
+"indented like a child bullet ends that child and stays in the parent"
+msgstr ""
 
-#: ../../source/reference/formats.rst:52
+#: ../../source/reference/formats.rst:60
 msgid ""
 "LaTeX environments (``\\begin{equation}`` ... ``\\end{equation}``, "
 "``\\begin{align}``, etc.). An unmatched ``\\begin{env}`` is a paragraph (org-"
 "element latex-environment-parser)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:54
+#: ../../source/reference/formats.rst:63
 #, fuzzy
 msgid "Display math (``\\[`` ... ``\\]``)"
 msgstr "Wzory wyświetlane: ``\\[...\\]``"
 
-#: ../../source/reference/formats.rst:56
+#: ../../source/reference/formats.rst:65
 msgid ""
 "Line breaks (org-element-line-break-parser: ``\\\\`` plus optional spaces or "
 "tabs at end of line)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:58
+#: ../../source/reference/formats.rst:67
 msgid ""
 "A line that is only an export snippet (``@@latex:\\newpage@@``). Trailing "
 "prose after the closer stays Prose."
 msgstr ""
 
-#: ../../source/reference/formats.rst:63
+#: ../../source/reference/formats.rst:73
 msgid "Code regions (``#+BEGIN_SRC`` ... ``#+END_SRC``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:65
+#: ../../source/reference/formats.rst:75
 msgid ""
 "An unmatched ``#+BEGIN_SRC`` is a paragraph (org-element src-block-parser)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:67
+#: ../../source/reference/formats.rst:77
 msgid "Header and footer lines are structure"
 msgstr ""
 
-#: ../../source/reference/formats.rst:69
+#: ../../source/reference/formats.rst:79
 msgid "Body non-comment lines pass through verbatim"
 msgstr ""
 
-#: ../../source/reference/formats.rst:71
+#: ../../source/reference/formats.rst:81
 msgid ""
 "Body comment lines reflow at sentence boundaries when the language has "
 "``line_comment`` and/or ``block_comment`` under ``[code.<lang>]``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:73
+#: ../../source/reference/formats.rst:83
 msgid ""
 "With ``--format-code``, optional ``formatter`` argv runs on the body "
 "(graceful fallback on failure)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:78 ../../source/reference/formats.rst:259
-#: ../../source/reference/formats.rst:320
-#: ../../source/reference/formats.rst:388
+#: ../../source/reference/formats.rst:88 ../../source/reference/formats.rst:247
+#: ../../source/reference/formats.rst:316
+#: ../../source/reference/formats.rst:393
+#: ../../source/reference/formats.rst:457
+#: ../../source/reference/formats.rst:558
 msgid "Prose regions (reflowed)"
 msgstr "Regiony prozy (przeformatowywane)"
 
-#: ../../source/reference/formats.rst:80 ../../source/reference/formats.rst:322
+#: ../../source/reference/formats.rst:90 ../../source/reference/formats.rst:318
 msgid "Paragraph text"
 msgstr "Tekst akapitowy"
 
-#: ../../source/reference/formats.rst:82
+#: ../../source/reference/formats.rst:92
 msgid ""
 "List item text (after the marker); continuation sentences hang at the marker "
 "width so Org rejoins the item"
 msgstr ""
 
-#: ../../source/reference/formats.rst:84
+#: ../../source/reference/formats.rst:94
 msgid "Quote, center, and special-block inner text"
 msgstr ""
 
-#: ../../source/reference/formats.rst:86
+#: ../../source/reference/formats.rst:96
 msgid ""
 "``#+CAPTION:`` value (org-element-parsed-keywords); continuation sentences "
 "hang at the opener width. Dual ``#+CAPTION[short]:`` keeps the short title "
 "on the opener"
 msgstr ""
 
-#: ../../source/reference/formats.rst:92 ../../source/reference/formats.rst:335
-#: ../../source/reference/formats.rst:397
+#: ../../source/reference/formats.rst:102
+#: ../../source/reference/formats.rst:332
+#: ../../source/reference/formats.rst:402
+#: ../../source/reference/formats.rst:470
 msgid "Inline tokens (kept atomic)"
 msgstr "Tokeny inline (zachowane jako niepodzielne)"
 
-#: ../../source/reference/formats.rst:94
+#: ../../source/reference/formats.rst:104
 msgid "These tokens within prose are not split across lines:"
 msgstr "Te tokeny wewnątrz prozy nie są dzielone między liniami:"
 
-#: ../../source/reference/formats.rst:96
+#: ../../source/reference/formats.rst:106
 msgid "Links: ``[[url][description]]``"
 msgstr "Linki: ``[[url][opis]]``"
 
-#: ../../source/reference/formats.rst:98
+#: ../../source/reference/formats.rst:108
 msgid ""
 "Angular links: ``<file:fig. 1.png>`` (org-link-angle-re; spaces allowed)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:100
+#: ../../source/reference/formats.rst:110
 msgid "Emphasis: ``\\*bold*``, ``/italic/``, ``_underline_``, ``+strike+``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:102
+#: ../../source/reference/formats.rst:112
 msgid "Inline code: ``~code~``, ``==verbatim==``"
 msgstr "Kod inline: ``~code~``, ``==verbatim==``"
 
-#: ../../source/reference/formats.rst:104
+#: ../../source/reference/formats.rst:114
 msgid ""
 "A ``~code~`` or ``==verbatim==`` span may contain the marker character; "
 "pairing matches pandoc's org reader, so ``x = 1`` stays one span"
 msgstr ""
 
-#: ../../source/reference/formats.rst:106
+#: ../../source/reference/formats.rst:116
 msgid ""
 "Markdown inline code: a run of ``n`` backticks closes on the next run of the "
 "same length (CommonMark / pandoc), so a double span can hold a single "
 "backtick"
 msgstr ""
 
-#: ../../source/reference/formats.rst:108
+#: ../../source/reference/formats.rst:118
 msgid ""
 "Inline export snippets: ``@@backend:value@@`` (org-element-export-snippet-"
 "parser; backend ``[-A-Za-z0-9]+`` so ``html5`` and hyphen names stay one "
 "token)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:110
+#: ../../source/reference/formats.rst:120
 msgid "Radio targets: ``<<<contents>>>`` (org-element-radio-target-parser)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:112
+#: ../../source/reference/formats.rst:122
 msgid "Angle targets: ``<<contents>>`` (org-element-target-parser)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:114
+#: ../../source/reference/formats.rst:124
 msgid ""
 "Macros: ``{{{name}}}`` / ``{{{name(args)}}}`` (org-element-macro-parser)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:116
+#: ../../source/reference/formats.rst:126
 msgid ""
 "Inline source: ``src_lang{...}`` / ``src_lang[headers]{...}`` (org-element-"
 "inline-src-block-parser; ``\\<src_`` is word-start. After a word, ``_src_`` "
@@ -268,99 +276,102 @@ msgid ""
 "``_src_python{...}`` after space is)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:118
+#: ../../source/reference/formats.rst:128
 msgid ""
 "Inline babel call: ``call_name(...)`` / ``call_name[inside](...)[end]`` (org-"
 "element-inline-babel-call-parser; same ``\\<call_`` / subscript rule)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:120
+#: ../../source/reference/formats.rst:130
 msgid ""
 "Inline footnotes: ``[fn:: def]`` / ``[fn:name: def]`` (org-element-footnote-"
 "reference-parser)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:122
+#: ../../source/reference/formats.rst:132
 msgid ""
 "LaTeX fragments: ``\\(...\\)``, ``$...$``, ``\\cmd{arg}``, ``\\cmd[opt]{arg}"
 "`` (org-element-latex-fragment-parser; interior backslash and optional "
 "``[arg]`` stay one token). Same-line ``\\[...\\]`` is Structure"
 msgstr ""
 
-#: ../../source/reference/formats.rst:124
+#: ../../source/reference/formats.rst:135
 msgid ""
 "Brace sub/superscripts: ``H_{2. 0}`` / ``x^{n. 1}`` (org-match-substring-"
 "regexp brace arm; interior punct stays one wrap token). Bare ``H_2`` / "
 "``x^n`` and no-space ``H_{2.0}`` are unchanged. Distinct from latex-fragment."
 msgstr ""
 
-#: ../../source/reference/formats.rst:126
+#: ../../source/reference/formats.rst:139
 msgid "URLs: ``https://...`` (trailing sentence punctuation not swallowed)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:131
+#: ../../source/reference/formats.rst:144
 msgid "LaTeX (``--format latex``)"
 msgstr "LaTeX (``--format latex``)"
 
-#: ../../source/reference/formats.rst:138
+#: ../../source/reference/formats.rst:151
 msgid "Preamble (everything before ``\\begin{document}``)"
 msgstr "Preambuła (wszystko przed ``\\begin{document}``)"
 
-#: ../../source/reference/formats.rst:140
-#, fuzzy
+#: ../../source/reference/formats.rst:153
 msgid ""
-"Non-prose environments: equation, align, tabular, tikzpicture, and their "
-"starred variants (plus other non-code envs)"
+"Non-prose environments: equation, align, alignat, xalignat, xxalignat, "
+"empheq, cases, numcases, array, subarray, CD, prooftree, quantikz, yquant, "
+"matrix, smallmatrix, multlined, lgathered, rgathered, dmath, tabular, "
+"tikzpicture, and their starred variants (plus other non-code envs). ``\\"
+"\\intertext`` and ``\\\\shortintertext`` arguments inside those displays "
+"stay prose"
 msgstr ""
-"Środowiska nie-prozatorskie: equation, align, figure, table, tabular, "
-"lstlisting, verbatim, minted, tikzpicture oraz ich warianty z gwiazdką"
 
-#: ../../source/reference/formats.rst:142
+#: ../../source/reference/formats.rst:156
 msgid ""
 "Float chrome (``\\begin{figure}`` / ``\\centering`` / ``\\end{figure}``, and "
 "``table`` / starred variants): Structure. The ``\\caption`` long argument is "
 "Prose."
 msgstr ""
 
-#: ../../source/reference/formats.rst:145
+#: ../../source/reference/formats.rst:159
 msgid ""
 "Extra names from ``[latex].structure_envs`` in ``.snapperrc.toml`` (for "
 "example ``algorithm``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:147
+#: ../../source/reference/formats.rst:161
 msgid "Display math: ``\\[...\\]``"
 msgstr "Wzory wyświetlane: ``\\[...\\]``"
 
-#: ../../source/reference/formats.rst:149
+#: ../../source/reference/formats.rst:163
 msgid "``\\iffalse`` through ``\\fi`` (tree-sitter ``block_comment``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:151
+#: ../../source/reference/formats.rst:165
 msgid "Comment lines (starting with ``%``)"
 msgstr "Linie komentarzy (zaczynające się od ``%``)"
 
-#: ../../source/reference/formats.rst:153
+#: ../../source/reference/formats.rst:167
 msgid "``\\end{document}``"
 msgstr "``\\end{document}``"
 
-#: ../../source/reference/formats.rst:155
+#: ../../source/reference/formats.rst:169
 msgid ""
 "Full sectioning command lines (``\\section{...}``, ``\\subsection{...}``, "
-"and friends, including title text)"
+"KOMA ``\\addsec`` / ``\\addchap`` / ``\\addpart``, including an optional "
+"short title and the title text). A wrap cut that would park one of those "
+"commands at column 0 skip-cuts the token onto the previous line"
 msgstr ""
 
-#: ../../source/reference/formats.rst:160
+#: ../../source/reference/formats.rst:175
 msgid ""
 "Code regions (``minted``, ``lstlisting``, ``verbatim``, ``comment``, "
 "``Piton``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:162
+#: ../../source/reference/formats.rst:177
 msgid "``\\\\begin{...}`` / ``\\\\end{...}`` lines are structure"
 msgstr ""
 
-#: ../../source/reference/formats.rst:164
+#: ../../source/reference/formats.rst:179
 msgid ""
 "fancyvrb ``Verbatim`` / ``Verbatim*`` / ``BVerbatim`` / ``BVerbatim*`` / "
 "``LVerbatim`` / ``LVerbatim*`` / ``SaveVerbatim`` / ``VerbatimOut`` / "
@@ -368,111 +379,111 @@ msgid ""
 "(same FV@Scan class)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:166
+#: ../../source/reference/formats.rst:181
 msgid ""
 "verbments.sty ``pyglist`` wraps fancyvrb ``VerbatimOut`` (raw listing body)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:168
+#: ../../source/reference/formats.rst:183
 msgid ""
 "texments.sty / pygmentex.sty ``pygmented`` is ``VerbatimEnvironment`` plus "
 "``VerbatimOut`` (raw listing body)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:170
+#: ../../source/reference/formats.rst:185
 msgid ""
 "fvextra ``VerbEnv`` is the environment form of ``\\Verb`` (raw body through "
 "matching ``\\end{VerbEnv}``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:172
+#: ../../source/reference/formats.rst:187
 msgid ""
 "moreverb ``verbatimtab`` is a built-in code region (tab-expanding verbatim; "
 "same raw class as ``boxedverbatim``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:174
+#: ../../source/reference/formats.rst:189
 msgid ""
 "moreverb ``verbatimwrite`` writes the env body raw via ``verbatim@start`` "
 "(same class as ``VerbatimOut`` / ``tcbverbatimwrite``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:176
+#: ../../source/reference/formats.rst:191
 msgid ""
 "leftover sverb.sty ``verbwrite`` / ``ignore`` / ``demo`` / ``demo*`` are the "
 "same ``sv@readenv`` raw grab"
 msgstr ""
 
-#: ../../source/reference/formats.rst:178
+#: ../../source/reference/formats.rst:193
 msgid ""
 "moreverb ``listing`` / ``listingcont`` / ``listing*`` / ``listingcont*`` are "
 "built-in code regions (``verbatim@start`` raw body; starred twins do not "
 "expand tabs)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:180
+#: ../../source/reference/formats.rst:195
 msgid ""
 "``alltt`` (standard ``alltt.sty``) is a built-in code region (raw line "
 "breaks)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:182
+#: ../../source/reference/formats.rst:197
 msgid ""
 "listings.sty ``lstlisting*`` is the same raw body scan as ``lstlisting``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:184
+#: ../../source/reference/formats.rst:199
 msgid ""
 "pythonhighlight.sty ``python`` (\\`lstnewenvironment{python}\\`) is the same "
 "listings raw scan as ``lstlisting``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:186
+#: ../../source/reference/formats.rst:201
 msgid ""
 "pyluatex.sty ``pythonq`` / ``pythonrepl`` are verbatim python / REPL bodies "
 "(landed ``python`` stays Code)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:188
+#: ../../source/reference/formats.rst:203
 msgid ""
 "showexpl.sty ``LTXexample`` (\\`lstnewenvironment{LTXexample}\\`) is the "
 "same listings raw scan as ``lstlisting``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:190
+#: ../../source/reference/formats.rst:205
 msgid "luamplib.dtx ``mplibcode`` is the same raw grab class as ``luacode``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:192
+#: ../../source/reference/formats.rst:207
 msgid ""
 "luacode.sty leftover ``luaexec`` is the same raw grab class as ``luacode``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:194
+#: ../../source/reference/formats.rst:209
 msgid ""
 "codehigh.sty ``codehigh`` / ``demohigh`` / ``codehigh*`` / ``demohigh*`` "
 "(\\`NewCodeHighEnv\\`) are leftover listing envs"
 msgstr ""
 
-#: ../../source/reference/formats.rst:196
+#: ../../source/reference/formats.rst:211
 msgid ""
 "minted.sty ``minted*`` is the starred twin of ``minted`` (same raw minted "
 "body)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:198
+#: ../../source/reference/formats.rst:213
 msgid ""
 "tcolorbox listings ``tcblisting*`` is the starred twin of ``tcblisting`` "
 "(same raw listing body)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:200
+#: ../../source/reference/formats.rst:215
 msgid ""
 "tcolorbox ``tcbverbatimwrite`` / ``tcbwritetemp`` write the env body raw to "
 "a file (same class as ``VerbatimOut``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:202
+#: ../../source/reference/formats.rst:217
 msgid ""
 "tcolorbox leftover write/listing envs ``tcboutputlisting`` / "
 "``tcbexternal`` / ``dispExample`` / ``dispExample*`` / ``dispListing`` / "
@@ -480,38 +491,40 @@ msgid ""
 "tcbdocumentation)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:204
+#: ../../source/reference/formats.rst:219
 msgid ""
 "latexindent ``filecontents`` / ``filecontents*`` write the env body raw to a "
 "file"
 msgstr ""
 
-#: ../../source/reference/formats.rst:206
+#: ../../source/reference/formats.rst:221
 msgid ""
 "filecontentsdef.sty ``filecontentsdef`` writes the env body verbatim into a "
 "macro (same raw grab as ``filecontents``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:208
+#: ../../source/reference/formats.rst:223
 msgid ""
 "filecontentsdef.sty leftover siblings ``filecontentsgdef`` / "
 "``filecontentsdefmacro`` / ``filecontentsgdefmacro`` / ``filecontentshere`` "
 "and starred twins ``filecontentsdef*`` / ``filecontentsgdef*`` / "
-"``filecontentshere*`` are the same raw grab"
+"``filecontentshere*`` plus aliases ``filecontentsdefstarred`` / "
+"``filecontentsgdefstarred`` / ``filecontentsherestarred`` are the same raw "
+"grab"
 msgstr ""
 
-#: ../../source/reference/formats.rst:210
+#: ../../source/reference/formats.rst:225
 msgid ""
 "scontents.sty ``scontents`` stores the env body verbatim into a sequence; "
 "``verbatimsc`` is the package verbatim display env"
 msgstr ""
 
-#: ../../source/reference/formats.rst:212
+#: ../../source/reference/formats.rst:227
 msgid ""
 "spverbatim.sty ``spverbatim`` is a built-in code region (raw line breaks)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:214
+#: ../../source/reference/formats.rst:229
 msgid ""
 "pythontex.sty ``pyblock`` / ``pyverbatim`` / ``pyconsole`` / ``pycode*`` / "
 "``pyblock*`` / ``pyverbatim*`` / ``pyconsole*`` / ``pygments`` / "
@@ -527,38 +540,38 @@ msgid ""
 "javascript / js), are the same ``VerbatimEnvironment`` class as ``pycode``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:216
+#: ../../source/reference/formats.rst:231
 msgid ""
 "sagetex.sty ``sageverbatim`` / ``sageexample`` / ``sagecommandline`` are the "
 "same ``verbatim@start`` class as tree-sitter-latex ``sagesilent`` / "
 "``sageblock``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:218
+#: ../../source/reference/formats.rst:233
 msgid "piton.sty ``Piton`` is a built-in code region (verbatim listing env)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:220
+#: ../../source/reference/formats.rst:235
 msgid "Extra names from ``[latex].verbatim_envs`` are code regions too"
 msgstr ""
 
-#: ../../source/reference/formats.rst:222
+#: ../../source/reference/formats.rst:237
 msgid ""
 "Body follows the same comment-reflow and optional ``--format-code`` rules as "
 "other formats when language is known (``minted`` / ``minted*`` language arg, "
 "``lstlisting`` / ``lstlisting*`` ``language=`` option)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:224
+#: ../../source/reference/formats.rst:239
 msgid ""
 "Inline leftover ``\\verb`` / ``\\verb*`` / leftover ``\\lstinline`` / "
 "leftover ``\\spverb`` / leftover ``\\mintinline`` / leftover ``\\mint`` / "
 "leftover fancyvrb ``\\Verb`` / ``\\Verb*`` / leftover ``\\SaveVerb`` / "
 "leftover ``\\UseVerb`` / leftover ``\\UseVerbatim`` / leftover "
-"``\\LUseVerbatim`` / leftover ``\\BUseVerbatim`` / leftover fvextra "
+"``\\LUseVerbatim`` / leftover ``\\BUseVerbatim`` / leftover "
+"``\\DefineShortVerb`` / ``\\UndefineShortVerb`` / leftover fvextra "
 "``\\EscVerb`` / leftover fvextra ``\\VerbatimInsertBuffer`` / "
 "``\\VerbatimClearBuffer`` / ``\\InsertBuffer`` / ``\\IterateBuffer`` / "
-"leftover fancyvrb ``\\DefineShortVerb`` / ``\\UndefineShortVerb`` / "
 "``\\VerbatimInput`` / ``\\BVerbatimInput`` / ``\\LVerbatimInput`` / "
 "piton.sty leftover ``\\piton`` / ``\\PitonInputFile`` / "
 "``\\PitonInputFileT`` / ``\\PitonInputFileF`` / ``\\PitonInputFileTF`` / "
@@ -576,57 +589,62 @@ msgid ""
 "``\\CatchFileBetweenTags`` / ``\\CatchFileBetweenDelims`` / "
 "``\\ExecuteMetaData`` / catchfile.sty leftover ``\\CatchFileDef`` / "
 "``\\CatchFileEdef`` / moreverb ``\\listinginput`` / leftover "
-"``\\listingcont`` / leftover ``\\verbatimtabinput`` / "
-"``\\verbatimtabinput*`` / leftover ``\\verbatimwrite`` / "
-"``\\verbatimwrite*`` / sagetex ``\\sageinput`` / leftover inline "
-"``\\sageplot`` / ``\\sagestr`` / scontents leftover ``\\Scontents`` / "
-"``\\Scontents*`` / ``\\typestored`` / ``\\getstored`` / ``\\mergesc`` / "
-"``\\meaningsc`` / ``\\foreachsc`` (and extra ``[latex].verbatim_commands``) "
-"stay atomic; inner ``.!?%`` do not split or comment. leftover ``\\verb`` / "
-"``\\verb*`` / ``\\lstinline`` / ``\\spverb`` take a delimiter or, for "
-"``\\lstinline``, optional ``[...]`` then a delimiter or ``{...}``; a flush "
-"following sentence stays on its own line leftover ``\\mintinline`` / "
-"``\\mint`` take optional ``[...]``, ``{lang}``, then a delimiter or ``{...}"
-"`` body; a flush following sentence stays on its own line leftover "
-"``\\SaveVerb`` takes optional ``[...]``, a ``{name}``, then the same "
-"delimiter body as ``\\Verb``; a flush following sentence stays on its own "
-"line leftover ``\\UseVerb`` / ``\\UseVerb*`` take optional ``[...]`` then a "
-"``{name}``; leftover ``\\UseVerbatim`` / ``\\LUseVerbatim`` / "
-"``\\BUseVerbatim`` take optional ``[...]`` then a ``{name}``; a flush "
-"following sentence stays on its own line leftover ``\\DefineShortVerb`` "
-"takes optional ``[...]`` then a ``{char}``; leftover ``\\UndefineShortVerb`` "
-"takes a ``{char}``; a flush following sentence stays on its own line "
-"leftover ``\\Verb`` takes a delimiter like ``\\verb``; leftover "
-"``\\EscVerb`` takes a delimiter or ``{code}``; a flush following sentence "
-"stays on its own line leftover ``\\VerbatimInsertBuffer`` / "
-"``\\InsertBuffer`` take optional ``[...]``; leftover "
-"``\\VerbatimClearBuffer`` takes no args; leftover ``\\IterateBuffer`` takes "
-"optional ``[...]`` then a ``{cmd}``; a flush following sentence stays on its "
-"own line leftover ``\\piton|...|`` is verb-like; leftover ``\\piton{...}`` "
-"stays one token via the generic command argument; a flush following sentence "
-"stays on its own line ``\\lstinputlisting`` / ``\\lstinputlisting*`` take "
+"``\\verbatimtabinput`` / ``\\verbatimtabinput*`` / leftover "
+"``\\verbatimwrite`` / ``\\verbatimwrite*`` / leftover ``\\listingcont`` / "
+"sagetex ``\\sageinput`` / leftover inline ``\\sageplot`` / ``\\sagestr`` / "
+"scontents leftover ``\\Scontents`` / ``\\Scontents*`` / ``\\typestored`` / "
+"``\\getstored`` / ``\\mergesc`` / ``\\meaningsc`` / ``\\foreachsc`` (and "
+"extra ``[latex].verbatim_commands``) stay atomic; inner ``.!?%`` do not "
+"split or comment. leftover ``\\verb`` / ``\\verb*`` / ``\\lstinline`` / "
+"``\\spverb`` take a delimiter or, for ``\\lstinline``, optional ``[...]`` "
+"then a delimiter or ``{...}``; spaces after the control word are not the "
+"delimiter, so ``\\verb x...x`` closes on ``x``; a flush following sentence "
+"stays on its own line. url.sty ``\\url`` / ``\\path`` and hyperref "
+"``\\nolinkurl`` take a non-brace delimiter the same way (``\\url|...|``); a "
+"braced argument stays on the generic command path; a flush following "
+"sentence stays on its own line. A width wrap keeps a space inside that "
+"delimiter on the same line leftover ``\\mintinline`` / ``\\mint`` take "
+"optional ``[...]``, ``{lang}``, then a delimiter or ``{...}`` body; a flush "
+"following sentence stays on its own line leftover ``\\SaveVerb`` takes "
+"optional ``[...]``, a ``{name}``, then the same delimiter body as "
+"``\\Verb``; a flush following sentence stays on its own line leftover "
+"``\\UseVerb`` / ``\\UseVerb*`` take optional ``[...]`` then a ``{name}``; "
+"leftover ``\\UseVerbatim`` / ``\\LUseVerbatim`` / ``\\BUseVerbatim`` take "
+"optional ``[...]`` then a ``{name}``; a flush following sentence stays on "
+"its own line leftover ``\\DefineShortVerb`` takes optional ``[...]`` then a "
+"``{char}``; leftover ``\\UndefineShortVerb`` takes a ``{char}``; a flush "
+"following sentence stays on its own line leftover ``\\Verb`` takes a "
+"delimiter like ``\\verb``; leftover ``\\EscVerb`` takes a delimiter or "
+"``{code}``; a flush following sentence stays on its own line leftover "
+"``\\VerbatimInsertBuffer`` / ``\\InsertBuffer`` take optional ``[...]``; "
+"leftover ``\\VerbatimClearBuffer`` takes no args; leftover "
+"``\\IterateBuffer`` takes optional ``[...]`` then a ``{cmd}``; a flush "
+"following sentence stays on its own line leftover ``\\piton|...|`` is verb-"
+"like; leftover ``\\piton{...}`` stays one token via the generic command "
+"argument; a flush following sentence stays on its own line "
+"``\\lstinputlisting`` / ``\\lstinputlisting*`` take optional ``[...]`` then "
+"a ``{filename}``; a flush following sentence stays on its own line "
+"``\\inputminted`` / ``\\inputminted*`` take optional ``[...]``, ``{lang}``, "
+"then a ``{filename}``; a flush following sentence stays on its own line "
+"``\\VerbatimInput`` / ``\\BVerbatimInput`` / ``\\LVerbatimInput`` take "
 "optional ``[...]`` then a ``{filename}``; a flush following sentence stays "
-"on its own line ``\\inputminted`` / ``\\inputminted*`` take optional "
-"``[...]``, ``{lang}``, then a ``{filename}``; a flush following sentence "
-"stays on its own line ``\\VerbatimInput`` / ``\\BVerbatimInput`` / "
-"``\\LVerbatimInput`` take optional ``[...]`` then a ``{filename}``; a flush "
-"following sentence stays on its own line ``\\verbatiminput`` / "
-"``\\verbatiminput*`` take a ``{filename}``; a flush following sentence stays "
-"on its own line ``\\PitonInputFile`` takes optional ``<...>``, optional "
-"``[...]``, then a ``{filename}``; a flush following sentence stays on its "
-"own line ``\\PitonInputFileT`` / ``\\PitonInputFileF`` take the same "
-"optional args then ``{file}`` and one extra required brace; "
-"``\\PitonInputFileTF`` takes two extra braces; a flush following sentence "
-"stays on its own line ``\\tcbinputlisting`` takes one required ``{keyval}`` "
-"group; a flush following sentence stays on its own line ``\\inputpy`` / "
-"``\\inputpycon`` take optional ``[...]`` then a ``{filename}``; a flush "
-"following sentence stays on its own line ``\\py`` / ``\\pyc`` / ``\\pys`` / "
-"``\\pyb`` / ``\\pyv`` / ``\\pycon`` and twins / ``\\sympy`` / ``\\pylab`` "
-"and twins take optional ``[...]`` then a delimiter or ``{body}``; a flush "
-"following sentence stays on its own line ``\\inputpygments`` takes optional "
-"``[...]``, ``{lang}``, then a ``{filename}``; ``\\pygment`` takes ``{lang}`` "
-"then a delimiter or ``{code}`` body; a flush following sentence stays on its "
-"own line ``\\inputpython`` takes ``{file}`` ``{first}`` ``{last}``; "
+"on its own line ``\\verbatiminput`` / ``\\verbatiminput*`` take a "
+"``{filename}``; a flush following sentence stays on its own line "
+"``\\PitonInputFile`` takes optional ``<...>``, optional ``[...]``, then a "
+"``{filename}``; a flush following sentence stays on its own line "
+"``\\PitonInputFileT`` / ``\\PitonInputFileF`` take the same optional args "
+"then ``{file}`` and one extra required brace; ``\\PitonInputFileTF`` takes "
+"two extra braces; a flush following sentence stays on its own line "
+"``\\tcbinputlisting`` takes one required ``{keyval}`` group; a flush "
+"following sentence stays on its own line ``\\inputpy`` / ``\\inputpycon`` "
+"take optional ``[...]`` then a ``{filename}``; a flush following sentence "
+"stays on its own line ``\\py`` / ``\\pyc`` / ``\\pys`` / ``\\pyb`` / "
+"``\\pyv`` / ``\\pycon`` and twins / ``\\sympy`` / ``\\pylab`` and twins take "
+"optional ``[...]`` then a delimiter or ``{body}``; a flush following "
+"sentence stays on its own line ``\\inputpygments`` takes optional ``[...]``, "
+"``{lang}``, then a ``{filename}``; ``\\pygment`` takes ``{lang}`` then a "
+"delimiter or ``{code}`` body; a flush following sentence stays on its own "
+"line ``\\inputpython`` takes ``{file}`` ``{first}`` ``{last}``; "
 "``\\inputpythonfile`` takes ``{file}`` then optional ``[first]`` ``[last]``; "
 "a flush following sentence stays on its own line ``\\pyth`` takes a "
 "delimiter or ``{code}`` body; a flush following sentence stays on its own "
@@ -637,16 +655,17 @@ msgid ""
 "``\\CatchFileEdef`` take ``{macro}`` ``{file}`` ``{setup}``; a flush "
 "following sentence stays on its own line ``\\listinginput`` takes optional "
 "``[interval]`` then ``{start}`` and ``{filename}``; a flush following "
-"sentence stays on its own line leftover ``\\listingcont`` takes no args; a "
-"flush following sentence stays on its own line leftover "
-"``\\verbatimtabinput`` / ``\\verbatimtabinput*`` take optional "
-"``[tabwidth]`` then a ``{filename}``; a flush following sentence stays on "
-"its own line leftover ``\\verbatimwrite`` / ``\\verbatimwrite*`` take a "
-"``{filename}``; a flush following sentence stays on its own line "
-"``\\sageinput`` takes optional ``[...]`` then a ``{filename}``; a flush "
-"following sentence stays on its own line ``\\sageplot`` takes optional "
-"``[ltx opts]`` ``[fmt]`` then a ``{graphics}``; ``\\sagestr`` takes a "
-"``{code}``; a flush following sentence stays on its own line "
+"sentence stays on its own line ``\\verbatimtabinput`` / "
+"``\\verbatimtabinput*`` take optional ``[tabwidth]`` then a ``{filename}``; "
+"a flush following sentence stays on its own line leftover "
+"``\\verbatimwrite`` / ``\\verbatimwrite*`` take a ``{filename}``; a flush "
+"following sentence stays on its own line leftover ``\\listingcont`` takes no "
+"args; a flush following sentence stays on its own line ``\\sageinput`` takes "
+"optional ``[...]`` then a ``{filename}``; a flush following sentence stays "
+"on its own line ``\\sageplot`` takes optional ``[ltx opts]`` ``[fmt]`` then "
+"a ``{graphics}``; ``\\sagestr`` takes a ``{code}``; a flush following "
+"sentence stays on its own line ``\\inputsc`` takes optional ``[...]`` then a "
+"``{name}``; a flush following sentence stays on its own line "
 "``\\pythontexcustomc`` takes optional ``[begin|end]``, a required ``{type}"
 "``, then a delimiter or ``{code}`` body; a flush following sentence stays on "
 "its own line ``\\Scontents`` / ``\\Scontents*`` take optional ``[...]`` then "
@@ -655,188 +674,200 @@ msgid ""
 "then a ``{seq}``; a flush following sentence stays on its own line"
 msgstr ""
 
-#: ../../source/reference/formats.rst:261
+#: ../../source/reference/formats.rst:249
 msgid "Body text between structural elements"
 msgstr "Tekst główny pomiędzy elementami strukturalnymi"
 
-#: ../../source/reference/formats.rst:263
+#: ../../source/reference/formats.rst:251
 msgid ""
 "``\\caption{...}`` long argument inside figure/table (tree-sitter caption "
 "curly\\ :sub:`group`\\)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:268
+#: ../../source/reference/formats.rst:256
 msgid "Markdown (``--format markdown``)"
 msgstr "Markdown (``--format markdown``)"
 
-#: ../../source/reference/formats.rst:275
+#: ../../source/reference/formats.rst:263
 msgid "Front matter (``---`` or ``+++``  delimited at file start)"
 msgstr "Front matter (``---`` lub ``+++`` na początku pliku)"
 
-#: ../../source/reference/formats.rst:277
+#: ../../source/reference/formats.rst:265
 msgid "Full ATX heading lines (``#`` … ``######`` including title text)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:279
+#: ../../source/reference/formats.rst:267
 msgid "Empty ATX headings (a mark line with no title text) stay Structure"
 msgstr ""
-"Puste nagłówki ATX (linia znacznika bez tekstu tytułu) pozostają "
-"Structure"
+"Puste nagłówki ATX (linia znacznika bez tekstu tytułu) pozostają Structure"
 
-#: ../../source/reference/formats.rst:281
-msgid "Setext headings (title line plus ``====`` or ------ underline)"
+#: ../../source/reference/formats.rst:269
+msgid ""
+"Setext headings (title line plus a line of one or more = or - characters). A "
+"wrap cut that would park a short underline at column 0 escapes it"
 msgstr ""
 
-#: ../../source/reference/formats.rst:283
-#, fuzzy
+#: ../../source/reference/formats.rst:272
 msgid ""
 "List item markers (``-``, ``\\*``, ``+``, ``1.``); continuation sentences "
-"hang at the marker width"
-msgstr "Znaczniki elementów listy (``-``, ``\\*``, ``+``, ``1.``)"
+"hang at the marker width. A line indented four spaces past the marker stays "
+"in an open item paragraph. After a blank line it is indented code. A fence, "
+"ATX heading, thematic break, HTML block, or GFM table in the marker "
+"remainder stays a block"
+msgstr ""
 
-#: ../../source/reference/formats.rst:285
+#: ../../source/reference/formats.rst:277
 msgid "Empty list markers (including quoted) stay Structure"
 msgstr "Puste znaczniki listy (także w cytacie) pozostają Structure"
 
-#: ../../source/reference/formats.rst:287
+#: ../../source/reference/formats.rst:279
 msgid ""
 "Definition-list terms and ``: = markers (pulldown "
 "=ENABLE_DEFINITION_LIST``); the body hangs at the marker width"
 msgstr ""
 
-#: ../../source/reference/formats.rst:289
+#: ../../source/reference/formats.rst:281
 msgid ""
 "Blockquote markers (``>`` / nested => > =); continuation sentences repeat "
 "the quote prefix"
 msgstr ""
 
-#: ../../source/reference/formats.rst:291
+#: ../../source/reference/formats.rst:283
 msgid ""
 "GFM alert type markers (``[!NOTE]`` / ``[!TIP]`` / ``[!WARNING]`` / ``[!"
 "CAUTION]`` / ``[!IMPORTANT]``); the body hangs and splits like a quote"
 msgstr ""
 
-#: ../../source/reference/formats.rst:293
+#: ../../source/reference/formats.rst:285
 msgid ""
 "Link-reference definitions (``[label]: dest``); the destination may sit on "
 "the next line. A definition that sits inside a paragraph stays Prose"
 msgstr ""
-"Definicje odwołań do łączy (``[label]: dest``); cel może być w "
-"następnej linii. Definicja wewnątrz akapitu pozostaje Prose"
+"Definicje odwołań do łączy (``[label]: dest``); cel może być w następnej "
+"linii. Definicja wewnątrz akapitu pozostaje Prose"
 
-#: ../../source/reference/formats.rst:296
+#: ../../source/reference/formats.rst:288
 msgid ""
 "GFM footnote definitions (``[^label]:``); the marker is Structure and the "
 "body hangs"
 msgstr ""
-"Definicje przypisów GFM (``[^label]:``); znacznik jest Structure, a "
-"treść wisi"
+"Definicje przypisów GFM (``[^label]:``); znacznik jest Structure, a treść "
+"wisi"
 
-#: ../../source/reference/formats.rst:298
+#: ../../source/reference/formats.rst:290
 msgid "Hard line breaks (two trailing spaces, or a trailing backslash)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:300
+#: ../../source/reference/formats.rst:292
 msgid ""
 "HTML comments (``<!-- ... -->``, including multiline); ``<!-- snapper:off --"
 ">`` / ``<!-- snapper:on -->`` remain pragmas"
 msgstr ""
 
-#: ../../source/reference/formats.rst:302
+#: ../../source/reference/formats.rst:294
 msgid ""
-"Closed type-6 and type-7 HTML blocks end at the matching close tag; "
-"following prose stays Prose"
+"Type-6 and type-7 HTML blocks run to the next blank line. A matching end tag "
+"does not end the block"
 msgstr ""
-"Zamknięte bloki HTML typu 6 i 7 kończą się na pasującym tagu "
-"zamykającym; następująca proza pozostaje Prose"
 
-#: ../../source/reference/formats.rst:304
+#: ../../source/reference/formats.rst:297
+msgid ""
+"Void type-6 tags (``<hr>`` / ``<col>`` / ``<link>`` / ``<base>`` / "
+"``<param>`` / ``<track>``) end on the tag line; they have no closer, so "
+"leftover following prose stays Prose even without a blank"
+msgstr ""
+
+#: ../../source/reference/formats.rst:299
 msgid "Pipe tables"
 msgstr ""
 
-#: ../../source/reference/formats.rst:309
+#: ../../source/reference/formats.rst:304
 #, fuzzy
 msgid "Code regions (fenced ``````` / ``~~~``)"
 msgstr "Ogrodzone bloki kodu (``````` lub ``~~~``)"
 
-#: ../../source/reference/formats.rst:311
-msgid "Opening and closing fence lines are structure"
+#: ../../source/reference/formats.rst:306
+msgid ""
+"Opening and closing fence lines are structure. A closing fence may be "
+"followed only by spaces or tabs; any other tail stays inside the code block"
 msgstr ""
 
-#: ../../source/reference/formats.rst:313
+#: ../../source/reference/formats.rst:309
 msgid "Indented fence bodies preserve indentation on reflowed comment lines"
 msgstr ""
 
-#: ../../source/reference/formats.rst:315
+#: ../../source/reference/formats.rst:311
 msgid ""
 "Language from the fence info string selects ``[code.<lang>]``; unknown or "
 "missing lang passes the body through unchanged (unless ``--format-code`` is "
 "not applicable without a formatter entry)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:324
+#: ../../source/reference/formats.rst:320
 msgid ""
 "List item text (after the marker); continuation sentences hang at the marker "
 "width"
 msgstr ""
 
-#: ../../source/reference/formats.rst:326
+#: ../../source/reference/formats.rst:322
 #, fuzzy
 msgid ""
 "Definition-list body (after the =: = marker); continuation sentences hang at "
 "the marker width"
 msgstr "Znaczniki elementów listy (``-``, ``+``, ``1.``)"
 
-#: ../../source/reference/formats.rst:328
+#: ../../source/reference/formats.rst:324
+#, fuzzy
 msgid ""
 "GFM footnote-definition body (after ``[^label]:``); continuation sentences "
-"hang at the marker width"
+"hang at the marker width. An ATX heading in that continuation stays one "
+"structure line"
 msgstr ""
-"Treść definicji przypisu GFM (po ``[^label]:``); kolejne zdania wiszą "
-"na szerokości znacznika"
+"Treść definicji przypisu GFM (po ``[^label]:``); kolejne zdania wiszą na "
+"szerokości znacznika"
 
-#: ../../source/reference/formats.rst:330
+#: ../../source/reference/formats.rst:327
 msgid ""
 "Blockquote inner text (after the ``>`` marker); continuation sentences "
 "repeat the quote prefix"
 msgstr ""
 
-#: ../../source/reference/formats.rst:337
+#: ../../source/reference/formats.rst:334
 msgid ""
 "Emphasis: ``\\*em*``, ``\\*\\*strong**`` (CommonMark flanking; a period "
 "inside the span does not split)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:339
+#: ../../source/reference/formats.rst:336
 msgid "Strikethrough: ``~~strike~~`` (GFM)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:341
+#: ../../source/reference/formats.rst:338
 msgid ""
 "Inline code: a run of ``n`` backticks closes on the next run of the same "
 "length"
 msgstr ""
 
-#: ../../source/reference/formats.rst:343
+#: ../../source/reference/formats.rst:340
 msgid "Links and images: ``[text](url)``, ``![alt](url)``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:345
+#: ../../source/reference/formats.rst:342
 msgid "Inline math: ``$...$`` / ``$$...$$``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:350
+#: ../../source/reference/formats.rst:347
 #, fuzzy
 msgid "reStructuredText (``--format rst``)"
 msgstr "LaTeX (``--format latex``)"
 
-#: ../../source/reference/formats.rst:357
+#: ../../source/reference/formats.rst:354
 msgid ""
 "Non-code opaque directives (``.. math::``, ``.. image::``, ``.. raw::``, "
 "``.. include::``, ``.. csv-table::``) and their indented bodies"
 msgstr ""
 
-#: ../../source/reference/formats.rst:359
+#: ../../source/reference/formats.rst:356
 msgid ""
 "Container directive openers (``.. note::``, ``.. warning::``, ``.. "
 "figure::``, ``.. topic::``, ``.. sidebar::``, ``.. container::``, leftover "
@@ -845,76 +876,88 @@ msgid ""
 "``:option:`` fields; the indented body is prose"
 msgstr ""
 
-#: ../../source/reference/formats.rst:361
+#: ../../source/reference/formats.rst:358
 msgid ""
 "Same-line body after ``::`` on those containers, leftover ``.. parsed-"
 "literal::``, ``.. header::``, ``.. footer::``, ``.. |name| replace::``, and "
 "``.. meta::`` fields hangs and splits. Flush bibliographic fields close a "
 "meta leftover"
 msgstr ""
-"Treść w tej samej linii po ``::`` na tych kontenerach, leftover ``.. "
-"parsed-literal::``, ``.. header::``, ``.. footer::``, ``.. |name| "
-"replace::`` oraz pola ``.. meta::`` wisi i dzieli się. Wyrównane pola "
-"bibliograficzne zamykają leftover meta"
+"Treść w tej samej linii po ``::`` na tych kontenerach, leftover ``.. parsed-"
+"literal::``, ``.. header::``, ``.. footer::``, ``.. |name| replace::`` oraz "
+"pola ``.. meta::`` wisi i dzieli się. Wyrównane pola bibliograficzne "
+"zamykają leftover meta"
 
-#: ../../source/reference/formats.rst:364
+#: ../../source/reference/formats.rst:361
 msgid ""
 "Literal blocks (text after ``::`` with indented or line-prefix-quoted "
-"content)"
+"content). A paragraph whose text is only ``::`` is that marker. A two-"
+"character title underlined with ``::`` stays a section"
 msgstr ""
 
-#: ../../source/reference/formats.rst:366
-msgid "Section titles and underlines (``===``, ``-----``, etc.)"
+#: ../../source/reference/formats.rst:365
+msgid ""
+"Section titles and underlines (``===``, ``-----``, etc.). A wrap cut that "
+"would park a solid Docutils ``Body.line`` adornment at column 0 skip-cuts "
+"the token onto the previous line. A wrap cut that would park a Docutils "
+"simple-table border at column 0 skip-cuts the token onto the previous line. "
+"A wrap cut that would park a Docutils grid-table top (``+---+``) at column 0 "
+"skip-cuts the token onto the previous line. A wrap cut that would park a "
+"Jinja statement (``\\{% ... %\\}``) or a Docutils anonymous target (``__ "
+"uri``) at column 0 skip-cuts the token onto the previous line. The indented "
+"link block under that target stays structure until a blank line. A wrap cut "
+"that would park a plus fragment (``+===+``, ``+foo``) at column 0 skip-cuts "
+"the token onto the previous line."
 msgstr ""
 
-#: ../../source/reference/formats.rst:368
+#: ../../source/reference/formats.rst:373
 msgid "Field lists (``:Author:``, ``:Date:``, etc.)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:370
+#: ../../source/reference/formats.rst:375
 msgid ""
 "Empty list items, empty doctest openers, and empty field-list markers at EOL "
 "stay Structure"
 msgstr ""
-"Puste elementy listy, puste otwarcia doctest i puste znaczniki "
-"field-list na EOL pozostają Structure"
+"Puste elementy listy, puste otwarcia doctest i puste znaczniki field-list na "
+"EOL pozostają Structure"
 
-#: ../../source/reference/formats.rst:372
+#: ../../source/reference/formats.rst:377
 msgid "Comments (``..`` without a directive)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:374
+#: ../../source/reference/formats.rst:379
 #, fuzzy
 msgid "Grid and simple tables (lines starting with ``|`` or ``+``)"
 msgstr "Wiersze tabeli (linie zaczynające się od ``|``)"
 
-#: ../../source/reference/formats.rst:379
+#: ../../source/reference/formats.rst:384
 msgid "Code regions (``.. code-block:: LANG``)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:381
+#: ../../source/reference/formats.rst:386
 msgid "Directive line and trailing blank handling stay structure"
 msgstr ""
 
-#: ../../source/reference/formats.rst:383
+#: ../../source/reference/formats.rst:388
 msgid ""
 "Indented body uses the language token for ``[code.<lang>]`` comment reflow "
 "and optional ``--format-code``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:390
+#: ../../source/reference/formats.rst:395
 #, fuzzy
 msgid "Paragraph text between structural elements"
 msgstr "Tekst główny pomiędzy elementami strukturalnymi"
 
-#: ../../source/reference/formats.rst:392
+#: ../../source/reference/formats.rst:397
 msgid ""
 "Indented bodies of container directives (admonitions, figure captions, "
 "topic, sidebar, container, leftover parsed-literal, epigraph, highlights, "
-"pull-quote, compound, header, footer); hang spaces stay structure"
+"pull-quote, compound); hang spaces stay structure"
 msgstr ""
 
-#: ../../source/reference/formats.rst:399
+#: ../../source/reference/formats.rst:404
 msgid ""
 "Substitution references: ``|fig. 1|`` / ``|version|`` / ``|name|_`` / ``|"
 "name|__`` (Docutils Inliner.substitution\\ :sub:`ref`\\). Interior "
@@ -922,30 +965,275 @@ msgid ""
 "Structure (line-block is ``|`` plus space or EOL)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:406
+#: ../../source/reference/formats.rst:411
+#: ../../source/reference/formats.rst:483
+#: ../../source/reference/formats.rst:573
 #, fuzzy
 msgid "Auto-detection"
 msgstr "Wykrywanie zdań"
 
-#: ../../source/reference/formats.rst:408
+#: ../../source/reference/formats.rst:413
 msgid "Extensions: ``.rst``, ``.rest``"
 msgstr ""
 
-#: ../../source/reference/formats.rst:413
+#: ../../source/reference/formats.rst:418
+#, fuzzy
+msgid "Typst (``--format typst``)"
+msgstr "LaTeX (``--format latex``)"
+
+#: ../../source/reference/formats.rst:420
+msgid ""
+"Native markup for ``.typ`` files. Pandoc's typst reader is still available "
+"with ``--use-pandoc``. The default path does not call pandoc."
+msgstr ""
+
+#: ../../source/reference/formats.rst:427
+#: ../../source/reference/formats.rst:518
+#, fuzzy
+msgid "Structure regions (unchanged)"
+msgstr "Regiony strukturalne (zachowane)"
+
+#: ../../source/reference/formats.rst:429
+msgid ""
+"Column-0 headings (one or more equals signs, then a space or end of line)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:431
+msgid ""
+"Statement lines: ``#let``, ``#set``, ``#show``, ``#import``, ``#include``, "
+"``#context``, ``#export``, ``#return``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:433
+msgid "Unclosed code calls, such as ``#figure(`` and ``#align(center)[``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:435
+msgid ""
+"Content closers (``]``, ``),``) and the lines that follow while a group "
+"stays open"
+msgstr ""
+
+#: ../../source/reference/formats.rst:437
+msgid "Line comments (``//``) and block comments (``/* */``)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:439
+msgid "Display math: a line whose text is ``$``, or a single line ``$ ... $``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:441
+msgid "``// snapper:off`` / ``// snapper:on`` and ``/* snapper:off */``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:446
+#, fuzzy
+msgid "Code regions (raw fences)"
+msgstr "Regiony prozy (przeformatowywane)"
+
+#: ../../source/reference/formats.rst:448
+msgid "Three or more backticks, with an optional language tag"
+msgstr ""
+
+#: ../../source/reference/formats.rst:450
+#: ../../source/reference/formats.rst:551
+msgid "Fence lines stay fixed"
+msgstr ""
+
+#: ../../source/reference/formats.rst:452
+#: ../../source/reference/formats.rst:553
+msgid "Comment lines reflow when ``[code.<lang>]`` is set"
+msgstr ""
+
+#: ../../source/reference/formats.rst:459
+#: ../../source/reference/formats.rst:560
+#, fuzzy
+msgid "Paragraphs"
+msgstr "Tekst akapitowy"
+
+#: ../../source/reference/formats.rst:461
+msgid "List and term bodies, hung at the marker"
+msgstr ""
+
+#: ../../source/reference/formats.rst:463
+msgid "Bodies of content blocks, hung at their indent"
+msgstr ""
+
+#: ../../source/reference/formats.rst:465
+msgid ""
+"A closed content call on a prose line (``#emph[Dr. Smith.]``) stays in the "
+"sentence"
+msgstr ""
+
+#: ../../source/reference/formats.rst:472
+msgid "Math ``$E = m c^2$``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:474
+msgid "Strong ``\\*...*`` and emphasis ``_..._``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:476
+msgid "Labels ``<intro>`` and references ``@fig.1``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:478
+msgid "``#`` calls, ``//`` comments, and raw backticks"
+msgstr ""
+
+#: ../../source/reference/formats.rst:485
+msgid ""
+"Extensions: ``.typ``, ``.typst``. A path with one of those extensions is "
+"Typst even when the text looks like another format."
+msgstr ""
+
+#: ../../source/reference/formats.rst:488
+msgid ""
+"With no path, snapper scores the whole document. Lines inside a closed "
+"backtick fence are ignored, and a marker is a fence only when a matching "
+"closer exists. A ``~`` line is not a fence, because ~ is a non-breaking "
+"space in Typst. A heading inside a backtick fence is not a heading."
+msgstr ""
+
+#: ../../source/reference/formats.rst:493
+msgid ""
+"A Typst signal is a statement Typst 0.15.1 accepts to the end of that "
+"statement. A ``#let`` or ``#set`` counts when its parentheses close and the "
+"right-hand side is finished, including ``#let x = 1 + 2``. An unclosed "
+"parenthesis keeps the following lines inside that statement, so a later "
+"``#set`` there is not a separate signal. Delimiters and hashes count in "
+"code, outside strings and comments. Each opener closes on its matching "
+"closer, and a mismatched closer in code ends that statement. A parenthesis "
+"or brace inside a content block is markup, so the code bracket stays open. "
+"An unclosed string keeps the following lines inside that string. Block "
+"comments nest, and a line comment ends on its own line. A dotted selector "
+"names a real element, and a show body is a name that compiles in that "
+"position. ``#show: h``, ``#show heading: h``, and ``#let ieee( bring the "
+"figures.`` are not signals. A hyphenated word such as ``#import-export`` is "
+"one identifier, not a keyword."
+msgstr ""
+
+#: ../../source/reference/formats.rst:508
+#, fuzzy
+msgid "AsciiDoc (``--format asciidoc``)"
+msgstr "Markdown (``--format markdown``)"
+
+#: ../../source/reference/formats.rst:510
+msgid ""
+"Native markup for ``.adoc`` and ``.asciidoc``. Pandoc's asciidoc reader is "
+"still available with ``--use-pandoc``. The default path does not call "
+"pandoc. ``.asc`` is left alone, because that extension is also OpenPGP armor."
+msgstr ""
+
+#: ../../source/reference/formats.rst:520
+msgid "Column-0 headings (one or more equals signs, then a space and a title)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:522
+msgid "A two-line heading (a title, then a line of equals signs or hyphens)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:524
+msgid "Attribute lines (``:author: Name``) and block titles (``.Title``)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:526
+msgid ""
+"Comments (``//``), anchors (``[[id]]``), and attribute lists "
+"(``[source,rust]``)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:528
+msgid "Block macros (``include::``, ``image::``) and the page break (``<<<``)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:530
+msgid ""
+"Delimited listings (``----``), literals (``....``), passthrough (``++++``), "
+"comments (``////``), and tables (``|==``)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:532
+msgid "A closer has to be the same length as its opener"
+msgstr ""
+
+#: ../../source/reference/formats.rst:534
+msgid "A line whose only text is ``+`` (a list continuation)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:536
+msgid "A hard break (a space and a plus sign at the end of a line)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:538
+msgid ""
+"The paragraph after ``[listing]``, ``[literal]``, ``[source]``, or "
+"``[verse]``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:540
+msgid "``// snapper:off`` and ``// snapper:on``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:545
+msgid "Code regions"
+msgstr ""
+
+#: ../../source/reference/formats.rst:547
+msgid "A listing or literal that follows ``[source]`` or ``[source,lang]``"
+msgstr ""
+
+#: ../../source/reference/formats.rst:549
+msgid "A backtick fence of three or more marks, with an optional language tag"
+msgstr ""
+
+#: ../../source/reference/formats.rst:562
+msgid ""
+"List, callout, checklist, numbered (``1.``, ``12.``), and definition bodies, "
+"hung at the marker"
+msgstr ""
+
+#: ../../source/reference/formats.rst:564
+msgid ""
+"Admonition bodies (``NOTE:``, ``TIP:``, ``IMPORTANT:``, ``WARNING:``, "
+"``CAUTION:``)"
+msgstr ""
+
+#: ../../source/reference/formats.rst:566
+msgid ""
+"Interiors of example (``===``), sidebar (``\\*\\*\\*\\*``), quote "
+"(``____``), and open (``--``) blocks"
+msgstr ""
+
+#: ../../source/reference/formats.rst:568
+msgid ""
+"An indented line that does not continue a list stays a literal paragraph"
+msgstr ""
+
+#: ../../source/reference/formats.rst:575
+msgid ""
+"Extensions: ``.adoc``, ``.asciidoc``. A path with one of those extensions is "
+"AsciiDoc even when the text looks like another format. With no path, snapper "
+"scores the document first. AsciiDoc is chosen only when that score is "
+"plaintext. The text must have a block macro, or a heading plus an attribute "
+"line. A heading alone stays plaintext."
+msgstr ""
+
+#: ../../source/reference/formats.rst:585
 msgid "Plaintext (``--format plaintext``)"
 msgstr "Zwykły tekst (``--format plaintext``)"
 
-#: ../../source/reference/formats.rst:415
+#: ../../source/reference/formats.rst:587
 msgid "Everything is prose. Blank lines are preserved as paragraph separators."
 msgstr ""
 "Całość traktowana jako proza. Puste linie są zachowane jako separatory "
 "akapitów."
 
-#: ../../source/reference/formats.rst:421
+#: ../../source/reference/formats.rst:593
 msgid "Sentence Detection"
 msgstr "Wykrywanie zdań"
 
-#: ../../source/reference/formats.rst:423
+#: ../../source/reference/formats.rst:595
 msgid ""
 "``snapper`` uses Unicode UAX #29 sentence boundary detection as a baseline "
 "(or optional ``--neural`` / nnsplit), then applies the same post-pipeline: "
@@ -953,68 +1241,68 @@ msgid ""
 "[]{}`` spans are not fractured."
 msgstr ""
 
-#: ../../source/reference/formats.rst:428
+#: ../../source/reference/formats.rst:600
 msgid "Delimiter-span policy (residual cases)"
 msgstr ""
 
-#: ../../source/reference/formats.rst:430
+#: ../../source/reference/formats.rst:602
 msgid ""
 "Balanced ASCII/curly/guillemet quotes, LaTeX double-backtick quotes, and ``()"
 "[]{}`` must not gain a semantic line break mid-span (see ``tests/"
 "sentence_delim_props.rs``)."
 msgstr ""
 
-#: ../../source/reference/formats.rst:432
+#: ../../source/reference/formats.rst:604
 msgid ""
 "Unclosed ``\"`` (or open ``‘`` without ``’``) glues the rest of the "
 "paragraph; snapper does not invent closers."
 msgstr ""
 
-#: ../../source/reference/formats.rst:434
+#: ../../source/reference/formats.rst:606
 msgid ""
 "Nested semantic ASCII quotes (``say \"hi\" now`` with an inner pair) remain "
 "toggle-ambiguous; prefer typographic quotes or escapes in source."
 msgstr ""
 
-#: ../../source/reference/formats.rst:436
+#: ../../source/reference/formats.rst:608
 msgid ""
 "Apostrophes in contractions (``don't``, ``it's``) are not treated as "
 "dialogue openers."
 msgstr ""
 
-#: ../../source/reference/formats.rst:438
+#: ../../source/reference/formats.rst:610
 msgid ""
 "Markdown fences (three backticks) are not treated as LaTeX double-backtick "
 "openers."
 msgstr ""
 
-#: ../../source/reference/formats.rst:440
+#: ../../source/reference/formats.rst:612
 msgid ""
 "``--neural`` runs the same abbreviation + span post-pipeline after the model "
 "proposes cuts (English papers can still prefer the rules path for fully "
 "offline, deterministic CI)."
 msgstr ""
 
-#: ../../source/reference/formats.rst:442
+#: ../../source/reference/formats.rst:614
 #, fuzzy
 msgid "``snapper`` merges false splits caused by known abbreviations:"
 msgstr ""
 "``snapper`` używa wykrywania granic zdań Unicode UAX #29 jako punktu "
 "wyjścia, a następnie łączy fałszywe podziały spowodowane znanymi skrótami:"
 
-#: ../../source/reference/formats.rst:447
+#: ../../source/reference/formats.rst:619
 msgid "Titles"
 msgstr "Tytuły"
 
-#: ../../source/reference/formats.rst:449
+#: ../../source/reference/formats.rst:621
 msgid "Mr., Mrs., Ms., Dr., Prof., Sr., Jr., St., Rev., Gen., etc."
 msgstr "Mr., Mrs., Ms., Dr., Prof., Sr., Jr., St., Rev., Gen. itp."
 
-#: ../../source/reference/formats.rst:454
+#: ../../source/reference/formats.rst:626
 msgid "Academic"
 msgstr "Naukowe"
 
-#: ../../source/reference/formats.rst:456
+#: ../../source/reference/formats.rst:628
 msgid ""
 "Fig., Figs., Eq., Eqs., Ref., Refs., Tab., Sec., Ch., Vol., No., Thm., Lem., "
 "Prop., Def., Cor., Rem., Ex."
@@ -1022,35 +1310,35 @@ msgstr ""
 "Fig., Figs., Eq., Eqs., Ref., Refs., Tab., Sec., Ch., Vol., No., Thm., Lem., "
 "Prop., Def., Cor., Rem., Ex."
 
-#: ../../source/reference/formats.rst:461
+#: ../../source/reference/formats.rst:633
 msgid "Latin"
 msgstr "Łacińskie"
 
-#: ../../source/reference/formats.rst:463
+#: ../../source/reference/formats.rst:635
 msgid "e.g., i.e., et al., cf., etc., viz., ibid., ca., approx."
 msgstr "e.g., i.e., et al., cf., etc., viz., ibid., ca., approx."
 
-#: ../../source/reference/formats.rst:468
+#: ../../source/reference/formats.rst:640
 msgid "Single initials"
 msgstr "Pojedyncze inicjały"
 
-#: ../../source/reference/formats.rst:470
+#: ../../source/reference/formats.rst:642
 msgid "A., B., C., ... Z."
 msgstr "A., B., C., ... Z."
 
-#: ../../source/reference/formats.rst:476
+#: ../../source/reference/formats.rst:648
 msgid "Date and time"
 msgstr "Data i czas"
 
-#: ../../source/reference/formats.rst:478
+#: ../../source/reference/formats.rst:650
 msgid "Jan., Feb., ..., Dec., Mon., Tue., ..., Sun., a.m., p.m."
 msgstr "Jan., Feb., ..., Dec., Mon., Tue., ..., Sun., a.m., p.m."
 
-#: ../../source/reference/formats.rst:483
+#: ../../source/reference/formats.rst:655
 msgid "Quoted and parenthesized punctuation"
 msgstr ""
 
-#: ../../source/reference/formats.rst:485
+#: ../../source/reference/formats.rst:657
 msgid ""
 "Sentence punctuation inside quotes or parentheses does not trigger a false "
 "split when the next word starts lowercase. For example, ``He said \"wow!\" "
@@ -1086,3 +1374,27 @@ msgstr ""
 
 #~ msgid "``#+END_*`` blocks (example, quote, etc.)"
 #~ msgstr "bloki ``#+END_*`` (source, example, quote itp.)"
+
+#~ msgid ""
+#~ "List item markers (``-``, ``+``, ``1.``); continuation sentences hang at "
+#~ "the marker width"
+#~ msgstr "Znaczniki elementów listy (``-``, ``+``, ``1.``)"
+
+#~ msgid ""
+#~ "Non-prose environments: equation, align, tabular, tikzpicture, and their "
+#~ "starred variants (plus other non-code envs)"
+#~ msgstr ""
+#~ "Środowiska nie-prozatorskie: equation, align, figure, table, tabular, "
+#~ "lstlisting, verbatim, minted, tikzpicture oraz ich warianty z gwiazdką"
+
+#~ msgid ""
+#~ "List item markers (``-``, ``\\*``, ``+``, ``1.``); continuation sentences "
+#~ "hang at the marker width"
+#~ msgstr "Znaczniki elementów listy (``-``, ``\\*``, ``+``, ``1.``)"
+
+#~ msgid ""
+#~ "Closed type-6 and type-7 HTML blocks end at the matching close tag; "
+#~ "following prose stays Prose"
+#~ msgstr ""
+#~ "Zamknięte bloki HTML typu 6 i 7 kończą się na pasującym tagu zamykającym; "
+#~ "następująca proza pozostaje Prose"

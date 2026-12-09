@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: is <LL@li.org>\n"
@@ -42,10 +42,14 @@ msgid "Setup"
 msgstr "Uppsetning"
 
 #: ../../source/howto/git-filter.rst:20
-msgid "Configure the filter in your local git config:"
-msgstr "Stilltu síuna í staðbundinni git stillingu:"
+msgid ""
+"``snapper init`` writes this filter into the local git config as ``snapper-"
+"fmt --native --stdin-filepath %f`` (extension auto-detect; ``snapper-fmt`` "
+"avoids openSUSE's Btrfs ``snapper``) plus a working pre-commit hook. To "
+"configure it by hand:"
+msgstr ""
 
-#: ../../source/howto/git-filter.rst:27
+#: ../../source/howto/git-filter.rst:28
 msgid ""
 "The ``smudge`` filter uses ``cat`` (passthrough), meaning checked-out files "
 "retain semantic line breaks. If you want to restore traditional wrapping on "
@@ -55,15 +59,21 @@ msgstr ""
 "merkingarbærum línuskiptum. Ef þú vilt endurheimta hefðbundna umbrotun við "
 "checkout, skiptu ``cat`` út fyrir endurumbrotsskipun."
 
-#: ../../source/howto/git-filter.rst:33
+#: ../../source/howto/git-filter.rst:34
 msgid "Activate via .gitattributes"
 msgstr "Virkja með .gitattributes"
 
-#: ../../source/howto/git-filter.rst:35
+#: ../../source/howto/git-filter.rst:36
 msgid "Add to your repository's ``.gitattributes``:"
 msgstr "Bættu við í ``.gitattributes`` gagnageymslunnar:"
 
-#: ../../source/howto/git-filter.rst:43
+#: ../../source/howto/git-filter.rst:42
+msgid ""
+"Do not attach this ``--format org`` filter to ``\\*.tex`` or ``\\*.md``. "
+"Those extensions need their own clean command (see per-format filters below)."
+msgstr ""
+
+#: ../../source/howto/git-filter.rst:45
 msgid ""
 "Commit ``.gitattributes`` to share with collaborators. The filter only "
 "activates for people who have configured it locally."
@@ -71,26 +81,29 @@ msgstr ""
 "Leggðu inn ``.gitattributes`` til að deila með samstarfsfólki. Sían virkjast "
 "aðeins hjá þeim sem hafa stillt hana staðbundið."
 
-#: ../../source/howto/git-filter.rst:49
+#: ../../source/howto/git-filter.rst:51
 msgid "Per-format filters"
 msgstr "Síur eftir sniði"
 
-#: ../../source/howto/git-filter.rst:51
+#: ../../source/howto/git-filter.rst:53
 msgid "If you need different settings per format:"
 msgstr "Ef þú þarft mismunandi stillingar eftir sniði:"
 
-#: ../../source/howto/git-filter.rst:69
+#: ../../source/howto/git-filter.rst:71
 msgid "Verifying the filter works"
 msgstr "Staðfesta að sían virki"
 
-#: ../../source/howto/git-filter.rst:71
+#: ../../source/howto/git-filter.rst:73
 msgid "After setting up, stage a file and check the diff:"
 msgstr "Eftir uppsetningu, settu skrá á sviðið og athugaðu diff-ið:"
 
-#: ../../source/howto/git-filter.rst:77
+#: ../../source/howto/git-filter.rst:79
 msgid ""
 "The staged version should show sentence-per-line formatting even if the "
 "working copy uses traditional wrapping."
 msgstr ""
 "Útgáfan á sviðinu ætti að sýna sníðmótun með einni setningu á línu jafnvel "
 "þótt vinnuafritið noti hefðbundna umbrotun."
+
+#~ msgid "Configure the filter in your local git config:"
+#~ msgstr "Stilltu síuna í staðbundinni git stillingu:"

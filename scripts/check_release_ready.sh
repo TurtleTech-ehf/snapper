@@ -63,17 +63,19 @@ expect "$version" editors/word/src/taskpane/taskpane.html
 expect "$version" editors/word/README.md
 expect "$version" editors/vscode/README.md
 
-# Conda recipe mirror and docs.
+# Conda recipe mirror, docs, and SvelteKit landing page.
 expect "version: \"$version\"" conda/recipe.yaml
 expect "release = \"$version\"" docs/source/conf.py
+expect "\"softwareVersion\": \"$version\"" site-svelte/src/app.html
 
-# pre-commit / GitHub Action rev pins in user-facing docs.
+# pre-commit / GitHub Action rev pins in user-facing docs and landing page.
 rev_pinned=(
   README.md
   readme_src.org
   docs/orgmode/tutorials/quickstart.org
   docs/orgmode/howto/ci-enforcement.org
   docs/orgmode/howto/vale-integration.org
+  site-svelte/src/routes/+page.svelte
 )
 for file in "${rev_pinned[@]}"; do
   expect "rev: v$version" "$file"

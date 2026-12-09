@@ -1,10 +1,10 @@
 [package]
 name = "snapper-fmt"
-version = "0.11.10"
+version = "0.12.0"
 edition = "2024"
 autotests = false
-rust-version = "1.85"
-description = "Semantic line break formatter for Org, LaTeX, Markdown, RST, Typst, and plaintext"
+rust-version = "1.88"
+description = "Semantic line break formatter for Org, LaTeX, Markdown, RST, Typst, AsciiDoc, and plaintext"
 repository = "https://github.com/TurtleTech-ehf/snapper"
 license = "MIT"
 keywords = ["sembr", "formatter", "markdown", "latex", "orgmode"]
@@ -44,7 +44,7 @@ required-features = ["cli"]
 # (https://github.com/openSUSE/snapper). Same binary, different argv0.
 [[bin]]
 name = "snapper-fmt"
-path = "src/main.rs"
+path = "src/bin/snapper_fmt.rs"
 required-features = ["cli"]
 
 [[bin]]
@@ -64,8 +64,10 @@ pandoc-ffi = ["pandoc"]
 # Absorb libsnapper_pandoc.a (ghc -staticlib build product) into one binary.
 # Requires native/snapper-pandoc/build-static.sh output — not shared+rpath.
 pandoc-colink = ["pandoc"]
-wasm = ["dep:wasm-bindgen", "dep:serde-wasm-bindgen", "dep:js-sys"]
-mcp = ["dep:rmcp", "dep:schemars"]
+wasm = ["dep:wasm-bindgen"]
+# The stdio server starts a tokio runtime in main. lsp used to be the only
+# feature that enabled tokio, so `--features cli,mcp` failed to resolve it.
+mcp = ["dep:rmcp", "dep:schemars", "dep:tokio"]
 # Grammar-backed comment discovery inside code blocks. The runtime and the
 # grammars are C, so this is off for wasm32-unknown-unknown, which has no
 # libc for them; that target keeps the line-start scanner.
@@ -108,12 +110,9 @@ notify = { version = "7", optional = true }
 pandoc_ast = { version = "0.8", optional = true }
 libloading = { version = "0.8", optional = true }
 sha2 = { version = "0.10", optional = true }
-tempfile = "3"
 
 # WASM-only
 wasm-bindgen = { version = "0.2", optional = true }
-serde-wasm-bindgen = { version = "0.6", optional = true }
-js-sys = { version = "0.3", optional = true }
 
 # MCP server
 rmcp = { version = "1.2", features = ["server", "transport-io", "macros"], optional = true }
@@ -130,8 +129,13 @@ tree-sitter-go = { version = "0.25", optional = true }
 tree-sitter-bash = { version = "0.25", optional = true }
 tree-sitter-html = { version = "0.23", optional = true }
 
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.4", features = ["fs"] }
+
+[dev-dependencies]
 pretty_assertions = "1"
 criterion = { version = "0.5", features = ["html_reports"] }
 proptest = "1"

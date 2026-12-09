@@ -1038,14 +1038,14 @@ fn find_tex_cs(line: &str, from: usize, cs: &str) -> Option<usize> {
     let bytes = line.as_bytes();
     let mut i = from;
     while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            if let Some(name) = tex_cs_at(line, i) {
-                if name == cs {
-                    return Some(i);
-                }
-                i += name.len();
-                continue;
+        if bytes[i] == b'\\'
+            && let Some(name) = tex_cs_at(line, i)
+        {
+            if name == cs {
+                return Some(i);
             }
+            i += name.len();
+            continue;
         }
         i += 1;
     }
@@ -1543,18 +1543,17 @@ fn find_verb_span_leftover_at(
     let stop = unescaped_percent_with(line, extra_cmds).unwrap_or(line.len());
     while i < stop {
         if bytes[i] == b'\\' {
-            if verb_span_leftover_cs_at(line, i) {
-                if let Some(end) = latex_verb_span_end_with(line, i, extra_cmds)
+            if verb_span_leftover_cs_at(line, i)
+                && let Some(end) = latex_verb_span_end_with(line, i, extra_cmds)
                     .or_else(|| piton_brace_leftover_end(line, i))
-                {
-                    // Own-line leftover only. Whole-line prefix (`line[..i]`,
-                    // not the leftover-scan `from`) so a mid-line leftover
-                    // after earlier tokens stays Prose. Mid-sentence unicode
-                    // spans stay Prose so splice does not break
-                    // `See \verb|x| here.`
-                    if line[..i].trim().is_empty() && line[end..].trim().is_empty() {
-                        return Some((i, end));
-                    }
+            {
+                // Own-line leftover only. Whole-line prefix (`line[..i]`,
+                // not the leftover-scan `from`) so a mid-line leftover
+                // after earlier tokens stays Prose. Mid-sentence unicode
+                // spans stay Prose so splice does not break
+                // `See \verb|x| here.`
+                if line[..i].trim().is_empty() && line[end..].trim().is_empty() {
+                    return Some((i, end));
                 }
             }
             if let Some(end) = latex_verb_span_end_with(line, i, extra_cmds) {
@@ -1599,16 +1598,16 @@ fn find_fancyvrb_leftover_at(
     let stop = unescaped_percent_with(line, extra_cmds).unwrap_or(line.len());
     while i < stop {
         if bytes[i] == b'\\' {
-            if fancyvrb_leftover_cs_at(line, i) {
-                if let Some(end) = latex_verb_span_end_with(line, i, extra_cmds) {
-                    // Own-line leftover only. Whole-line prefix (`line[..i]`,
-                    // not the leftover-scan `from`) so a mid-line leftover
-                    // after earlier tokens stays Prose. Mid-sentence unicode
-                    // spans stay Prose so splice does not break
-                    // `See \Verb|x| here.`
-                    if line[..i].trim().is_empty() && line[end..].trim().is_empty() {
-                        return Some((i, end));
-                    }
+            if fancyvrb_leftover_cs_at(line, i)
+                && let Some(end) = latex_verb_span_end_with(line, i, extra_cmds)
+            {
+                // Own-line leftover only. Whole-line prefix (`line[..i]`,
+                // not the leftover-scan `from`) so a mid-line leftover
+                // after earlier tokens stays Prose. Mid-sentence unicode
+                // spans stay Prose so splice does not break
+                // `See \Verb|x| here.`
+                if line[..i].trim().is_empty() && line[end..].trim().is_empty() {
+                    return Some((i, end));
                 }
             }
             if let Some(end) = latex_verb_span_end_with(line, i, extra_cmds) {
@@ -1768,10 +1767,10 @@ fn find_leftover_cmd_at(
     let stop = unescaped_percent_with(line, extra_cmds).unwrap_or(line.len());
     while i < stop {
         if bytes[i] == b'\\' {
-            if is_cs(line, i) {
-                if let Some(end) = latex_verb_span_end_with(line, i, extra_cmds) {
-                    return Some((i, end));
-                }
+            if is_cs(line, i)
+                && let Some(end) = latex_verb_span_end_with(line, i, extra_cmds)
+            {
+                return Some((i, end));
             }
             if let Some(end) = latex_verb_span_end_with(line, i, extra_cmds) {
                 i = end;
@@ -1871,10 +1870,10 @@ impl<'a> ParseState<'a> {
     }
 
     fn extend_prose_to(&mut self, end: usize) {
-        if let Some(s) = &mut self.prose_span {
-            if end > s.end {
-                s.end = end;
-            }
+        if let Some(s) = &mut self.prose_span
+            && end > s.end
+        {
+            s.end = end;
         }
     }
 
@@ -2079,14 +2078,14 @@ impl<'a> ParseState<'a> {
             }
         }
         let extra = self.parser.extra_verbatim_commands.clone();
-        if let Some(open) = find_intertext_brace(line.text, &extra) {
-            if find_matching_curly(line.text, open, &extra).is_some() {
-                // amsmath \intertext / mathtools \shortintertext is a
-                // paragraph between alignment rows, not a math row.
-                self.push_structure(ByteSpan::new(line.start, line.start + open + 1));
-                self.emit_caption_group(line, open);
-                return;
-            }
+        if let Some(open) = find_intertext_brace(line.text, &extra)
+            && find_matching_curly(line.text, open, &extra).is_some()
+        {
+            // amsmath \intertext / mathtools \shortintertext is a
+            // paragraph between alignment rows, not a math row.
+            self.push_structure(ByteSpan::new(line.start, line.start + open + 1));
+            self.emit_caption_group(line, open);
+            return;
         }
         self.regions
             .push(SpannedRegion::structure(self.input, line.span()));

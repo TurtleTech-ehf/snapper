@@ -39,6 +39,7 @@ Reformats prose so each sentence occupies its own line, producing minimal and me
    :caption: Reference
 
    reference/cli
+   cli-reference
    reference/formats
    reference/abbreviations
    reference/config

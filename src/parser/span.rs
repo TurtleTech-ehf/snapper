@@ -631,23 +631,36 @@ mod tests {
     }
 
     #[test]
-    fn five_megabyte_paragraph_formats_in_seconds() {
-        let line = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu\n";
-        let target = 5 * 1024 * 1024;
-        let mut input = String::with_capacity(target);
-        while input.len() + line.len() <= target {
-            input.push_str(line);
+    fn five_megabyte_paragraph_formats_in_linear_time() {
+        // A wall-clock bound depends on the machine: a debug build on a
+        // shared CI runner took 15.2 s against a 15 s limit. Compare two
+        // sizes instead. A linear pass costs about 5x for 5x the input; the
+        // quadratic pass this guards against costs about 25x.
+        fn paragraph(target: usize) -> String {
+            let line = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu\n";
+            let mut input = String::with_capacity(target);
+            while input.len() + line.len() <= target {
+                input.push_str(line);
+            }
+            input
         }
         let cfg = crate::FormatConfig {
             format: crate::format::Format::Plaintext,
             ..Default::default()
         };
+        let small = paragraph(1024 * 1024);
+        let started = std::time::Instant::now();
+        crate::format_text(&small, &cfg).expect("format 1MB");
+        let small_elapsed = started.elapsed();
+
+        let input = paragraph(5 * 1024 * 1024);
         let started = std::time::Instant::now();
         let out = crate::format_text(&input, &cfg).expect("format 5MB");
         let elapsed = started.elapsed();
+        let limit = small_elapsed * 12 + std::time::Duration::from_secs(2);
         assert!(
-            elapsed.as_secs() < 15,
-            "a 5MB paragraph took {elapsed:?}, expected seconds"
+            elapsed < limit,
+            "a 5MB paragraph took {elapsed:?} against {small_elapsed:?} for 1MB, which is not linear"
         );
         assert!(out.len() + 1 >= input.len(), "lost paragraph text");
         assert_eq!(out.chars().filter(|c| *c == '\n').count(), 1);

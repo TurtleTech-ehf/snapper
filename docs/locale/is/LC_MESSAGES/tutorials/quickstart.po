@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: 2026-03-27 23:00+0100\n"
 "Last-Translator: Rohit Goswami <rgoswami@ieee.org>\n"
 "Language-Team: is <LL@li.org>\n"
@@ -32,32 +32,41 @@ msgid "Pre-built binary (fastest, no compilation):"
 msgstr ""
 
 #: ../../source/tutorials/quickstart.rst:19
+msgid ""
+"``cargo binstall`` fetches the archive for your platform from the `GitHub "
+"release <https://github.com/TurtleTech-ehf/snapper/releases/latest>`_. "
+"Releases cover Linux on x86\\ :sub:`64`\\ and aarch64 (glibc and static "
+"musl), macOS on x86\\ :sub:`64`\\ and Apple silicon, and Windows on "
+"x86\\ :sub:`64`\\. Pick the musl archive for Alpine or a minimal container."
+msgstr ""
+
+#: ../../source/tutorials/quickstart.rst:23
 #, fuzzy
 msgid "Or compile from source:"
 msgstr "Eða byggt frá frumkóða:"
 
-#: ../../source/tutorials/quickstart.rst:25
+#: ../../source/tutorials/quickstart.rst:29
 msgid "Shell one-liner (Linux/macOS):"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:31
+#: ../../source/tutorials/quickstart.rst:35
 msgid "Homebrew (macOS/Linux):"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:37
+#: ../../source/tutorials/quickstart.rst:41
 msgid "pip:"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:43
+#: ../../source/tutorials/quickstart.rst:47
 msgid "conda-forge:"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:49
+#: ../../source/tutorials/quickstart.rst:53
 #, fuzzy
 msgid "Nix:"
 msgstr "Með Nix:"
 
-#: ../../source/tutorials/quickstart.rst:55
+#: ../../source/tutorials/quickstart.rst:59
 msgid ""
 "The crate is ``snapper-fmt`` on all registries. Each install ships two CLI "
 "names for the same program: ``snapper`` and ``snapper-fmt``. If `openSUSE "
@@ -65,43 +74,46 @@ msgid ""
 "already owns ``/usr/bin/snapper``, call this formatter as ``snapper-fmt``."
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:62
+#: ../../source/tutorials/quickstart.rst:66
 msgid "Basic usage"
 msgstr "Grunnnotkun"
 
-#: ../../source/tutorials/quickstart.rst:64
+#: ../../source/tutorials/quickstart.rst:68
 msgid "Format a file, printing to stdout:"
 msgstr "Sníða skrá, prenta á stdout:"
 
-#: ../../source/tutorials/quickstart.rst:70
+#: ../../source/tutorials/quickstart.rst:74
 msgid "Format in place:"
 msgstr "Sníða á staðnum:"
 
-#: ../../source/tutorials/quickstart.rst:76
+#: ../../source/tutorials/quickstart.rst:80
 msgid "Pipe through stdin (for editor integration):"
 msgstr "Sigta í gegnum stdin (fyrir samþættingu við ritil):"
 
-#: ../../source/tutorials/quickstart.rst:82
+#: ../../source/tutorials/quickstart.rst:86
 msgid ""
-"The CLI uses pandoc (auto FFI, then CLI) when an FFI writer or ``pandoc`` on "
-"``PATH`` is available. Otherwise it keeps the native line parsers (no "
-"error). Pass ``--native`` to force today's parsers. Pass ``--use-pandoc`` to "
-"require pandoc (error if missing). Editors, wasm, and LSP stay native."
+"The CLI uses the native line parsers unless ``--use-pandoc`` is set or "
+"``.snapperrc.toml`` sets ``use_pandoc = true``. ``--native`` is accepted and "
+"selects those same parsers. ``--use-pandoc`` requires pandoc (error if "
+"missing). Markdown on that path is read and written as ``gfm``. A render "
+"mismatch leaves the input unchanged and warns on stderr. A list item or "
+"blockquote at the end of the file still splits when the final newline is "
+"missing. Editors, wasm, and LSP stay native."
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:91
+#: ../../source/tutorials/quickstart.rst:97
 msgid "What it does"
 msgstr "Hvað gerir það"
 
-#: ../../source/tutorials/quickstart.rst:93
+#: ../../source/tutorials/quickstart.rst:99
 msgid "Given a paragraph like this:"
 msgstr "Fyrir málsgrein eins og þessa:"
 
-#: ../../source/tutorials/quickstart.rst:99
+#: ../../source/tutorials/quickstart.rst:105
 msgid "``snapper`` produces:"
 msgstr "``snapper`` framleiðir:"
 
-#: ../../source/tutorials/quickstart.rst:107
+#: ../../source/tutorials/quickstart.rst:113
 msgid ""
 "Each sentence occupies its own line. Tables, drawers, math environments, and "
 "front matter pass through unchanged. Source blocks are code regions: fences "
@@ -109,39 +121,61 @@ msgid ""
 "config references)."
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:114
+#: ../../source/tutorials/quickstart.rst:120
 msgid "Format detection"
 msgstr "Sniðgreining"
 
-#: ../../source/tutorials/quickstart.rst:116
+#: ../../source/tutorials/quickstart.rst:122
 msgid "``snapper`` auto-detects the format from the file extension:"
 msgstr "``snapper`` sjálfgreinir sniðið frá skráarendingu:"
 
-#: ../../source/tutorials/quickstart.rst:118
+#: ../../source/tutorials/quickstart.rst:124
 msgid "``.org`` -- Org-mode"
 msgstr "``.org`` -- Org-mode"
 
-#: ../../source/tutorials/quickstart.rst:120
+#: ../../source/tutorials/quickstart.rst:126
 msgid "``.tex``, ``.latex`` -- LaTeX"
 msgstr "``.tex``, ``.latex`` -- LaTeX"
 
-#: ../../source/tutorials/quickstart.rst:122
+#: ../../source/tutorials/quickstart.rst:128
 msgid "``.md``, ``.markdown`` -- Markdown"
 msgstr "``.md``, ``.markdown`` -- Markdown"
 
-#: ../../source/tutorials/quickstart.rst:124
-msgid "Everything else -- plaintext"
-msgstr "Allt annað -- ósniðinn texti"
+#: ../../source/tutorials/quickstart.rst:130
+#, fuzzy
+msgid "``.rst``, ``.rest`` -- reStructuredText"
+msgstr "``.tex``, ``.latex`` -- LaTeX"
 
-#: ../../source/tutorials/quickstart.rst:126
+#: ../../source/tutorials/quickstart.rst:132
+#, fuzzy
+msgid "``.typ``, ``.typst`` -- Typst"
+msgstr "``.tex``, ``.latex`` -- LaTeX"
+
+#: ../../source/tutorials/quickstart.rst:134
+#, fuzzy
+msgid "``.adoc``, ``.asciidoc`` -- AsciiDoc"
+msgstr "``.md``, ``.markdown`` -- Markdown"
+
+#: ../../source/tutorials/quickstart.rst:136
+#, fuzzy
+msgid "``.txt`` -- plaintext"
+msgstr "``.tex``, ``.latex`` -- LaTeX"
+
+#: ../../source/tutorials/quickstart.rst:138
+msgid ""
+"Unknown extensions (``.rs``, ``.py``, no extension) are refused unless ``--"
+"format`` is explicit."
+msgstr ""
+
+#: ../../source/tutorials/quickstart.rst:140
 msgid "Override with ``--format``:"
 msgstr "Hnekkja með ``--format``:"
 
-#: ../../source/tutorials/quickstart.rst:135
+#: ../../source/tutorials/quickstart.rst:149
 msgid "Sentence-level diff"
 msgstr "Setningamunur"
 
-#: ../../source/tutorials/quickstart.rst:137
+#: ../../source/tutorials/quickstart.rst:151
 msgid ""
 "Compare two versions of a file at the sentence level, ignoring whitespace "
 "reflow:"
@@ -149,7 +183,7 @@ msgstr ""
 "Berðu saman tvær útgáfur af skrá á setningastigi, án tillits til "
 "endurumbrots á bilum:"
 
-#: ../../source/tutorials/quickstart.rst:143
+#: ../../source/tutorials/quickstart.rst:157
 msgid ""
 "Only actual content changes appear. Reformatting (rewrapping) the same text "
 "produces zero diff. Useful for reviewing collaborator edits on shared papers."
@@ -158,15 +192,15 @@ msgstr ""
 "(endurumbrotsröðun) á sama texta skilar engum mun. Gagnlegt til að yfirfara "
 "breytingar samstarfsaðila á sameiginlegum greinum."
 
-#: ../../source/tutorials/quickstart.rst:150
+#: ../../source/tutorials/quickstart.rst:164
 msgid "Watch mode"
 msgstr "Fylgjast með"
 
-#: ../../source/tutorials/quickstart.rst:152
+#: ../../source/tutorials/quickstart.rst:166
 msgid "Auto-reformat files on save:"
 msgstr "Sjálfvirkt endurumbrot skráa við vistun:"
 
-#: ../../source/tutorials/quickstart.rst:158
+#: ../../source/tutorials/quickstart.rst:172
 msgid ""
 "Monitors files and runs ``--in-place`` on change (200ms debounce). Press "
 "Ctrl+C to stop."
@@ -174,15 +208,15 @@ msgstr ""
 "Fylgist með skrám og keyrir ``--in-place`` við breytingu (200ms tafir). Ýttu "
 "á Ctrl+C til að stöðva."
 
-#: ../../source/tutorials/quickstart.rst:164
+#: ../../source/tutorials/quickstart.rst:178
 msgid "Project setup"
 msgstr "Uppsetning verkefnis"
 
-#: ../../source/tutorials/quickstart.rst:166
+#: ../../source/tutorials/quickstart.rst:180
 msgid "Initialize snapper for a new project:"
 msgstr "Frumstilltu snapper fyrir nýtt verkefni:"
 
-#: ../../source/tutorials/quickstart.rst:172
+#: ../../source/tutorials/quickstart.rst:186
 msgid ""
 "Detects which formats exist and generates ``.snapperrc.toml``, "
 "``.gitattributes``, pre-commit config, and Apheleia snippets. Use ``--dry-"
@@ -192,36 +226,36 @@ msgstr ""
 "``.gitattributes``, pre-commit stillingar og Apheleia búta. Notaðu ``--dry-"
 "run`` til að forskoða."
 
-#: ../../source/tutorials/quickstart.rst:178
+#: ../../source/tutorials/quickstart.rst:192
 msgid "MCP server (AI assistants)"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:180
+#: ../../source/tutorials/quickstart.rst:194
 msgid ""
 "Published ``snapper`` / ``snapper-fmt`` binaries include the MCP server. "
 "Configure an MCP client to run the stdio command:"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:187
+#: ../../source/tutorials/quickstart.rst:201
 msgid ""
 "Agents should call this server or the ``snapper`` CLI instead of applying "
 "`sembr.org <https://sembr.org/>`_ / `sembr/skills <https://github.com/sembr/"
 "skills>`_ wrapping by hand."
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:189
+#: ../../source/tutorials/quickstart.rst:203
 msgid "From source with ``--no-default-features``, rebuild with MCP:"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:206
+#: ../../source/tutorials/quickstart.rst:220
 msgid "See `MCP Integration <../howto/mcp-integration.rst>`_ for details."
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:211
+#: ../../source/tutorials/quickstart.rst:225
 msgid "CI integration"
 msgstr "CI samþætting"
 
-#: ../../source/tutorials/quickstart.rst:213
+#: ../../source/tutorials/quickstart.rst:227
 msgid ""
 "Use ``--check`` mode to verify formatting without modifying files. Exits "
 "with code 1 if any file would change:"
@@ -229,77 +263,90 @@ msgstr ""
 "Notaðu ``--check`` stillingu til að staðfesta sníðmótun án þess að breyta "
 "skrám. Hættir með kóða 1 ef einhver skrá myndi breytast:"
 
-#: ../../source/tutorials/quickstart.rst:220
+#: ../../source/tutorials/quickstart.rst:234
 msgid "For GitHub Code Scanning, use SARIF output:"
 msgstr "Fyrir GitHub Code Scanning, notaðu SARIF úttak:"
 
-#: ../../source/tutorials/quickstart.rst:229
+#: ../../source/tutorials/quickstart.rst:243
 msgid "Pre-commit hook"
 msgstr "Pre-commit hook"
 
-#: ../../source/tutorials/quickstart.rst:231
+#: ../../source/tutorials/quickstart.rst:245
 msgid "Add to your ``.pre-commit-config.yaml``:"
 msgstr "Bættu við í ``.pre-commit-config.yaml``:"
 
-#: ../../source/tutorials/quickstart.rst:240
+#: ../../source/tutorials/quickstart.rst:254
 msgid ""
 "Runs ``snapper --in-place`` on ``\\*.org``, ``\\*.tex=/=*.latex``, ``\\*.md=/"
-"=*.markdown``, ``\\*.rst``, and ``\\*.txt`` (extension match; identify has "
-"no ``org`` type). Requires a Rust toolchain so pre-commit can build the hook "
-"from this repo."
+"=*.markdown``, ``\\*.rst``, ``\\*.typ=/=*.typst``, ``\\*.adoc=/"
+"=*.asciidoc``, and ``\\*.txt`` (extension match; identify has no ``org`` "
+"type). Requires a Rust toolchain so pre-commit can build the hook from this "
+"repo."
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:246
+#: ../../source/tutorials/quickstart.rst:260
 #, fuzzy
 msgid "Editor integration"
 msgstr "CI samþætting"
 
-#: ../../source/tutorials/quickstart.rst:251
+#: ../../source/tutorials/quickstart.rst:265
 msgid "VS Code"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:253
+#: ../../source/tutorials/quickstart.rst:267
 msgid ""
 "Install `TurtleTech.snapper <https://marketplace.visualstudio.com/items?"
 "itemName=TurtleTech.snapper>`_ from the Marketplace. Provides format-on-"
 "save, range formatting, diagnostics, and code actions out of the box."
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:259
+#: ../../source/tutorials/quickstart.rst:273
+msgid "Android"
+msgstr ""
+
+#: ../../source/tutorials/quickstart.rst:275
+msgid ""
+"Install `Snapper on Google Play <https://play.google.com/store/apps/details?"
+"id=us.turtletech.snapper>`_. Runs formatting on-device with no ads and no "
+"account, includes a text-selection menu action in other apps, and supports "
+"optional neural splitting and built-in Pandoc conversion."
+msgstr ""
+
+#: ../../source/tutorials/quickstart.rst:281
 msgid "Neovim"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:261
+#: ../../source/tutorials/quickstart.rst:283
 msgid ""
 "See the `snapper.nvim plugin <https://github.com/TurtleTech-ehf/snapper/tree/"
 "main/editors/nvim>`_ for full LSP integration, or use ``formatprg``:"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:270
+#: ../../source/tutorials/quickstart.rst:292
 msgid "Emacs (Apheleia)"
 msgstr "Emacs (Apheleia)"
 
-#: ../../source/tutorials/quickstart.rst:281
+#: ../../source/tutorials/quickstart.rst:303
 msgid "Obsidian"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:283
+#: ../../source/tutorials/quickstart.rst:305
 msgid ""
 "Development preview; not listed in Community Plugins. Use the source in "
 "``editors/obsidian`` for development builds."
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:289
+#: ../../source/tutorials/quickstart.rst:311
 msgid "Word"
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:291
+#: ../../source/tutorials/quickstart.rst:313
 msgid ""
 "Development preview; not published in AppSource. Use the source and "
 "sideloading instructions in ``editors/word``."
 msgstr ""
 
-#: ../../source/tutorials/quickstart.rst:294
+#: ../../source/tutorials/quickstart.rst:316
 msgid ""
 "See `Editor Integration <../howto/editor-integration.rst>`_ for Vim, Helix, "
 "eglot, conform.nvim, and other setups."
@@ -326,3 +373,6 @@ msgstr ""
 
 #~ msgid "This runs ``snapper`` on save for Org-mode buffers."
 #~ msgstr "Þetta keyrir ``snapper`` við vistun fyrir Org-mode minnissvæði."
+
+#~ msgid "Everything else -- plaintext"
+#~ msgstr "Allt annað -- ósniðinn texti"

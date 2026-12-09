@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: snapper \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-09 10:12-0500\n"
+"POT-Creation-Date: 2026-12-08 20:39-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: is <LL@li.org>\n"
@@ -78,9 +78,9 @@ msgid "Format text with semantic line breaks."
 msgstr ""
 
 #: ../../source/howto/mcp-integration.rst:67
-#: ../../source/howto/mcp-integration.rst:92
-#: ../../source/howto/mcp-integration.rst:105
-#: ../../source/howto/mcp-integration.rst:132
+#: ../../source/howto/mcp-integration.rst:95
+#: ../../source/howto/mcp-integration.rst:110
+#: ../../source/howto/mcp-integration.rst:137
 msgid "Parameters:"
 msgstr ""
 
@@ -91,7 +91,7 @@ msgstr ""
 #: ../../source/howto/mcp-integration.rst:71
 msgid ""
 "``format`` (string): Document format (\"org\", \"latex\", \"markdown\", "
-"\"rst\", \"plaintext\"; default: \"plaintext\")"
+"\"rst\", \"typst\", \"asciidoc\", \"plaintext\"; default: \"plaintext\")"
 msgstr ""
 
 #: ../../source/howto/mcp-integration.rst:73
@@ -125,82 +125,89 @@ msgid "detect\\ :sub:`format`"
 msgstr ""
 
 #: ../../source/howto/mcp-integration.rst:90
-msgid "Detect document format from text content using heuristics."
+msgid ""
+"Detect the document format. A recognized extension on ``path`` wins. "
+"Otherwise the text is scored over the whole document, outside a backtick "
+"fence that has a matching closer. A ``~`` line is not a fence."
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:94
+#: ../../source/howto/mcp-integration.rst:97
 msgid "``text`` (string, required): Text to analyze"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:96
-msgid "Returns the detected format string."
+#: ../../source/howto/mcp-integration.rst:99
+msgid "``path`` (string): Optional file path or name"
 msgstr ""
 
 #: ../../source/howto/mcp-integration.rst:101
+msgid "Returns one of: org, latex, markdown, rst, typst, asciidoc, plaintext."
+msgstr ""
+
+#: ../../source/howto/mcp-integration.rst:106
 msgid "check\\ :sub:`formatting`"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:103
+#: ../../source/howto/mcp-integration.rst:108
 msgid "Check text for semantic line break violations."
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:107
+#: ../../source/howto/mcp-integration.rst:112
 msgid "``text`` (string, required): Text to check"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:109
+#: ../../source/howto/mcp-integration.rst:114
 msgid "``format`` (string): Document format (default: \"plaintext\")"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:111
+#: ../../source/howto/mcp-integration.rst:116
 msgid ""
 "``max_width`` (integer): Maximum line width; also the ``long`` threshold "
 "when set (default: 0)"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:113
+#: ../../source/howto/mcp-integration.rst:118
 msgid ""
 "``clause_breaks`` (boolean): Same two-mode contract as ``format_text`` "
 "(default: false)"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:115
+#: ../../source/howto/mcp-integration.rst:120
 msgid "Returns:"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:117
+#: ../../source/howto/mcp-integration.rst:122
 msgid ""
 "``would_reformat`` (boolean): identical to CLI ``--check`` (formatted output "
 "differs from input)"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:119
+#: ../../source/howto/mcp-integration.rst:124
 msgid "``passed`` (boolean): ``not would_reformat``"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:121
+#: ../../source/howto/mcp-integration.rst:126
 msgid ""
 "``diagnostics`` (array): 1-indexed ``line`` / ``kind`` (``fused`` / "
 "``wrap`` / ``long``) / ``excerpt``"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:123
+#: ../../source/howto/mcp-integration.rst:128
 msgid "``violations`` (array): 1-indexed fused line numbers (compat)"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:128
+#: ../../source/howto/mcp-integration.rst:133
 msgid "split\\ :sub:`sentences`"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:130
+#: ../../source/howto/mcp-integration.rst:135
 msgid ""
 "Split text into individual sentences using Unicode-aware boundary detection."
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:134
+#: ../../source/howto/mcp-integration.rst:139
 msgid "``text`` (string, required): Text to split"
 msgstr ""
 
-#: ../../source/howto/mcp-integration.rst:136
+#: ../../source/howto/mcp-integration.rst:141
 msgid "Returns an array of sentence strings."
 msgstr ""
