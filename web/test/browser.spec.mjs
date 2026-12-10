@@ -194,6 +194,52 @@ test.describe("network audit", () => {
     await page.screenshot({ path: path.join(shotDir, "light.png") });
     await setTheme("dark");
     await page.screenshot({ path: path.join(shotDir, "dark.png") });
+
+    await page.setInputFiles("#open-file", {
+      name: "key.asc",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Hello world. Another sentence.\n"),
+    });
+    await expect(page.locator("#status")).toContainText("not a snapper format");
+
+    const storageState = await page.evaluate(() => ({
+      localKeys: Object.keys(localStorage),
+      theme: localStorage.getItem("snapper-theme"),
+      sessionLen: sessionStorage.length,
+      cookie: document.cookie,
+      search: window.location.search,
+      hash: window.location.hash,
+    }));
+    expect(storageState.localKeys).toEqual(["snapper-theme"]);
+    expect(["light", "dark"]).toContain(storageState.theme);
+    expect(storageState.sessionLen).toBe(0);
+    expect(storageState.cookie).toBe("");
+    expect(storageState.search).toBe("");
+    expect(storageState.hash).toBe("");
+
+    expect(records.length).toBe(before);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("page still loads and formats when storage is blocked", async ({ page, baseURL }) => {
+    const origin = new URL(baseURL).origin;
+    const phase = { current: "load" };
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        get() {
+          throw new DOMException("Access is denied for this document.", "SecurityError");
+        },
+      });
+    });
+    await arm(page, origin, phase);
+    await page.goto("/");
+    await expect(page.locator("#status")).toContainText("Ready");
+    phase.current = "format";
+    const before = records.length;
+    await page.locator("#source").fill("First sentence. Second sentence.");
+    await page.getByRole("button", { name: "Format" }).click();
+    await expect(page.locator("#output")).toHaveValue("First sentence.\nSecond sentence.");
+    await page.locator("#theme").click();
     expect(records.length).toBe(before);
     expect(consoleErrors).toEqual([]);
   });

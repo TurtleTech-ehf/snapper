@@ -30,7 +30,12 @@ function paintThemeButton() {
 }
 
 function initTheme() {
-  const stored = localStorage.getItem("snapper-theme");
+  let stored = null;
+  try {
+    stored = localStorage.getItem("snapper-theme");
+  } catch {
+    stored = null;
+  }
   if (stored === "light" || stored === "dark") {
     root.dataset.theme = stored;
   }
@@ -40,7 +45,11 @@ function initTheme() {
 themeBtn.addEventListener("click", () => {
   const next = themeIsDark() ? "light" : "dark";
   root.dataset.theme = next;
-  localStorage.setItem("snapper-theme", next);
+  try {
+    localStorage.setItem("snapper-theme", next);
+  } catch {
+    // Storage may be disabled; keep the in-memory theme choice.
+  }
   paintThemeButton();
 });
 
@@ -82,7 +91,10 @@ function lineCount(text) {
   return body.split("\n").length;
 }
 
-function formatNow() {
+let timer = 0;
+
+function formatNow(note = "") {
+  window.clearTimeout(timer);
   if (!ready) return;
   const input = source.value;
   const config = readConfig();
@@ -92,7 +104,8 @@ function formatNow() {
       ? formatRange(input, config, range.start, range.end)
       : formatText(input, config);
     output.value = formatted;
-    status.textContent = `Formatted. ${lineCount(formatted)} lines.`;
+    const summary = `Formatted. ${lineCount(formatted)} lines.`;
+    status.textContent = note ? `${note} ${summary}` : summary;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     status.textContent = `Could not format. ${message}`;
@@ -101,20 +114,20 @@ function formatNow() {
   }
 }
 
-let timer = 0;
 source.addEventListener("input", () => {
   window.clearTimeout(timer);
-  timer = window.setTimeout(formatNow, 200);
+  timer = window.setTimeout(() => formatNow(), 200);
 });
 
 for (const id of ["format", "max-width", "lang", "range", "abbreviations", "clause-breaks", "lowercase-starts"]) {
-  document.querySelector(`#${id}`).addEventListener("change", formatNow);
+  document.querySelector(`#${id}`).addEventListener("change", () => formatNow());
 }
 
-formatBtn.addEventListener("click", formatNow);
+formatBtn.addEventListener("click", () => formatNow());
 
 document.querySelector("#open-file").addEventListener("change", async (event) => {
-  const file = event.target.files && event.target.files[0];
+  const inputEl = event.target;
+  const file = inputEl.files && inputEl.files[0];
   if (!file) return;
   if (!ready) {
     status.textContent = "The formatter is still loading.";
@@ -122,14 +135,16 @@ document.querySelector("#open-file").addEventListener("change", async (event) =>
   }
   openedName = file.name;
   source.value = await file.text();
+  inputEl.value = "";
   const detected = detectFormat(file.name);
+  let note;
   if (detected === undefined || detected === null) {
-    status.textContent = "That extension is not a snapper format. The format menu was left as it is.";
+    note = "That extension is not a snapper format. The format menu was left as it is.";
   } else {
     formatSelect.value = String(detected);
-    status.textContent = `Opened ${file.name}.`;
+    note = `Opened ${file.name}.`;
   }
-  formatNow();
+  formatNow(note);
 });
 
 document.querySelector("#copy-btn").addEventListener("click", async () => {
@@ -150,8 +165,10 @@ document.querySelector("#download-btn").addEventListener("click", () => {
   const link = document.createElement("a");
   link.href = url;
   link.download = name || "formatted.txt";
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   status.textContent = "Downloaded.";
 });
 
