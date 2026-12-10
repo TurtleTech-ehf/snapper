@@ -19,6 +19,10 @@ export interface FormatOptions {
   lang?: string;
   /** Extra project-specific abbreviations. */
   extraAbbreviations?: string[];
+  /** Same as `--clause-breaks`. */
+  clauseBreaks?: boolean;
+  /** Same as `--lowercase-starts`. */
+  lowercaseStarts?: boolean;
   /** Path the ignore globs are matched against. */
   path?: string;
   /** Globs that leave the text unchanged, same as a CLI ignore rule. */

@@ -296,3 +296,6 @@ mod sentence_delim_props;
 mod snapper_19jf;
 #[path = "typst_format.rs"]
 mod typst_format;
+#[cfg(all(feature = "wasm", feature = "cli"))]
+#[path = "wasm_cli_parity.rs"]
+mod wasm_cli_parity;

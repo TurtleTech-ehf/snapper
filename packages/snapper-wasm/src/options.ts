@@ -11,6 +11,8 @@ export interface WasmConfigLike {
   set_max_width: (width: number) => void;
   set_lang: (lang: string) => void;
   add_abbreviation: (abbrev: string) => void;
+  set_clause_breaks: (enabled: boolean) => void;
+  set_lowercase_starts: (enabled: boolean) => void;
   set_path: (path: string) => void;
   add_ignore: (pattern: string) => void;
 }
@@ -34,6 +36,12 @@ export function applyFormatOptions(
     for (const abbrev of options.extraAbbreviations) {
       config.add_abbreviation(abbrev);
     }
+  }
+  if (options.clauseBreaks !== undefined) {
+    config.set_clause_breaks(options.clauseBreaks);
+  }
+  if (options.lowercaseStarts !== undefined) {
+    config.set_lowercase_starts(options.lowercaseStarts);
   }
   if (options.path !== undefined) {
     config.set_path(options.path);

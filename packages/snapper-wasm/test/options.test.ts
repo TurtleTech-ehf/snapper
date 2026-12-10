@@ -34,6 +34,8 @@ test("applyFormatOptions forwards path and ignore", () => {
       set_max_width() {},
       set_lang() {},
       add_abbreviation() {},
+      set_clause_breaks() {},
+      set_lowercase_starts() {},
       set_path(path: string) {
         calls.push(`path:${path}`);
       },
@@ -58,6 +60,8 @@ test("applyFormatOptions leaves path and ignore alone when they are omitted", ()
       set_max_width() {},
       set_lang() {},
       add_abbreviation() {},
+      set_clause_breaks() {},
+      set_lowercase_starts() {},
       set_path(path: string) {
         calls.push(`path:${path}`);
       },
@@ -68,6 +72,28 @@ test("applyFormatOptions leaves path and ignore alone when they are omitted", ()
     { maxWidth: 72 },
   );
   assert.deepEqual(calls, []);
+});
+
+test("applyFormatOptions forwards clause breaks and lowercase starts", () => {
+  const calls: string[] = [];
+  applyFormatOptions(
+    {
+      set_format() {},
+      set_max_width() {},
+      set_lang() {},
+      add_abbreviation() {},
+      set_clause_breaks(enabled: boolean) {
+        calls.push(`clause:${enabled}`);
+      },
+      set_lowercase_starts(enabled: boolean) {
+        calls.push(`lower:${enabled}`);
+      },
+      set_path() {},
+      add_ignore() {},
+    },
+    { clauseBreaks: true, lowercaseStarts: false },
+  );
+  assert.deepEqual(calls, ["clause:true", "lower:false"]);
 });
 
 test("normalizeDetectedFormat is null when the extension is refused", () => {
