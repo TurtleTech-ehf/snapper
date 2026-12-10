@@ -11,40 +11,49 @@ From the repository root:
 
     bash web/build.sh
 
-The script compiles the library with `--no-default-features --features wasm` and writes `web/dist/`.
-That directory is gitignored, as is `web/pkg/`.
-Do not commit the `.wasm` file.
-Nothing in `web/dist/` is fetched from a third party at build time beyond compiling this repository.
+The script compiles two WebAssembly builds.
+The first uses the `wasm` feature and is the default splitter.
+The second uses the `wasm` and `wasm-neural` features and is the neural splitter.
+It also downloads the English, German, and French nnsplit models from commit `12d648ff9d48224c42b9e62400b934f042f77160` and checks the sha256 sums in `web/model-pins.txt`.
+That commit is the tree named by the model list in the nnsplit 0.5.9 crate, which is the crate this repository links.
+The script writes `web/dist/`.
+That directory is gitignored, as are `web/pkg/`, `web/pkg-neural/`, and `web/models/`.
+Do not commit the wasm files or the model files.
+
+The model files are the only downloaded bytes copied into `web/dist/`.
+The wasm files are compiled from this repository.
 
 ## Test
 
-Build first, and have a debug `snapper` binary at `target/debug/snapper` (`cargo build --bin snapper`).
+Build first, and have a debug `snapper` binary at `target/debug/snapper`.
 Then:
 
     cd web && npm ci && npx playwright install chromium && npm test
 
-`npm test` checks the page source, checks the WebAssembly package against the CLI on fixtures, and runs a headless browser.
-The browser test blocks every request that is not a same-origin GET of a page file, and it formats sample text while offline.
+`npm test` checks the page source, checks both WebAssembly packages against the CLI on fixtures, and runs a headless browser.
+The browser test blocks every request that is not a same-origin GET of a page file.
+Formatting sample text makes no requests.
+Turning on neural mode may GET the neural wasm file and the model from this origin.
+Formatting after that model is loaded makes no requests, including while offline.
 
 ## What the page uses
 
-The page calls the same `format_text` path as the CLI, through the `wasm` feature and wasm-bindgen.
+The page calls the same `format_text` path as the command line, through the `wasm` feature and wasm-bindgen.
 This repository has no Cap'n Proto schema, so capnp-ts is not used.
-A JavaScript reimplementation would not stay identical to the CLI.
+A JavaScript reimplementation would not stay identical to the command line.
 
-The `wasm` build is deterministic: Unicode sentence boundaries and the abbreviation tables.
-`--clause-breaks`, `--lowercase-starts`, `--max-width`, `--lang`, `--range`, and `extra_abbreviations` are on the page.
-`--lang` selects the abbreviation table (`en`, `de`, `fr`, `is`, `pl`), matching the CLI when `--neural` is off.
+The default build is the deterministic splitter: Unicode sentence boundaries and the abbreviation tables.
+The page has clause breaks, lowercase starts, max width, language, a line range, and extra abbreviations.
+The language menu selects the abbreviation table (`en`, `de`, `fr`, `is`, `pl`), matching the command line when neural mode is off.
 
-Neural mode is not on the page.
-`--neural` loads an nnsplit model through `tract`.
-`NNSplit::load` downloads that model into `~/.cache/nnsplit/` on first use.
-The page is only allowed to read files from its own origin, and this repository does not publish that model as a static file.
-The loader also needs a filesystem cache, which `wasm32-unknown-unknown` does not have.
-A second engine such as onnxruntime-web might diverge from the CLI and would require bundling a weight file.
-The CLI default is already the deterministic splitter. The page matches that default.
+Neural mode uses the same tract runtime as the command line neural option, compiled to a second wasm file.
+The page loads that file and the ONNX model from its own origin when you turn neural mode on.
+The default page does not include them, so the first load stays smaller.
+onnxruntime for the web is a different runtime and a much larger download, so the page does not use it.
+Published nnsplit models exist for `en`, `de`, and `fr`.
+`is` and `pl` keep the abbreviation tables, and neural mode tells you no model is published for them.
 
-Pandoc and `--format-code` are not on the page. Both need other programs.
+Pandoc and code formatting are not on the page. Both need other programs.
 
 ## Content security policy
 
@@ -69,24 +78,34 @@ form-action 'none'
 frame-src 'none'
 ```
 
-The `connect-src 'self'` directive allows the wasm-bindgen glue to load `snapper_fmt_bg.wasm` with `fetch`.
-That request is a GET of a file produced by the build. `connect-src 'none'` would stop the page from starting.
-No other connection is made.
-
-The `script-src` directive includes `'wasm-unsafe-eval'` because Chromium will not compile WebAssembly under a policy that lacks it.
+`connect-src 'self'` allows the wasm-bindgen glue to load its `.wasm` file, and it allows neural mode to load the model.
+Those requests are GETs of files produced by the build.
+`script-src` includes `'wasm-unsafe-eval'` because Chromium will not compile WebAssembly under a policy that lacks it.
 That keyword does not allow `eval` of JavaScript. The page uses no inline script, and styles live in `app.css`.
 
-The service worker caches those same page files (`index.html`, `app.css`, `app.js`, and the WebAssembly assets) and handles only same-origin GET requests.
+The service worker caches the page shell (`index.html`, `app.css`, `app.js`, and the default WebAssembly assets) when it installs.
+It caches the neural wasm file and the model when those are requested.
+It handles only same-origin GET requests.
 After the first load, formatting still works with the network off.
+After the neural model has been loaded once, a later visit can turn neural mode on with the network off.
 Reloading while offline uses the cache.
 
 ## Host the files
 
 Serve `web/dist/` as static files over HTTPS from the target host.
 Send the headers in `_headers` (Cloudflare Pages reads that file) or the nginx snippet.
+GitHub Pages serves the files from the artifact and applies the policy in the meta tag. It does not read `_headers`.
 Set the `Content-Type` header for `.wasm` files to `application/wasm`.
 Keep scripts and fonts off third-party hosts, and omit accounts, form endpoints, and analytics.
 Relative links and a directory-scoped service worker allow serving `web/dist/` from a subpath.
+
+`.github/workflows/pages.yml` builds this directory from `develop` and from `main`, and uploads it for GitHub Pages.
+`main` is the branch the other workflows treat as the release branch.
+`develop` is included because that is where this page is maintained before it is merged.
+The workflow does not change repository settings.
+In the repository settings, set the Pages source to GitHub Actions.
+For the hostname `app.snapper.turtletech.us`, add a DNS CNAME record for `app.snapper` that points at `turtletech-ehf.github.io`.
+The build writes that hostname into `web/dist/CNAME`.
 
 Deploying this page copies `web/dist/` onto a static host with the headers above.
 No server process is required.

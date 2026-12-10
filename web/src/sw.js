@@ -1,4 +1,4 @@
-const CACHE = "snapper-web-v1";
+const CACHE = "snapper-web-v2";
 const FILES = [
   "",
   "index.html",
@@ -10,18 +10,35 @@ const FILES = [
   "sw.js",
 ];
 
+const NEURAL = new Set([
+  "snapper_neural.js",
+  "snapper_neural_bg.wasm",
+  "models/en.onnx",
+  "models/de.onnx",
+  "models/fr.onnx",
+]);
+
 function scopeUrl(file) {
   return new URL(file, self.registration.scope);
 }
 
-function isAsset(url) {
+function relativePath(url) {
   const scope = new URL(self.registration.scope);
   if (url.origin !== scope.origin || url.search || url.username || url.password) {
-    return false;
+    return null;
   }
-  if (!url.pathname.startsWith(scope.pathname)) return false;
+  if (!url.pathname.startsWith(scope.pathname)) return null;
   const rel = url.pathname.slice(scope.pathname.length);
+  if (rel.includes("..")) return null;
+  return rel;
+}
+
+function isShell(rel) {
   return rel === "" || rel === "index.html" || FILES.includes(rel);
+}
+
+function isNeuralAsset(rel) {
+  return NEURAL.has(rel) || rel.startsWith("snippets/");
 }
 
 self.addEventListener("install", (event) => {
@@ -42,26 +59,48 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function networkFirst(request) {
+  const cache = await caches.open(CACHE);
+  try {
+    const fresh = await fetch(request);
+    if (fresh.ok) await cache.put(request, fresh.clone());
+    return fresh;
+  } catch {
+    const hit = await cache.match(request);
+    if (hit) return hit;
+    return new Response("Offline, and this file is not cached.", {
+      status: 503,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE);
+  const hit = await cache.match(request);
+  if (hit) return hit;
+  try {
+    const fresh = await fetch(request);
+    if (fresh.ok) await cache.put(request, fresh.clone());
+    return fresh;
+  } catch {
+    return new Response("Offline, and this file is not cached.", {
+      status: 503,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
-  const url = new URL(request.url);
-  if (!isAsset(url)) return;
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(CACHE);
-      try {
-        const fresh = await fetch(request);
-        if (fresh.ok) await cache.put(request, fresh.clone());
-        return fresh;
-      } catch {
-        const hit = await cache.match(request);
-        if (hit) return hit;
-        return new Response("Offline, and this file is not cached.", {
-          status: 503,
-          headers: { "Content-Type": "text/plain; charset=utf-8" },
-        });
-      }
-    })(),
-  );
+  const rel = relativePath(new URL(request.url));
+  if (rel == null) return;
+  if (isShell(rel)) {
+    event.respondWith(networkFirst(request));
+    return;
+  }
+  if (isNeuralAsset(rel)) {
+    event.respondWith(cacheFirst(request));
+  }
 });

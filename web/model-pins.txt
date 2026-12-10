@@ -1,0 +1,6 @@
+# nnsplit 0.5.9 models.
+# Commit 12d648ff9d48224c42b9e62400b934f042f77160 is the tag that models.csv in crate 0.5.9 names.
+# fetch-models.sh downloads <commit>/models/<lang>/model.onnx and checks these sums.
+en af3b2f98a5964501e270d6ef34caec17da6b112fe24a20d0d09b155de822d73e
+de 7343badf2b14e295af702c766aba9c35e20254773ab0246ddcec71a63c8f2cfc
+fr 39ee404f120d9a6f4bf9886b33297d7e4e86f94fb7722432f8ce901b387293d2

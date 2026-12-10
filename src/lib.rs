@@ -248,33 +248,50 @@ where
 /// Build the appropriate sentence splitter from config.
 pub fn build_splitter(config: &FormatConfig) -> Result<Box<dyn SentenceSplitter>> {
     if config.use_neural {
-        #[cfg(feature = "neural")]
+        #[cfg(all(feature = "wasm-neural", target_arch = "wasm32"))]
         {
-            let neural = if let Some(ref path) = config.neural_model_path {
-                sentence::neural::NeuralSentenceSplitter::from_path_with_extras(
-                    path,
-                    &config.neural_lang,
-                    &config.extra_abbreviations,
-                )
-            } else {
-                sentence::neural::NeuralSentenceSplitter::with_extras(
-                    &config.neural_lang,
-                    &config.extra_abbreviations,
-                )
-            };
-            Ok(Box::new(
+            let neural = sentence::neural::splitter_from_installed(
+                &config.neural_lang,
+                &config.extra_abbreviations,
+            )
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+            return Ok(Box::new(
                 neural
-                    .map_err(|e| anyhow::anyhow!("{e}"))?
                     .with_format(config.format)
                     .with_verbatim_commands(config.latex_verbatim_commands.clone())
                     .with_lowercase_starts(config.lowercase_starts),
-            ))
+            ));
         }
-        #[cfg(not(feature = "neural"))]
+        #[cfg(not(all(feature = "wasm-neural", target_arch = "wasm32")))]
         {
-            Err(anyhow::anyhow!(
-                "neural sentence splitting requires the 'neural' feature"
-            ))
+            #[cfg(feature = "neural")]
+            {
+                let neural = if let Some(ref path) = config.neural_model_path {
+                    sentence::neural::NeuralSentenceSplitter::from_path_with_extras(
+                        path,
+                        &config.neural_lang,
+                        &config.extra_abbreviations,
+                    )
+                } else {
+                    sentence::neural::NeuralSentenceSplitter::with_extras(
+                        &config.neural_lang,
+                        &config.extra_abbreviations,
+                    )
+                };
+                Ok(Box::new(
+                    neural
+                        .map_err(|e| anyhow::anyhow!("{e}"))?
+                        .with_format(config.format)
+                        .with_verbatim_commands(config.latex_verbatim_commands.clone())
+                        .with_lowercase_starts(config.lowercase_starts),
+                ))
+            }
+            #[cfg(not(feature = "neural"))]
+            {
+                Err(anyhow::anyhow!(
+                    "neural sentence splitting requires the 'neural' feature"
+                ))
+            }
         }
     } else {
         Ok(Box::new(

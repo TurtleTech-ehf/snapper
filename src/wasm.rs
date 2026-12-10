@@ -144,8 +144,10 @@ impl WasmConfig {
         FormatConfig {
             format: self.format.into(),
             max_width: self.max_width,
-            // Neural mode downloads an nnsplit model. This build never does that.
-            use_neural: false,
+            // The default wasm build stays on the deterministic splitter.
+            // wasm-neural formats with a model the page already loaded
+            // from this origin. That build does not download anything.
+            use_neural: cfg!(feature = "wasm-neural"),
             neural_lang: self.lang.clone(),
             neural_model_path: None,
             extra_abbreviations: self.extra_abbreviations.clone(),
@@ -200,6 +202,17 @@ pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// Install an nnsplit ONNX model for later `formatText` calls.
+///
+/// `lang` is the abbreviation-table language that must match the model
+/// (`en`, `de`, or `fr` for the published nnsplit models).
+#[cfg(feature = "wasm-neural")]
+#[wasm_bindgen(js_name = "loadNeuralModel")]
+pub fn load_neural_model(bytes: &[u8], lang: &str) -> Result<(), JsError> {
+    crate::sentence::neural::install_onnx_model(bytes, lang)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,7 +237,7 @@ mod tests {
 
     fn library_output(input: &str, config: &WasmConfig) -> String {
         let fc = config.to_format_config();
-        assert!(!fc.use_neural);
+        assert_eq!(fc.use_neural, cfg!(feature = "wasm-neural"));
         crate::format_text(input, &fc).expect("library format")
     }
 

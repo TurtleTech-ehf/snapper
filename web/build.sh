@@ -15,6 +15,8 @@ fi
 # Keep the wasm32 artifacts out of the host target directory.
 export CARGO_TARGET_DIR="${SNAPPER_WASM_TARGET_DIR:-$web/.wasm-target}"
 
+bash "$web/fetch-models.sh"
+
 wasm-pack build \
   --target web \
   --out-dir "$web/pkg" \
@@ -23,6 +25,15 @@ wasm-pack build \
   --locked \
   --no-default-features \
   --features wasm
+
+wasm-pack build \
+  --target web \
+  --out-dir "$web/pkg-neural" \
+  --out-name snapper_neural \
+  -- \
+  --locked \
+  --no-default-features \
+  --features wasm,wasm-neural
 
 if command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -Oz --all-features "$web/pkg/snapper_fmt_bg.wasm" -o "$web/pkg/snapper_fmt_bg.wasm"
@@ -37,11 +48,21 @@ sed "s|__CSP__|${csp}|g" "$web/src/index.html" > "$dist/index.html"
 
 cp "$web/src/app.js" "$web/src/app.css" "$web/src/sw.js" "$web/src/favicon.svg" "$dist/"
 cp "$web/pkg/snapper_fmt.js" "$web/pkg/snapper_fmt_bg.wasm" "$dist/"
+cp "$web/pkg-neural/snapper_neural.js" "$web/pkg-neural/snapper_neural_bg.wasm" "$dist/"
 
-if [[ -d "$web/pkg/snippets" ]]; then
-  mkdir -p "$dist/snippets"
-  cp -a "$web/pkg/snippets/." "$dist/snippets/"
-fi
+mkdir -p "$dist/models"
+cp "$web/models/"*.onnx "$dist/models/"
+printf '%s\n' "app.snapper.turtletech.us" > "$dist/CNAME"
+
+copy_snippets() {
+  local src="$1"
+  if [[ -d "$src" ]]; then
+    mkdir -p "$dist/snippets"
+    cp -a "$src/." "$dist/snippets/"
+  fi
+}
+copy_snippets "$web/pkg/snippets"
+copy_snippets "$web/pkg-neural/snippets"
 
 {
   echo "/*"
@@ -104,10 +125,32 @@ for path in sorted(p for p in dist.rglob("*") if p.is_file()):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     rows.append(f"{digest}  {path.relative_to(dist)}")
 (dist / "SHA256SUMS").write_text("\n".join(rows) + "\n")
-print(f"wasm bytes: {(dist / 'snapper_fmt_bg.wasm').stat().st_size}")
-print(f"glue bytes: {(dist / 'snapper_fmt.js').stat().st_size}")
-print(f"app.js bytes: {(dist / 'app.js').stat().st_size}")
-print(f"app.css bytes: {(dist / 'app.css').stat().st_size}")
+def size(name):
+    return (dist / name).stat().st_size
+
+default_names = [
+    "index.html",
+    "app.css",
+    "app.js",
+    "favicon.svg",
+    "sw.js",
+    "snapper_fmt.js",
+    "snapper_fmt_bg.wasm",
+]
+neural_names = [
+    "snapper_neural.js",
+    "snapper_neural_bg.wasm",
+    "models/en.onnx",
+]
+print(f"wasm bytes: {size('snapper_fmt_bg.wasm')}")
+print(f"glue bytes: {size('snapper_fmt.js')}")
+print(f"neural wasm bytes: {size('snapper_neural_bg.wasm')}")
+print(f"neural glue bytes: {size('snapper_neural.js')}")
+print(f"en model bytes: {size('models/en.onnx')}")
+print(f"app.js bytes: {size('app.js')}")
+print(f"app.css bytes: {size('app.css')}")
+print("default first load bytes:", sum(size(name) for name in default_names))
+print("neural extra bytes:", sum(size(name) for name in neural_names))
 PY
 
 # The favicon's xmlns is an XML namespace, not a request.

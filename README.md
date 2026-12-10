@@ -358,8 +358,8 @@ Build it with `web/build.sh`.
 The files land in `web/dist/`, which is not committed.
 Host that directory as static files.
 Text typed into the page stays in the browser.
-The page uses the deterministic splitter.
-The optional neural model is not included.
+The page opens on the default splitter.
+Neural mode loads the same model the command line uses, from files on that site, and only after you turn it on.
 See `web/README.md`.
 
 

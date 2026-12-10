@@ -3,7 +3,7 @@ name: Web
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [develop, main]
     paths:
       - "web/**"
       - "src/**"
@@ -15,7 +15,7 @@ on:
       - "Cargo.lock"
       - ".github/workflows/web.yml"
   pull_request:
-    branches: [main]
+    branches: [develop, main]
     paths:
       - "web/**"
       - "src/**"

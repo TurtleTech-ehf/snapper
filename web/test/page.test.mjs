@@ -30,11 +30,15 @@ test("the built page carries the content security policy", () => {
   assert.ok(headers.includes("Referrer-Policy: no-referrer"));
 });
 
-test("page script does not call the network", () => {
+test("page script only fetches same-origin files", () => {
   const app = fs.readFileSync(path.join(web, "src", "app.js"), "utf8");
-  for (const banned of ["fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource"]) {
+  for (const banned of ["XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "http://", "https://"]) {
     assert.equal(app.includes(banned), false, banned);
   }
+  assert.match(app, /fetch\(url\.href\)/);
+  assert.match(app, /new URL\(rel, document\.baseURI\)/);
+  assert.match(app, /url\.origin !== location\.origin/);
+  assert.match(app, /import\("\.\/snapper_neural\.js"\)/);
   assert.match(app, /localStorage\.setItem\(\s*"snapper-theme"/);
   const sets = app.match(/localStorage\.setItem/g) || [];
   assert.equal(sets.length, 1);
@@ -43,6 +47,7 @@ test("page script does not call the network", () => {
   for (const banned of ["XMLHttpRequest", "WebSocket", "sendBeacon", "http://", "https://"]) {
     assert.equal(worker.includes(banned), false, banned);
   }
+  assert.match(worker, /models\/en\.onnx/);
 });
 
 test("dist text files do not name another origin", () => {
@@ -53,6 +58,28 @@ test("dist text files do not name another origin", () => {
   }
   const svg = read("favicon.svg").replace('xmlns="http://www.w3.org/2000/svg"', "");
   assert.equal(/https?:\/\//.test(svg), false, "favicon.svg");
+});
+
+test("the built site names the pages hostname and the pinned models", () => {
+  assert.equal(read("CNAME").trim(), "app.snapper.turtletech.us");
+  const pins = fs.readFileSync(path.join(web, "model-pins.txt"), "utf8");
+  const wanted = new Map();
+  for (const line of pins.split("\n")) {
+    if (!line || line.startsWith("#")) continue;
+    const [lang, hash] = line.trim().split(/\s+/);
+    wanted.set(lang, hash);
+  }
+  assert.deepEqual([...wanted.keys()].sort(), ["de", "en", "fr"]);
+  for (const [lang, hash] of wanted) {
+    const file = path.join(dist, "models", `${lang}.onnx`);
+    const digest = createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+    assert.equal(digest, hash, lang);
+  }
+  const fetchScript = fs.readFileSync(path.join(web, "fetch-models.sh"), "utf8");
+  assert.match(
+    fetchScript,
+    /https:\/\/raw\.githubusercontent\.com\/bminixhofer\/nnsplit\/12d648ff9d48224c42b9e62400b934f042f77160\/models/,
+  );
 });
 
 test("the copied wasm matches the wasm-pack output", () => {
@@ -66,4 +93,12 @@ test("the copied wasm matches the wasm-pack output", () => {
     hash(path.join(web, "pkg", "snapper_fmt.js")),
   );
   assert.ok(fs.statSync(path.join(dist, "snapper_fmt_bg.wasm")).size > 0);
+  assert.equal(
+    hash(path.join(dist, "snapper_neural_bg.wasm")),
+    hash(path.join(web, "pkg-neural", "snapper_neural_bg.wasm")),
+  );
+  assert.equal(
+    hash(path.join(dist, "snapper_neural.js")),
+    hash(path.join(web, "pkg-neural", "snapper_neural.js")),
+  );
 });

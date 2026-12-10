@@ -1,4 +1,4 @@
-#[cfg(feature = "neural")]
+#[cfg(any(feature = "neural", feature = "wasm-neural"))]
 pub mod neural;
 pub mod unicode;
 

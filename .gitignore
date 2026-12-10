@@ -39,6 +39,8 @@ packages/snapper-wasm/node_modules/
 # Browser page. dist/ is already ignored. The wasm build is produced, not committed.
 web/node_modules/
 web/pkg/
+web/pkg-neural/
+web/models/
 web/.wasm-target/
 web/test-results/
 web/playwright-report/

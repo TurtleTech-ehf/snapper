@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,10 +24,16 @@ const ALLOWED = new Set([
   "/favicon.ico",
   "/snapper_fmt.js",
   "/snapper_fmt_bg.wasm",
+  "/snapper_neural.js",
+  "/snapper_neural_bg.wasm",
+  "/models/en.onnx",
+  "/models/de.onnx",
+  "/models/fr.onnx",
   "/sw.js",
 ]);
 
 const records = [];
+const responses = [];
 const consoleErrors = [];
 
 function redact(value) {
@@ -60,7 +67,9 @@ function assertSafe(entry, origin) {
   expect(url.search).toBe("");
   expect(url.username).toBe("");
   expect(url.password).toBe("");
-  expect(ALLOWED.has(url.pathname), url.pathname).toBe(true);
+  const allowed =
+    ALLOWED.has(url.pathname) || url.pathname.startsWith("/snippets/");
+  expect(allowed, url.pathname).toBe(true);
 }
 
 async function arm(page, origin, phase) {
@@ -75,6 +84,15 @@ async function arm(page, origin, phase) {
   });
   page.on("pageerror", (err) => {
     consoleErrors.push(redact(String(err)));
+  });
+  page.on("response", (response) => {
+    const request = response.request();
+    responses.push({
+      phase: phase.current,
+      url: request.url(),
+      status: response.status(),
+      bytes: Number(response.headers()["content-length"] || 0),
+    });
   });
 }
 
@@ -102,8 +120,36 @@ test.afterAll(() => {
   );
   lines.push(`console_errors=${consoleErrors.length}`);
   for (const error of consoleErrors) lines.push(`console=${error}`);
+  const sums = new Map();
+  for (const item of responses) {
+    const key = item.phase;
+    sums.set(key, (sums.get(key) || 0) + item.bytes);
+  }
+  for (const [phase, bytes] of sums) {
+    lines.push(`response_bytes phase=${phase} bytes=${bytes}`);
+  }
   fs.writeFileSync(dest, lines.join("\n") + "\n");
 });
+
+async function heapSnapshot(page) {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Performance.enable");
+  const { metrics } = await session.send("Performance.getMetrics");
+  await session.detach();
+  const jsHeap = metrics.find((item) => item.name === "JSHeapUsedSize");
+  const memory = await page.evaluate(() => {
+    const heap = performance.memory;
+    if (!heap) return null;
+    return {
+      usedJSHeapSize: heap.usedJSHeapSize,
+      totalJSHeapSize: heap.totalJSHeapSize,
+    };
+  });
+  return {
+    jsHeapUsedSize: jsHeap ? jsHeap.value : null,
+    performanceMemory: memory,
+  };
+}
 
 test.describe("network audit", () => {
   test.use({
@@ -243,6 +289,117 @@ test.describe("network audit", () => {
     expect(records.length).toBe(before);
     expect(consoleErrors).toEqual([]);
   });
+
+  test("neural formatting stays on this origin", async ({ page, baseURL }) => {
+    test.setTimeout(90_000);
+    const origin = new URL(baseURL).origin;
+    const phase = { current: "load" };
+    await arm(page, origin, phase);
+    await page.goto("/");
+    await expect(page.locator("#status")).toContainText("Ready");
+    await expect(page.locator("#neural")).not.toBeChecked();
+    await expect(page.locator("#splitter-note")).toContainText("Neural mode is off");
+    const memory = { defaultReady: await heapSnapshot(page) };
+
+    phase.current = "format";
+    const beforeFormat = records.length;
+    await page.locator("#source").fill(PRETTY);
+    await page.getByRole("button", { name: "Format" }).click();
+    await expect(page.locator("#output")).toHaveValue(PRETTY_OUT);
+    expect(records.length).toBe(beforeFormat);
+    memory.defaultFormatted = await heapSnapshot(page);
+
+    const neuralIn = `${TOKEN} is a sentence This is another.`;
+    const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const bin = process.env.SNAPPER_BIN ?? path.join(repo, "target", "debug", "snapper");
+    const model = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../models/en.onnx",
+    );
+    const cli = spawnSync(
+      bin,
+      ["--native", "--format", "plaintext", "--neural", "--model-path", model, "--lang", "en"],
+      { input: neuralIn, encoding: "utf8" },
+    );
+    expect(cli.status, cli.stderr).toBe(0);
+    const neuralOut = cli.stdout;
+    const plainCli = spawnSync(bin, ["--native", "--format", "plaintext"], {
+      input: neuralIn,
+      encoding: "utf8",
+    });
+    expect(plainCli.status, plainCli.stderr).toBe(0);
+    expect(neuralOut).not.toBe(plainCli.stdout);
+
+    phase.current = "neural-load";
+    const beforeNeural = records.length;
+    await page.locator("#neural").check();
+    await expect(page.locator("#status")).toContainText("Loading the neural model");
+    await expect(page.locator("#splitter-note")).toContainText("loaded from this site", {
+      timeout: 60_000,
+    });
+    await expect(page.locator("#status")).toContainText("neural model");
+    const loadRequests = records.slice(beforeNeural);
+    expect(loadRequests.length).toBeGreaterThan(0);
+    for (const entry of loadRequests) {
+      expect(entry.sampleInUrl, redact(entry.url)).toBe(false);
+      expect(entry.sampleInBody).toBe(false);
+      expect(new URL(entry.url).origin).toBe(origin);
+    }
+    const paths = loadRequests.map((entry) => new URL(entry.url).pathname);
+    expect(paths).toContain("/models/en.onnx");
+    expect(paths).toContain("/snapper_neural_bg.wasm");
+    memory.neuralReady = await heapSnapshot(page);
+
+    phase.current = "neural-format";
+    const beforeNeuralFormat = records.length;
+    await page.locator("#source").fill(neuralIn);
+    await page.getByRole("button", { name: "Format" }).click();
+    await expect(page.locator("#output")).toHaveValue(neuralOut);
+    expect(records.length).toBe(beforeNeuralFormat);
+    memory.neuralFormatted = await heapSnapshot(page);
+
+    await page.locator("#neural").uncheck();
+    await expect(page.locator("#output")).toHaveValue(plainCli.stdout);
+    expect(records.length).toBe(beforeNeuralFormat);
+
+    phase.current = "neural-cached";
+    await page.locator("#neural").check();
+    await expect(page.locator("#splitter-note")).toContainText("loaded from this site");
+    await expect(page.locator("#output")).toHaveValue(neuralOut);
+    expect(records.length).toBe(beforeNeuralFormat);
+
+    phase.current = "neural-offline";
+    await page.context().setOffline(true);
+    await page.locator("#source").fill(neuralIn);
+    await page.getByRole("button", { name: "Format" }).click();
+    await expect(page.locator("#output")).toHaveValue(neuralOut);
+    expect(records.length).toBe(beforeNeuralFormat);
+    await page.context().setOffline(false);
+
+    const shotDir = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../test-results/screenshots",
+    );
+    fs.mkdirSync(shotDir, { recursive: true });
+    await page.locator("#source").fill(PRETTY);
+    await page.getByRole("button", { name: "Format" }).click();
+    async function setTheme(theme) {
+      const pressed = await page.locator("#theme").getAttribute("aria-pressed");
+      const dark = pressed === "true";
+      if ((theme === "dark") !== dark) await page.locator("#theme").click();
+    }
+    await setTheme("light");
+    await page.screenshot({ path: path.join(shotDir, "neural-light.png") });
+    await setTheme("dark");
+    await page.screenshot({ path: path.join(shotDir, "neural-dark.png") });
+
+    const memPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../test-results/memory.json",
+    );
+    fs.writeFileSync(memPath, JSON.stringify(memory, null, 2) + "\n");
+    expect(consoleErrors).toEqual([]);
+  });
 });
 
 test.describe("offline reload", () => {
@@ -270,6 +427,52 @@ test.describe("offline reload", () => {
     await page.locator("#source").fill("Cached page. Still local.");
     await page.getByRole("button", { name: "Format" }).click();
     await expect(page.locator("#output")).toHaveValue("Cached page.\nStill local.");
+    expect(records.length).toBe(before);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("a reload after the neural model loads still formats offline", async ({ page, baseURL }) => {
+    test.setTimeout(90_000);
+    const origin = new URL(baseURL).origin;
+    const phase = { current: "worker" };
+    await arm(page, origin, phase);
+    await page.goto("/");
+    await expect(page.locator("#status")).toContainText("Ready");
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.locator("#neural").check();
+    await expect(page.locator("#splitter-note")).toContainText("loaded from this site", {
+      timeout: 60_000,
+    });
+    await page.reload();
+    await expect(page.locator("#status")).toContainText("Ready");
+    await page.locator("#neural").check();
+    await expect(page.locator("#splitter-note")).toContainText("loaded from this site", {
+      timeout: 60_000,
+    });
+    await page.context().setOffline(true);
+    await page.reload();
+    await expect(page.locator("#status")).toContainText("Ready");
+    await page.locator("#neural").check();
+    await expect(page.locator("#splitter-note")).toContainText("loaded from this site", {
+      timeout: 60_000,
+    });
+    phase.current = "format";
+    const before = records.length;
+    const cachedIn = "Cached neural sentence. Still local.";
+    const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const bin = process.env.SNAPPER_BIN ?? path.join(repo, "target", "debug", "snapper");
+    const model = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../models/en.onnx");
+    const cli = spawnSync(
+      bin,
+      ["--native", "--format", "plaintext", "--neural", "--model-path", model, "--lang", "en"],
+      { input: cachedIn, encoding: "utf8" },
+    );
+    expect(cli.status, cli.stderr).toBe(0);
+    await page.locator("#source").fill(cachedIn);
+    await page.getByRole("button", { name: "Format" }).click();
+    await expect(page.locator("#output")).toHaveValue(cli.stdout);
     expect(records.length).toBe(before);
     expect(consoleErrors).toEqual([]);
   });
