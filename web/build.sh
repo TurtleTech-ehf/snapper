@@ -24,6 +24,10 @@ wasm-pack build \
   --no-default-features \
   --features wasm
 
+if command -v wasm-opt >/dev/null 2>&1; then
+  wasm-opt -Oz --all-features "$web/pkg/snapper_fmt_bg.wasm" -o "$web/pkg/snapper_fmt_bg.wasm"
+fi
+
 dist="$web/dist"
 rm -rf "$dist"
 mkdir -p "$dist"
@@ -42,17 +46,44 @@ fi
 {
   echo "/*"
   echo "  Content-Security-Policy: ${csp}; frame-ancestors 'none'"
+  echo "  Strict-Transport-Security: max-age=31536000; includeSubDomains"
   echo "  X-Content-Type-Options: nosniff"
   echo "  Referrer-Policy: no-referrer"
   echo "  X-Frame-Options: DENY"
   echo "  Cross-Origin-Resource-Policy: same-origin"
   echo "  Cross-Origin-Opener-Policy: same-origin"
   echo "  Permissions-Policy: interest-cohort=(), browsing-topics=()"
+  echo ""
+  echo "/"
+  echo "  Cache-Control: public, max-age=300, must-revalidate"
+  echo ""
+  echo "/index.html"
+  echo "  Cache-Control: public, max-age=300, must-revalidate"
+  echo ""
+  echo "/sw.js"
+  echo "  Cache-Control: no-cache"
+  echo ""
+  echo "/snapper_fmt_bg.wasm"
+  echo "  Content-Type: application/wasm"
+  echo "  Cache-Control: public, max-age=3600, stale-while-revalidate=86400"
+  echo ""
+  echo "/snapper_fmt.js"
+  echo "  Cache-Control: public, max-age=3600, stale-while-revalidate=86400"
+  echo ""
+  echo "/app.js"
+  echo "  Cache-Control: public, max-age=3600, stale-while-revalidate=86400"
+  echo ""
+  echo "/app.css"
+  echo "  Cache-Control: public, max-age=3600, stale-while-revalidate=86400"
+  echo ""
+  echo "/favicon.svg"
+  echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
 } > "$dist/_headers"
 
 cat > "$dist/nginx.conf.snippet" <<EOF
 # Point root at the directory that contains index.html.
 add_header Content-Security-Policy "${csp}; frame-ancestors 'none'" always;
+add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "no-referrer" always;
 add_header X-Frame-Options "DENY" always;

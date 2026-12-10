@@ -4,6 +4,7 @@
 
 Operator: TurtleTech ehf. (Reykjavik, Iceland — https://turtletech.us/)
 Website: https://snapper.turtletech.us/
+Web app: https://app.snapper.turtletech.us/
 License: MIT
 Package: https://crates.io/crates/snapper-fmt
 VS Code extension: https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper

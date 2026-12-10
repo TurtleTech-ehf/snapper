@@ -45,6 +45,7 @@
   const heroTitle = $derived((t.hero_title || I18N.en.hero_title).replace(/<\/?accent>/g, ''));
 
   const integrations = [
+    { name: 'Browser', key: 'int_web', href: 'https://app.snapper.turtletech.us/' },
     { name: 'VS Code', key: 'int_vscode', href: 'https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper' },
     { name: 'Android', key: 'int_android', href: 'https://play.google.com/store/apps/details?id=us.turtletech.snapper' },
     { name: 'Neovim', key: 'int_nvim', href: 'https://github.com/TurtleTech-ehf/snapper/tree/main/editors/nvim' },
