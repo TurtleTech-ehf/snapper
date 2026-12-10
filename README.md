@@ -196,7 +196,7 @@ From source with `--no-default-features`, rebuild with MCP:
 
 Tools: `format_text`, `detect_format`, `check_formatting`, `split_sentences`.
 Configuration guide (org source in-tree): `docs/orgmode/howto/mcp-integration.org`; HTML docs: <https://snapper.turtletech.us/docs/howto/mcp-integration/> .
-Claude Desktop and Cursor client files are in that guide.
+That guide covers Claude Desktop and Cursor client configs.
 
 
 <a id="supported-formats"></a>

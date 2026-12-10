@@ -159,7 +159,7 @@ cargo install snapper-fmt --no-default-features --features cli,mcp
 #+end_src
 Tools: =format_text=, =detect_format=, =check_formatting=, =split_sentences=.
 Configuration guide (org source in-tree): =docs/orgmode/howto/mcp-integration.org=; HTML docs: https://snapper.turtletech.us/docs/howto/mcp-integration/ .
-Claude Desktop and Cursor client files are in that guide.
+That guide covers Claude Desktop and Cursor client configs.
 ** Supported formats
 :PROPERTIES:
 :CUSTOM_ID: supported-formats

@@ -55,11 +55,10 @@ Add to your MCP configuration:
 :END:
 
 Claude Desktop reads =claude_desktop_config.json=.
-On macOS that file is =~/Library/Application Support/Claude/claude_desktop_config.json=.
-On Windows it is =%APPDATA%\Claude\claude_desktop_config.json=.
-On Linux it is =~/.config/Claude/claude_desktop_config.json=.
-Quit Claude Desktop completely and open it again after saving the file.
-=command= is the =snapper= executable on =PATH=, or an absolute path when the client does not inherit a shell path.
+macOS stores that file at =~/Library/Application Support/Claude/claude_desktop_config.json=.
+Windows uses =%APPDATA%\Claude\claude_desktop_config.json=, and Linux uses =~/.config/Claude/claude_desktop_config.json=.
+Quit Claude Desktop and reopen it after saving the file.
+Set =command= to =snapper= when it is on =PATH=, or use an absolute path when the client does not inherit a shell path.
 
 #+begin_src json
 {
@@ -78,11 +77,10 @@ Quit Claude Desktop completely and open it again after saving the file.
 :END:
 
 Cursor reads =mcp.json= from the project and from the home directory.
-The project file is =.cursor/mcp.json=.
-The home file is =~/.cursor/mcp.json=.
-When both files name a server =snapper=, the project file wins.
+Project settings live in =.cursor/mcp.json=, and user settings live in =~/.cursor/mcp.json=.
+When both files define a =snapper= server, the project file wins.
 Save the file and reload Cursor so it starts the server.
-=type= is =stdio=.
+Set =type= to =stdio=.
 
 #+begin_src json
 {
