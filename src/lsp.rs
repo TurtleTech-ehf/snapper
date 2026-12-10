@@ -317,13 +317,17 @@ impl LanguageServer for SnapperLsp {
             return Ok(whole_document_edit(text, formatted));
         }
 
-        Ok(format_line_slice(
-            text,
-            range.start.line as usize,
-            range.end.line as usize,
-            &config,
-        )
-        .map(|edit| vec![edit]))
+        // The end position is exclusive. A range that stops at column 0
+        // selects nothing on that line, so a whole-line selection must
+        // not touch the line after it. A range that covers the document
+        // is handled above, before this adjustment.
+        let start_line = range.start.line as usize;
+        let mut end_line = range.end.line as usize;
+        if range.end.character == 0 && end_line > start_line {
+            end_line -= 1;
+        }
+
+        Ok(format_line_slice(text, start_line, end_line, &config).map(|edit| vec![edit]))
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
@@ -1419,6 +1423,22 @@ mod edit_cover {
                 apply_edits(text, &edits),
                 "alpha.\nBeta.\ngamma. Delta.\nepsilon. Zeta.\n",
                 "the rows below the range keep their sentences"
+            );
+
+            // A whole-line selection ends at column 0 of the next line.
+            // That line is outside the range.
+            let exclusive = Range {
+                start: Position::new(0, 0),
+                end: Position::new(2, 0),
+            };
+            let edits = session
+                .range_formatting_over(exclusive)
+                .await
+                .expect("the first two lines need an edit");
+            assert_eq!(
+                apply_edits(text, &edits),
+                "alpha.\nBeta.\ngamma.\nDelta.\nepsilon. Zeta.\n",
+                "a range ending at column 0 does not format that line"
             );
 
             drop(session.socket);
