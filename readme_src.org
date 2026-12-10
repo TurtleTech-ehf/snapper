@@ -246,6 +246,18 @@ The WebAssembly plugin source lives in =editors/obsidian= and is available for d
 :END:
 Development preview; not published in AppSource.
 The WebAssembly add-in source and sideloading instructions live in =editors/word=.
+** Browser
+:PROPERTIES:
+:CUSTOM_ID: browser
+:END:
+A static page in =web/= runs the formatter in the browser.
+Build it with =web/build.sh=.
+The files land in =web/dist/=, which is not committed.
+Host that directory as static files.
+Text typed into the page stays in the browser.
+The page uses the deterministic splitter.
+The optional neural model is not included.
+See =web/README.md=.
 ** Git smudge/clean filter
 :PROPERTIES:
 :CUSTOM_ID: git-filter

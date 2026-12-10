@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="__CSP__">
+  <title>Snapper</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1><span class="mark" aria-hidden="true"></span>Snapper</h1>
+        <p class="lede">Semantic line breaks.</p>
+      </div>
+      <button type="button" id="theme" aria-pressed="false">Dark theme</button>
+    </header>
+
+    <p id="privacy" role="note">Your text stays in this browser. It is not uploaded.</p>
+    <noscript><p>Snapper needs JavaScript in this browser. Nothing is sent to a server.</p></noscript>
+
+    <div class="toolbar">
+      <label class="file-btn">
+        Open file
+        <input id="open-file" type="file" accept=".txt,.text,.md,.markdown,.mkd,.mdx,.tex,.latex,.ltx,.org,.rst,.rest,.typ,.typst,.adoc,.asciidoc">
+      </label>
+      <button type="button" id="format-btn" class="primary" disabled>Format</button>
+      <button type="button" id="copy-btn">Copy</button>
+      <button type="button" id="download-btn">Download</button>
+    </div>
+
+    <fieldset class="options">
+      <legend>Options</legend>
+      <label class="field" for="format">Format
+        <select id="format">
+          <option value="4" selected>plaintext</option>
+          <option value="2">markdown</option>
+          <option value="0">org</option>
+          <option value="1">latex</option>
+          <option value="3">rst</option>
+          <option value="5">typst</option>
+          <option value="6">asciidoc</option>
+        </select>
+      </label>
+      <label class="field" for="max-width">Max width
+        <input id="max-width" type="number" min="0" step="1" value="0" inputmode="numeric" autocomplete="off">
+      </label>
+      <label class="field" for="lang">Language
+        <select id="lang">
+          <option value="en" selected>en</option>
+          <option value="de">de</option>
+          <option value="fr">fr</option>
+          <option value="is">is</option>
+          <option value="pl">pl</option>
+        </select>
+      </label>
+      <label class="field" for="range">Line range
+        <input id="range" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="all">
+      </label>
+      <label class="field field-wide" for="abbreviations">Extra abbreviations
+        <input id="abbreviations" type="text" autocomplete="off" spellcheck="false" placeholder="GROMACS, LAMMPS">
+      </label>
+      <label class="check" for="clause-breaks">
+        <input id="clause-breaks" type="checkbox">
+        Clause breaks
+      </label>
+      <label class="check" for="lowercase-starts">
+        <input id="lowercase-starts" type="checkbox">
+        Lowercase starts
+      </label>
+    </fieldset>
+    <p class="hint" id="hint">Paste matches <kbd>snapper</kbd> on stdin: plaintext unless you pick a format. Opening a file sets the format from the extension. Width 0 is unlimited. Neural mode is not available here.</p>
+
+    <div class="panes">
+      <div class="pane">
+        <label for="source">Input</label>
+        <textarea id="source" spellcheck="true"></textarea>
+      </div>
+      <div class="pane">
+        <label for="output">Output</label>
+        <textarea id="output" readonly spellcheck="false"></textarea>
+      </div>
+    </div>
+
+    <p id="status" role="status" aria-live="polite">Loading the formatter.</p>
+    <footer>
+      <p>Deterministic splitter only. The optional neural model is not part of this page.</p>
+    </footer>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

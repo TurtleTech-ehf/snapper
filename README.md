@@ -18,6 +18,7 @@
     -   [Vim](#vim)
     -   [Obsidian](#obsidian)
     -   [Microsoft Word](#word)
+    -   [Browser](#browser)
     -   [Git smudge/clean filter](#git-filter)
     -   [Vale integration](#vale)
     -   [Project config](#project-config)
@@ -346,6 +347,20 @@ The WebAssembly plugin source lives in `editors/obsidian` and is available for d
 
 Development preview; not published in AppSource.
 The WebAssembly add-in source and sideloading instructions live in `editors/word`.
+
+
+<a id="browser"></a>
+
+## Browser
+
+A static page in `web/` runs the formatter in the browser.
+Build it with `web/build.sh`.
+The files land in `web/dist/`, which is not committed.
+Host that directory as static files.
+Text typed into the page stays in the browser.
+The page uses the deterministic splitter.
+The optional neural model is not included.
+See `web/README.md`.
 
 
 <a id="git-filter"></a>

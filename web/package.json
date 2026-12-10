@@ -1,0 +1,14 @@
+{
+  "name": "snapper-web",
+  "private": true,
+  "type": "module",
+  "description": "Static browser page for snapper. Tests only; the page itself has no npm dependencies.",
+  "scripts": {
+    "test:unit": "node --test test/page.test.mjs test/cli-parity.test.mjs",
+    "test:browser": "playwright test",
+    "test": "npm run test:unit && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
