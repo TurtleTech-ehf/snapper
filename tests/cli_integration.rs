@@ -294,6 +294,33 @@ fn stdin_filepath_detects_latex() {
 }
 
 #[test]
+fn check_and_diff_name_the_stdin_filepath() {
+    let input = "A one. B two.\n";
+    let check = pipe_stdin(input, &["--check", "--stdin-filepath", "docs/a.md"]);
+    let stderr = String::from_utf8(check.stderr).unwrap();
+    assert!(!check.status.success(), "{stderr}");
+    assert!(stderr.contains("would reformat: docs/a.md"), "{stderr}");
+    assert!(stderr.contains("docs/a.md:1:fused:"), "{stderr}");
+
+    let diff = pipe_stdin(
+        input,
+        &[
+            "--diff",
+            "--color",
+            "never",
+            "--stdin-filepath",
+            "docs/a.md",
+        ],
+    );
+    let stdout = String::from_utf8(diff.stdout).unwrap();
+    assert!(!diff.status.success(), "{stdout}");
+    assert!(
+        stdout.starts_with("--- a/docs/a.md\n+++ b/docs/a.md\n"),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn format_flag_overrides_stdin_filepath() {
     // --format should take priority over --stdin-filepath
     let input = "Hello world. Second sentence.\n";
