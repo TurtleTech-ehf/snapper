@@ -57,3 +57,18 @@ fn check_sees_prose_behind_a_bom() {
         "BOM must not be part of the excerpt, got {diags:?}"
     );
 }
+
+#[test]
+fn detect_sees_markup_behind_a_bom() {
+    assert_eq!(
+        Format::detect(None, "\u{feff}# Title\n\nHello world.\n"),
+        Format::Markdown
+    );
+    assert_eq!(
+        Format::detect(
+            None,
+            "\u{feff}\\documentclass{article}\n\\begin{document}\nHi.\n\\end{document}\n"
+        ),
+        Format::Latex
+    );
+}

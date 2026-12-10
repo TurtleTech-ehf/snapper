@@ -225,6 +225,7 @@ const MATH_SELECTORS: &[&str] = &[
 const PDF_SELECTORS: &[&str] = &["artifact", "attach"];
 
 pub(crate) fn score_text(text: &str) -> Format {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut scorer = Scorer {
         text,
         latex: false,

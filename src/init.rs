@@ -231,6 +231,10 @@ git diff --cached --name-only --diff-filter=ACM -z |
 while IFS= read -r -d '' f || [ -n "$f" ]; do
   case "$f" in
     *.org|*.tex|*.latex|*.md|*.markdown|*.rst|*.typ|*.typst|*.adoc|*.asciidoc|*.txt)
+      mode=$(git ls-files -s -- ":(literal)$f" | cut -d' ' -f1)
+      if [ "$mode" != "100644" ] && [ "$mode" != "100755" ]; then
+        continue
+      fi
       staged=$(git rev-parse ":0:$f")
       if [ "$staged" = "$(git hash-object --no-filters -- "$f" 2>/dev/null)" ] ||
         [ "$staged" = "$(git hash-object -- "$f" 2>/dev/null)" ]; then
@@ -238,7 +242,6 @@ while IFS= read -r -d '' f || [ -n "$f" ]; do
         git -c filter.snapper.clean=cat add -- "$f"
       else
         # Unstaged edits stay out of the commit: format the staged blob.
-        mode=$(git ls-files -s -- "$f" | cut -d' ' -f1)
         blob=$(git cat-file blob "$staged" |
           "$SNAPPER" --native --stdin-filepath "$f" |
           git hash-object -w --stdin)
@@ -502,6 +505,8 @@ mod tests {
             "*.org|*.tex|*.latex|*.md|*.markdown|*.rst|*.typ|*.typst|*.adoc|*.asciidoc|*.txt"
         ));
         assert!(hook.contains("set -eo pipefail"));
+        assert!(hook.contains(":(literal)$f"));
+        assert!(hook.contains("\"$mode\" != \"100644\""));
         assert!(hook.contains("--stdin-filepath"));
         assert!(hook.contains("git update-index --cacheinfo"));
         assert!(
