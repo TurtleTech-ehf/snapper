@@ -127,6 +127,9 @@ Detect the document format.
 A recognized extension on =path= wins.
 Otherwise the text is scored over the whole document, outside a backtick fence that has a matching closer.
 A ~~~ line is not a fence.
+Org keywords, citations, and a headline with a following paragraph win over an embedded LaTeX command, as do Markdown headings and pandoc citations.
+A LaTeX document class or =\begin= command still selects LaTeX.
+A =\section= or =\cite= selects LaTeX when the buffer has neither of those.
 
 Parameters:
 - =text= (string, required): Text to analyze
