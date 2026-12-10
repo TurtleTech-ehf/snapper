@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 #[cfg(any(feature = "cli", feature = "watch"))]
 use glob::Pattern;
 use serde::Deserialize;
@@ -211,8 +211,10 @@ impl ProjectConfig {
     /// `root` becomes the config file's directory so `[[path]]` globs resolve
     /// against that tree rather than whatever the process later uses as cwd.
     pub fn load(path: &Path) -> Result<Self> {
-        let contents = std::fs::read_to_string(path)?;
-        let mut config = Self::parse(&contents)?;
+        let contents = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read config {}", path.display()))?;
+        let mut config = Self::parse(&contents)
+            .map_err(|err| anyhow::anyhow!("invalid config {}: {err}", path.display()))?;
         config.root = path.parent().map(|parent| {
             if parent.as_os_str().is_empty() {
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
@@ -1081,5 +1083,27 @@ ignore = true
         std::fs::write(&cfg_path, "ignore = [\"./docs/generated/*\"]\n").unwrap();
         let config = ProjectConfig::load(&cfg_path).unwrap();
         assert!(config.is_ignored(&file));
+    }
+
+    #[test]
+    fn load_names_a_missing_or_malformed_file() {
+        let missing = Path::new("nope.toml");
+        let err = ProjectConfig::load(missing).unwrap_err();
+        let text = format!("{err:#}");
+        assert!(
+            text.contains("nope.toml"),
+            "a missing config must name the path, got {text}"
+        );
+        assert!(text.contains("failed to read config"), "got {text}");
+
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.toml");
+        std::fs::write(&bad, "max_width = [\n").unwrap();
+        let err = ProjectConfig::load(&bad).unwrap_err();
+        let text = format!("{err:#}");
+        assert!(
+            text.contains("bad.toml") && text.contains("invalid config"),
+            "a malformed config must name the path, got {text}"
+        );
     }
 }
