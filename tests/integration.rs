@@ -6,6 +6,8 @@
 
 #[path = "asciidoc_format.rs"]
 mod asciidoc_format;
+#[path = "bom_roundtrip.rs"]
+mod bom_roundtrip;
 #[path = "changed_mode.rs"]
 mod changed_mode;
 #[path = "check_line_diagnostics.rs"]

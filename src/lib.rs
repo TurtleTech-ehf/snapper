@@ -304,6 +304,11 @@ pub fn format_text_with_splitter(
     config: &FormatConfig,
     splitter: &dyn SentenceSplitter,
 ) -> Result<String> {
+    // A byte order mark would hide the first line's markup from the parsers.
+    let (bom, input) = match input.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest),
+        None => ("", input),
+    };
     let had_trailing_newline = input.ends_with('\n');
     let uses_crlf = input.contains("\r\n");
 
@@ -389,6 +394,10 @@ pub fn format_text_with_splitter(
     // Restore CRLF if the input used it.
     if uses_crlf {
         output = output.replace('\n', "\r\n");
+    }
+
+    if !bom.is_empty() {
+        output.insert_str(0, bom);
     }
 
     Ok(output)

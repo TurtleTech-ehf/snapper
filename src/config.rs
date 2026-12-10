@@ -455,7 +455,8 @@ impl ProjectConfig {
     pub fn is_ignored(&self, path: &Path) -> bool {
         let candidates = self.relative_candidates(path);
         self.ignore_patterns.iter().any(|pattern| {
-            Pattern::new(pattern).ok().is_some_and(|compiled| {
+            let pattern = normalized_ignore_pattern(pattern);
+            Pattern::new(pattern.as_ref()).ok().is_some_and(|compiled| {
                 compiled.matches_path(path)
                     || candidates
                         .iter()
@@ -470,6 +471,26 @@ impl ProjectConfig {
             })
         })
     }
+}
+
+/// Drop `.` components so `./docs/a.md` and `docs/a.md` are the same pattern.
+#[cfg(any(feature = "cli", feature = "watch"))]
+fn normalized_ignore_pattern(pattern: &str) -> std::borrow::Cow<'_, str> {
+    let path = Path::new(pattern);
+    if !path.components().any(|c| matches!(c, Component::CurDir)) {
+        return std::borrow::Cow::Borrowed(pattern);
+    }
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        if matches!(component, Component::CurDir) {
+            continue;
+        }
+        out.push(component);
+    }
+    if out.as_os_str().is_empty() {
+        return std::borrow::Cow::Borrowed(pattern);
+    }
+    std::borrow::Cow::Owned(out.to_string_lossy().replace('\\', "/"))
 }
 
 /// Path of `path` relative to `root`, after joining a relative `path` onto `cwd`.
@@ -1044,6 +1065,20 @@ ignore = true
         std::fs::write(&file, "One. Two.\n").unwrap();
         let cfg_path = root.join(".snapperrc.toml");
         std::fs::write(&cfg_path, "ignore = [\"docs/generated/*\"]\n").unwrap();
+        let config = ProjectConfig::load(&cfg_path).unwrap();
+        assert!(config.is_ignored(&file));
+    }
+
+    #[cfg(any(feature = "cli", feature = "watch"))]
+    #[test]
+    fn ignore_pattern_with_dot_slash_matches_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("docs/generated")).unwrap();
+        let file = root.join("docs/generated/api.md");
+        std::fs::write(&file, "One. Two.\n").unwrap();
+        let cfg_path = root.join(".snapperrc.toml");
+        std::fs::write(&cfg_path, "ignore = [\"./docs/generated/*\"]\n").unwrap();
         let config = ProjectConfig::load(&cfg_path).unwrap();
         assert!(config.is_ignored(&file));
     }

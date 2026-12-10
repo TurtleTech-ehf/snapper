@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use tower::Service;
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer, LspService, Server};
@@ -28,14 +29,27 @@ impl SnapperLsp {
         }
     }
 
-    fn reload_config(&self) {
+    /// Returns the load error, if any. Defaults apply in that case.
+    fn reload_config(&self) -> Option<String> {
         let root = self.root_path.lock().expect("root_path lock poisoned");
-        let config = if let Some(ref root) = *root {
-            ProjectConfig::find_and_load(root).unwrap_or_default()
-        } else {
-            ProjectConfig::default()
+        let (config, error) = match root.as_deref().map(ProjectConfig::find_and_load) {
+            Some(Ok(config)) => (config, None),
+            Some(Err(err)) => (ProjectConfig::default(), Some(format!("{err:#}"))),
+            None => (ProjectConfig::default(), None),
         };
         *self.project_config.lock().expect("config lock poisoned") = config;
+        error
+    }
+
+    async fn report_config_error(&self, error: Option<String>) {
+        if let Some(error) = error {
+            self.client
+                .show_message(
+                    MessageType::WARNING,
+                    format!("snapper uses its default settings: {error}"),
+                )
+                .await;
+        }
     }
 
     fn make_config(&self, format: Format, uri: &Url) -> FormatConfig {
@@ -95,11 +109,18 @@ impl SnapperLsp {
             )
         };
 
+        let source_lines: Vec<&str> = text.lines().collect();
         collect_diagnostics(text, *format, splitter.as_ref(), threshold, Some(&config))
             .into_iter()
             .map(|d| {
                 let line = d.line.saturating_sub(1) as u32;
-                let end_col = d.excerpt.chars().count() as u32;
+                // Cover the whole source line in UTF-16 code units. The
+                // excerpt is trimmed and counted in scalar values, which
+                // stops short of the line and mis-counts an emoji.
+                let end_col = source_lines
+                    .get(line as usize)
+                    .map(|source_line| line_end_column(source_line))
+                    .unwrap_or(0);
                 let severity = match d.kind {
                     DiagnosticKind::Long => DiagnosticSeverity::INFORMATION,
                     DiagnosticKind::Fused | DiagnosticKind::Wrap => DiagnosticSeverity::WARNING,
@@ -144,7 +165,8 @@ impl LanguageServer for SnapperLsp {
         if let Some(ref root) = root {
             *self.root_path.lock().expect("root_path lock poisoned") = Some(root.clone());
         }
-        self.reload_config();
+        let config_error = self.reload_config();
+        self.report_config_error(config_error).await;
 
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
@@ -246,7 +268,8 @@ impl LanguageServer for SnapperLsp {
     }
 
     async fn did_change_watched_files(&self, _params: DidChangeWatchedFilesParams) {
-        self.reload_config();
+        let config_error = self.reload_config();
+        self.report_config_error(config_error).await;
         self.client
             .log_message(MessageType::INFO, "Reloaded .snapperrc.toml")
             .await;
@@ -415,16 +438,41 @@ impl LanguageServer for SnapperLsp {
         params: DocumentOnTypeFormattingParams,
     ) -> Result<Option<Vec<TextEdit>>> {
         let position = params.text_document_position.position;
-        self.range_formatting(DocumentRangeFormattingParams {
-            text_document: params.text_document_position.text_document,
-            range: Range {
-                start: Position::new(position.line, 0),
-                end: Position::new(position.line, position.character),
-            },
-            options: params.options,
-            work_done_progress_params: Default::default(),
-        })
-        .await
+        let uri = params.text_document_position.text_document.uri.clone();
+        let Some(mut edits) = self
+            .range_formatting(DocumentRangeFormattingParams {
+                text_document: params.text_document_position.text_document,
+                range: Range {
+                    start: Position::new(position.line, 0),
+                    end: Position::new(position.line, position.character),
+                },
+                options: params.options,
+                work_done_progress_params: Default::default(),
+            })
+            .await?
+        else {
+            return Ok(None);
+        };
+
+        // Formatting trims trailing blanks, which would eat the space the
+        // user just typed.
+        let (line, trailing) = {
+            let docs = self.documents.lock().expect("document store poisoned");
+            let line = docs
+                .get(&uri)
+                .and_then(|(text, _)| text.lines().nth(position.line as usize))
+                .unwrap_or("")
+                .to_string();
+            let trailing = line[line.trim_end().len()..].to_string();
+            (line, trailing)
+        };
+        for edit in &mut edits {
+            edit.new_text.push_str(&trailing);
+        }
+        if edits.iter().all(|edit| edit.new_text == line) {
+            return Ok(None);
+        }
+        Ok(Some(edits))
     }
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
@@ -465,7 +513,8 @@ impl LanguageServer for SnapperLsp {
         params: ExecuteCommandParams,
     ) -> Result<Option<serde_json::Value>> {
         if params.command == "snapper.reloadConfig" {
-            self.reload_config();
+            let config_error = self.reload_config();
+            self.report_config_error(config_error).await;
             self.client
                 .log_message(MessageType::INFO, "Manually reloaded .snapperrc.toml")
                 .await;
@@ -648,13 +697,56 @@ fn detect_format_from_uri(uri: &Url, language_id: &str) -> Option<Format> {
     Some(Format::Plaintext)
 }
 
+/// Signals when the `exit` notification arrives.
+///
+/// tower-lsp marks itself exited there, yet keeps reading stdin until
+/// another message or EOF. Stopping on the notification lets the process
+/// end while the editor still holds the pipe.
+struct ExitSignal<S> {
+    inner: S,
+    exited: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl<S> Service<tower_lsp::jsonrpc::Request> for ExitSignal<S>
+where
+    S: Service<tower_lsp::jsonrpc::Request>,
+{
+    type Response = S::Response;
+    type Error = S::Error;
+    type Future = S::Future;
+
+    fn poll_ready(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::result::Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: tower_lsp::jsonrpc::Request) -> Self::Future {
+        let is_exit = request.method() == "exit";
+        let response = self.inner.call(request);
+        if is_exit && let Some(exited) = self.exited.take() {
+            let _ = exited.send(());
+        }
+        response
+    }
+}
+
 /// Run the LSP server on stdin/stdout.
 pub async fn run_lsp() {
     let stdin = tokio::io::stdin();
     let stdout = tokio::io::stdout();
 
     let (service, socket) = LspService::new(SnapperLsp::new);
-    Server::new(stdin, stdout, socket).serve(service).await;
+    let (exited, on_exit) = tokio::sync::oneshot::channel();
+    let service = ExitSignal {
+        inner: service,
+        exited: Some(exited),
+    };
+    tokio::select! {
+        () = Server::new(stdin, stdout, socket).serve(service) => {}
+        _ = on_exit => {}
+    }
 }
 
 /// Range, column and quickfix checks for language-server edits.
@@ -1582,8 +1674,9 @@ mod tests {
     use crate::format::Format;
     use tower_lsp::LanguageServer;
     use tower_lsp::lsp_types::{
-        DidOpenTextDocumentParams, DocumentFormattingParams, FormattingOptions, Position,
-        TextDocumentIdentifier, TextDocumentItem, TextEdit, Url, WorkDoneProgressParams,
+        DidOpenTextDocumentParams, DocumentFormattingParams, DocumentOnTypeFormattingParams,
+        FormattingOptions, NumberOrString, Position, TextDocumentIdentifier, TextDocumentItem,
+        TextDocumentPositionParams, TextEdit, Url, WorkDoneProgressParams,
     };
 
     fn cli_format(text: &str) -> String {
@@ -1821,6 +1914,73 @@ mod tests {
         assert!(
             server.compute_diagnostics(&uri).is_empty(),
             "pgp armor must not produce plaintext diagnostics"
+        );
+    }
+
+    #[tokio::test]
+    async fn diagnostic_range_covers_the_line_in_utf16() {
+        let (service, _socket) = LspService::new(SnapperLsp::new);
+        let server = service.inner();
+        let uri = Url::parse("file:///tmp/note.md").expect("uri");
+        let line = "\u{1F600} Hello. World.";
+        let text = format!("{line}\n");
+        server
+            .did_open(DidOpenTextDocumentParams {
+                text_document: TextDocumentItem::new(uri.clone(), "markdown".into(), 1, text),
+            })
+            .await;
+        let diags = server.compute_diagnostics(&uri);
+        let fused = diags
+            .iter()
+            .find(|diag| diag.code == Some(NumberOrString::String("fused".to_string())))
+            .expect("fused diagnostic");
+        assert_eq!(fused.range.start.character, 0);
+        assert_eq!(fused.range.end.character, line_end_column(line));
+        assert_ne!(
+            fused.range.end.character,
+            line.chars().count() as u32,
+            "a scalar count stops short of the emoji"
+        );
+    }
+
+    #[tokio::test]
+    async fn on_type_keeps_the_space_just_typed() {
+        let (service, _socket) = LspService::new(SnapperLsp::new);
+        let server = service.inner();
+        let uri = Url::parse("file:///tmp/spaced.md").expect("uri");
+        let text = "One. Two. \n";
+        server
+            .did_open(DidOpenTextDocumentParams {
+                text_document: TextDocumentItem::new(
+                    uri.clone(),
+                    "markdown".into(),
+                    1,
+                    text.to_string(),
+                ),
+            })
+            .await;
+        let edits = server
+            .on_type_formatting(DocumentOnTypeFormattingParams {
+                text_document_position: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier::new(uri),
+                    position: Position::new(0, line_end_column("One. Two. ")),
+                },
+                ch: " ".to_string(),
+                options: FormattingOptions {
+                    tab_size: 2,
+                    insert_spaces: true,
+                    ..FormattingOptions::default()
+                },
+            })
+            .await
+            .expect("on-type formatting");
+        let applied = match edits {
+            None => text.to_string(),
+            Some(edits) => apply_text_edits(text, &edits),
+        };
+        assert!(
+            applied.contains("Two. "),
+            "the typed space must survive formatting, got {applied:?}"
         );
     }
 

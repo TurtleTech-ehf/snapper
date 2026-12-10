@@ -86,6 +86,9 @@ fn run() -> Result<()> {
                     let rt =
                         tokio::runtime::Runtime::new().expect("failed to create tokio runtime");
                     rt.block_on(crate::lsp::run_lsp());
+                    // The stdin reader can outlive `exit`. Dropping the
+                    // runtime would wait for that read.
+                    rt.shutdown_background();
                     return Ok(());
                 }
                 #[cfg(not(feature = "lsp"))]
