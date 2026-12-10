@@ -254,9 +254,6 @@ fn run() -> Result<()> {
         } else {
             &cli.files
         };
-        if cli.output.is_some() && file_args.len() > 1 {
-            anyhow::bail!("--output cannot be used with multiple input files");
-        }
         let use_parallel = file_args.len() > 1;
         let mut splitter_cache: HashMap<SplitterKey, Arc<dyn SentenceSplitter>> = HashMap::new();
 
@@ -320,6 +317,8 @@ fn run() -> Result<()> {
         let mut any_changed = false;
         let mut check_failed = false;
         let mut check_results: Vec<CheckResult> = Vec::new();
+        // Same bytes stdout would print, including when several files are given.
+        let mut output_file_text: Option<String> = None;
 
         let color = resolve_color(cli.color, false);
         for outcome in &results {
@@ -401,12 +400,18 @@ fn run() -> Result<()> {
                         }
                     }
                 }
-            } else if let Some(ref out_path) = cli.output {
-                fs::write(out_path, output)
-                    .with_context(|| format!("failed to write {}", out_path.display()))?;
+            } else if cli.output.is_some() {
+                output_file_text
+                    .get_or_insert_with(String::new)
+                    .push_str(output);
             } else {
                 print!("{output}");
             }
+        }
+
+        if let (Some(out_path), Some(text)) = (&cli.output, &output_file_text) {
+            fs::write(out_path, text)
+                .with_context(|| format!("failed to write {}", out_path.display()))?;
         }
 
         // Structured output for check mode (empty array/run is still valid JSON).
