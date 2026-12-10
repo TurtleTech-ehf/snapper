@@ -29,19 +29,19 @@ The browser test blocks every request that is not a same-origin GET of a page fi
 ## What the page uses
 
 The page calls the same `format_text` path as the CLI, through the `wasm` feature and wasm-bindgen.
-There is no Cap'n Proto schema in this repository, so capnp-ts is not used.
+This repository has no Cap'n Proto schema, so capnp-ts is not used.
 A JavaScript reimplementation would not stay identical to the CLI.
 
 The `wasm` build is deterministic: Unicode sentence boundaries and the abbreviation tables.
 `--clause-breaks`, `--lowercase-starts`, `--max-width`, `--lang`, `--range`, and `extra_abbreviations` are on the page.
-`--lang` selects the abbreviation table (`en`, `de`, `fr`, `is`, `pl`), which is what the CLI does when `--neural` is off.
+`--lang` selects the abbreviation table (`en`, `de`, `fr`, `is`, `pl`), matching the CLI when `--neural` is off.
 
 Neural mode is not on the page.
 `--neural` loads an nnsplit model through `tract`.
 `NNSplit::load` downloads that model into `~/.cache/nnsplit/` on first use.
 The page is only allowed to read files from its own origin, and this repository does not publish that model as a static file.
 The loader also needs a filesystem cache, which `wasm32-unknown-unknown` does not have.
-A second engine such as onnxruntime-web would not be guaranteed to match the CLI, and it would mean shipping a weight file.
+A second engine such as onnxruntime-web might diverge from the CLI and would require bundling a weight file.
 The CLI default is already the deterministic splitter. The page matches that default.
 
 Pandoc and `--format-code` are not on the page. Both need other programs.
@@ -69,25 +69,24 @@ form-action 'none'
 frame-src 'none'
 ```
 
-`connect-src 'self'` is there because the wasm-bindgen glue loads `snapper_fmt_bg.wasm` with `fetch`.
-That request is a GET of a file the build just wrote. `connect-src 'none'` would stop the page from starting.
+The `connect-src 'self'` directive allows the wasm-bindgen glue to load `snapper_fmt_bg.wasm` with `fetch`.
+That request is a GET of a file produced by the build. `connect-src 'none'` would stop the page from starting.
 No other connection is made.
 
-`script-src` includes `'wasm-unsafe-eval'` because Chromium will not compile WebAssembly under a policy that lacks it.
-The keyword does not allow `eval` of JavaScript. There is no inline script. Styles live in `app.css`.
+The `script-src` directive includes `'wasm-unsafe-eval'` because Chromium will not compile WebAssembly under a policy that lacks it.
+That keyword does not allow `eval` of JavaScript. The page uses no inline script, and styles live in `app.css`.
 
-The service worker caches those same files and only handles same-origin GETs.
+The service worker caches those same page files (`index.html`, `app.css`, `app.js`, and the WebAssembly assets) and handles only same-origin GET requests.
 After the first load, formatting still works with the network off.
 Reloading while offline uses the cache.
 
 ## Host the files
 
-Serve `web/dist/` as static files over HTTPS, from the host that should answer for the site.
+Serve `web/dist/` as static files over HTTPS from the target host.
 Send the headers in `_headers` (Cloudflare Pages reads that file) or the nginx snippet.
-Set the MIME type of `.wasm` to `application/wasm`.
-Do not put the files on a third-party script or font host.
-Do not add an account, a form endpoint, or analytics.
-The directory can be served from a subpath: links in the page are relative, and the service worker's scope is the directory it is in.
+Set the `Content-Type` header for `.wasm` files to `application/wasm`.
+Keep scripts and fonts off third-party hosts, and omit accounts, form endpoints, and analytics.
+Relative links and a directory-scoped service worker allow serving `web/dist/` from a subpath.
 
-A deploy of this page is a copy of `web/dist/` onto that static host, plus the headers above.
-It does not need a server process.
+Deploying this page copies `web/dist/` onto a static host with the headers above.
+No server process is required.
