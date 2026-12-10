@@ -155,10 +155,11 @@ Agents should call snapper MCP (=format_text=) or the =snapper= CLI instead of a
 =format_text= accepts =clause_breaks=, =range= (=start= / =end=, 1-indexed inclusive), and =max_width= (default 0).
 From source with =--no-default-features=, rebuild with MCP:
 #+begin_src bash
-cargo install snapper-fmt --features mcp
+cargo install snapper-fmt --no-default-features --features cli,mcp
 #+end_src
 Tools: =format_text=, =detect_format=, =check_formatting=, =split_sentences=.
 Configuration guide (org source in-tree): =docs/orgmode/howto/mcp-integration.org=; HTML docs: https://snapper.turtletech.us/docs/howto/mcp-integration/ .
+Claude Desktop and Cursor client files are in that guide.
 ** Supported formats
 :PROPERTIES:
 :CUSTOM_ID: supported-formats

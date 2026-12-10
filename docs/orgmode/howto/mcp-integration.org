@@ -20,10 +20,10 @@ This launches the server on stdin/stdout using the MCP protocol.
 Agents should call this server or the =snapper= CLI to apply semantic line breaks.
 Do not apply [[https://sembr.org/][sembr.org]] or [[https://github.com/sembr/skills][sembr/skills]] rewrites by hand.
 
-From source with =--no-default-features=, rebuild with MCP:
+From source with default features turned off, the binary still needs =cli= and the server needs =mcp=:
 
 #+begin_src bash
-cargo install snapper-fmt --features mcp
+cargo install snapper-fmt --no-default-features --features cli,mcp
 #+end_src
 
 * Configuration
@@ -42,6 +42,53 @@ Add to your MCP configuration:
 {
   "mcpServers": {
     "snapper": {
+      "command": "snapper",
+      "args": ["mcp"]
+    }
+  }
+}
+#+end_src
+
+** Claude Desktop
+:PROPERTIES:
+:CUSTOM_ID: claude-desktop
+:END:
+
+Claude Desktop reads =claude_desktop_config.json=.
+On macOS that file is =~/Library/Application Support/Claude/claude_desktop_config.json=.
+On Windows it is =%APPDATA%\Claude\claude_desktop_config.json=.
+On Linux it is =~/.config/Claude/claude_desktop_config.json=.
+Quit Claude Desktop completely and open it again after saving the file.
+=command= is the =snapper= executable on =PATH=, or an absolute path when the client does not inherit a shell path.
+
+#+begin_src json
+{
+  "mcpServers": {
+    "snapper": {
+      "command": "snapper",
+      "args": ["mcp"]
+    }
+  }
+}
+#+end_src
+
+** Cursor
+:PROPERTIES:
+:CUSTOM_ID: cursor-mcp
+:END:
+
+Cursor reads =mcp.json= from the project and from the home directory.
+The project file is =.cursor/mcp.json=.
+The home file is =~/.cursor/mcp.json=.
+When both files name a server =snapper=, the project file wins.
+Save the file and reload Cursor so it starts the server.
+=type= is =stdio=.
+
+#+begin_src json
+{
+  "mcpServers": {
+    "snapper": {
+      "type": "stdio",
       "command": "snapper",
       "args": ["mcp"]
     }
