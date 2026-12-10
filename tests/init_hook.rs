@@ -115,6 +115,54 @@ fn hook_formats_the_working_copy_of_a_file_the_filter_staged() {
     assert_eq!(git(dir.path(), &["show", ":notes.md"]), "One.\nTwo.\n");
 }
 
+#[test]
+fn hook_formats_prose_txt_and_skips_build_txt() {
+    let dir = tempfile::tempdir().unwrap();
+    let hook = init_repo(dir.path());
+    fs::create_dir_all(dir.path().join("docs")).unwrap();
+    fs::create_dir_all(dir.path().join("vendor/pkg")).unwrap();
+    let prose = "One. Two.\n";
+    let formatted = "One.\nTwo.\n";
+    let kept = [
+        "requirements.txt",
+        "docs/requirements-dev.txt",
+        "CMakeLists.txt",
+        "LICENSE.txt",
+        "vendor/pkg/requirements.txt",
+    ];
+    fs::write(dir.path().join("notes.txt"), prose).unwrap();
+    fs::write(dir.path().join("docs/essay.txt"), prose).unwrap();
+    for name in kept {
+        fs::write(dir.path().join(name), prose).unwrap();
+    }
+    git(
+        dir.path(),
+        &[
+            "-c",
+            "filter.snapper.clean=cat",
+            "add",
+            "notes.txt",
+            "docs/essay.txt",
+            "requirements.txt",
+            "docs/requirements-dev.txt",
+            "CMakeLists.txt",
+            "LICENSE.txt",
+            "vendor/pkg/requirements.txt",
+        ],
+    );
+    run(&hook, &[], dir.path());
+
+    assert_eq!(git(dir.path(), &["show", ":notes.txt"]), formatted);
+    assert_eq!(git(dir.path(), &["show", ":docs/essay.txt"]), formatted);
+    for name in kept {
+        assert_eq!(
+            git(dir.path(), &["show", &format!(":{name}")]),
+            prose,
+            "{name} is not prose and must stay unformatted"
+        );
+    }
+}
+
 // Windows file names cannot hold a colon.
 #[cfg(unix)]
 #[test]

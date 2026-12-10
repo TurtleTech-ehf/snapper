@@ -246,6 +246,7 @@ Add to your =.pre-commit-config.yaml=:
 #+end_src
 
 Runs =snapper --in-place= on =*.org=, =*.tex=/=*.latex=, =*.md=/=*.markdown=, =*.rst=, =*.typ=/=*.typst=, =*.adoc=/=*.asciidoc=, and =*.txt= (extension match; identify has no =org= type).
+=requirements*.txt=, =CMakeLists.txt=, and =LICENSE.txt= are left alone. Other =.txt= files are still formatted.
 Requires a Rust toolchain so pre-commit can build the hook from this repo.
 
 ** Editor integration

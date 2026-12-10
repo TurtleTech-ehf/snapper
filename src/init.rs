@@ -235,6 +235,13 @@ while IFS= read -r -d '' f || [ -n "$f" ]; do
       if [ "$mode" != "100644" ] && [ "$mode" != "100755" ]; then
         continue
       fi
+      # requirements*.txt, CMakeLists.txt, and LICENSE.txt are not prose.
+      # Any other .txt file is still formatted.
+      case "${{f##*/}}" in
+        requirements*.txt|CMakeLists.txt|LICENSE.txt)
+          continue
+          ;;
+      esac
       staged=$(git rev-parse ":0:$f")
       if [ "$staged" = "$(git hash-object --no-filters -- "$f" 2>/dev/null)" ] ||
         [ "$staged" = "$(git hash-object -- "$f" 2>/dev/null)" ]; then
@@ -512,6 +519,10 @@ mod tests {
         assert!(
             hook.contains("*.txt"),
             "plain text stays in the hook alongside typst and asciidoc"
+        );
+        assert!(
+            hook.contains("requirements*.txt|CMakeLists.txt|LICENSE.txt"),
+            "build and lockfile txt names must be skipped:\n{hook}"
         );
     }
 

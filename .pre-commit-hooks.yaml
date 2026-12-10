@@ -1,9 +1,11 @@
 # Repo-local hook definition (consumed when users pin this repo in
 # .pre-commit-config.yaml with id: snapper). identify has no "org" type, so
-# match by extension instead of types_or.
+# match by extension instead of types_or. Prose .txt stays in. Build and
+# lockfile names do not: requirements*.txt, CMakeLists.txt, LICENSE.txt.
 - id: snapper
   name: snapper
   description: Reformat prose with semantic line breaks (Org, LaTeX, Markdown, RST, Typst, AsciiDoc, plaintext)
   entry: snapper --in-place
   language: rust
   files: \.(org|tex|latex|md|markdown|rst|typ|typst|adoc|asciidoc|txt)$
+  exclude: (^|/)(requirements[^/]*\.txt|CMakeLists\.txt|LICENSE\.txt)$

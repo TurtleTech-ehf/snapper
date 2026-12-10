@@ -127,9 +127,24 @@ for file in "${word_versions[@]}"; do
 done
 
 hook_files="$(sed -n 's/^  files: //p' "$repo_root/.pre-commit-hooks.yaml")"
-for path in notes.org paper.tex paper.latex README.md notes.markdown index.rst; do
+hook_exclude="$(sed -n 's/^  exclude: //p' "$repo_root/.pre-commit-hooks.yaml")"
+for path in notes.org paper.tex paper.latex README.md notes.markdown index.rst notes.txt docs/essay.txt; do
   if ! printf '%s\n' "$path" | grep -Eq -- "$hook_files"; then
     printf 'pre-commit hook skips prose file %s\n' "$path" >&2
+    failed=1
+  fi
+  if [ -n "$hook_exclude" ] && printf '%s\n' "$path" | grep -Eq -- "$hook_exclude"; then
+    printf 'pre-commit hook excludes prose file %s\n' "$path" >&2
+    failed=1
+  fi
+done
+if [ -z "$hook_exclude" ]; then
+  printf 'pre-commit hook does not exclude build or lockfile txt names\n' >&2
+  failed=1
+fi
+for path in requirements.txt docs/requirements-dev.txt CMakeLists.txt LICENSE.txt vendor/pkg/requirements.txt; do
+  if [ -z "$hook_exclude" ] || ! printf '%s\n' "$path" | grep -Eq -- "$hook_exclude"; then
+    printf 'pre-commit hook reflows non-prose file %s\n' "$path" >&2
     failed=1
   fi
 done
