@@ -120,40 +120,45 @@ fn hook_formats_prose_txt_and_skips_build_txt() {
     let dir = tempfile::tempdir().unwrap();
     let hook = init_repo(dir.path());
     fs::create_dir_all(dir.path().join("docs")).unwrap();
+    fs::create_dir_all(dir.path().join("requirements")).unwrap();
+    fs::create_dir_all(dir.path().join("sub")).unwrap();
     fs::create_dir_all(dir.path().join("vendor/pkg")).unwrap();
     let prose = "One. Two.\n";
     let formatted = "One.\nTwo.\n";
+    let prose_paths = [
+        "notes.txt",
+        "docs/essay.txt",
+        "requirements/notes.txt",
+        "my_requirements.txt",
+    ];
     let kept = [
         "requirements.txt",
         "docs/requirements-dev.txt",
         "CMakeLists.txt",
+        "sub/CMakeLists.txt",
         "LICENSE.txt",
+        "vendor/pkg/LICENSE.txt",
         "vendor/pkg/requirements.txt",
     ];
-    fs::write(dir.path().join("notes.txt"), prose).unwrap();
-    fs::write(dir.path().join("docs/essay.txt"), prose).unwrap();
+    for name in prose_paths {
+        fs::write(dir.path().join(name), prose).unwrap();
+    }
     for name in kept {
         fs::write(dir.path().join(name), prose).unwrap();
     }
-    git(
-        dir.path(),
-        &[
-            "-c",
-            "filter.snapper.clean=cat",
-            "add",
-            "notes.txt",
-            "docs/essay.txt",
-            "requirements.txt",
-            "docs/requirements-dev.txt",
-            "CMakeLists.txt",
-            "LICENSE.txt",
-            "vendor/pkg/requirements.txt",
-        ],
-    );
+    let mut add_args = vec!["-c", "filter.snapper.clean=cat", "add"];
+    add_args.extend(prose_paths);
+    add_args.extend(kept);
+    git(dir.path(), &add_args);
     run(&hook, &[], dir.path());
 
-    assert_eq!(git(dir.path(), &["show", ":notes.txt"]), formatted);
-    assert_eq!(git(dir.path(), &["show", ":docs/essay.txt"]), formatted);
+    for name in prose_paths {
+        assert_eq!(
+            git(dir.path(), &["show", &format!(":{name}")]),
+            formatted,
+            "{name} is prose and must be formatted"
+        );
+    }
     for name in kept {
         assert_eq!(
             git(dir.path(), &["show", &format!(":{name}")]),
