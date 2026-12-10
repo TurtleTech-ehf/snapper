@@ -35,9 +35,10 @@ wasm-pack build \
   --no-default-features \
   --features wasm,wasm-neural
 
-if command -v wasm-opt >/dev/null 2>&1; then
-  wasm-opt -Oz --all-features "$web/pkg/snapper_fmt_bg.wasm" -o "$web/pkg/snapper_fmt_bg.wasm"
-fi
+# wasm-pack already runs wasm-opt -O2 with the switches in Cargo.toml.
+# A further `wasm-opt -Oz --all-features` is not applied: binaryen 108 and
+# 134 then emit a module Node and Chromium refuse to compile, and -Oz with
+# the features rustc emits does not shrink the brotli size.
 
 dist="$web/dist"
 rm -rf "$dist"
