@@ -242,11 +242,12 @@ async function activateNeural() {
     loadedLang = "";
     neuralBox.checked = false;
     const message = err instanceof Error ? err.message : String(err);
-    status.textContent = `The neural model did not load. ${message}`;
+    const note = `The neural model did not load. ${message}`;
+    status.textContent = note;
     splitterNote.textContent = "Default splitter. Neural mode is off.";
     status.removeAttribute("aria-busy");
     syncFormatButton();
-    formatNow();
+    formatNow(note);
   }
 }
 

@@ -255,12 +255,12 @@ pub fn build_splitter(config: &FormatConfig) -> Result<Box<dyn SentenceSplitter>
                 &config.extra_abbreviations,
             )
             .map_err(|e| anyhow::anyhow!("{e}"))?;
-            return Ok(Box::new(
+            Ok(Box::new(
                 neural
                     .with_format(config.format)
                     .with_verbatim_commands(config.latex_verbatim_commands.clone())
                     .with_lowercase_starts(config.lowercase_starts),
-            ));
+            ))
         }
         #[cfg(not(all(feature = "wasm-neural", target_arch = "wasm32")))]
         {

@@ -147,7 +147,7 @@ impl WasmConfig {
             // The default wasm build stays on the deterministic splitter.
             // wasm-neural formats with a model the page already loaded
             // from this origin. That build does not download anything.
-            use_neural: cfg!(feature = "wasm-neural"),
+            use_neural: cfg!(all(feature = "wasm-neural", target_arch = "wasm32")),
             neural_lang: self.lang.clone(),
             neural_model_path: None,
             extra_abbreviations: self.extra_abbreviations.clone(),
@@ -237,7 +237,10 @@ mod tests {
 
     fn library_output(input: &str, config: &WasmConfig) -> String {
         let fc = config.to_format_config();
-        assert_eq!(fc.use_neural, cfg!(feature = "wasm-neural"));
+        assert_eq!(
+            fc.use_neural,
+            cfg!(all(feature = "wasm-neural", target_arch = "wasm32"))
+        );
         crate::format_text(input, &fc).expect("library format")
     }
 

@@ -37,12 +37,21 @@ struct TractBackend {
 
 impl TractBackend {
     fn new(model: TractModel) -> TractResult<Self> {
-        let n_outputs =
-            if let TDim::Val(value) = model.model().outlet_fact(model.outputs[0])?.shape[2] {
-                value as usize
-            } else {
-                0
-            };
+        let outlet = *model
+            .outputs
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("ONNX model has no outputs"))?;
+        let fact = model.model().outlet_fact(outlet)?;
+        if fact.shape.rank() < 3 {
+            anyhow::bail!(
+                "ONNX model output rank must be at least 3, got {}",
+                fact.shape.rank()
+            );
+        }
+        let n_outputs = match fact.shape[2] {
+            TDim::Val(value) if value > 0 => value as usize,
+            _ => anyhow::bail!("ONNX model output dimension must be a positive constant"),
+        };
         Ok(TractBackend { model, n_outputs })
     }
 
@@ -53,9 +62,10 @@ impl TractBackend {
     ) -> Result<ndarray::Array3<f32>, Box<dyn std::error::Error>> {
         let input_shape = input.shape();
         let mut preds = Array3::<f32>::zeros((input_shape[0], input_shape[1], self.n_outputs));
+        let step = batch_size.max(1);
 
-        for start in (0..input_shape[0]).step_by(batch_size) {
-            let end = std::cmp::min(start + batch_size, input_shape[0]);
+        for start in (0..input_shape[0]).step_by(step) {
+            let end = std::cmp::min(start + step, input_shape[0]);
             let batch_inputs: Tensor = input.slice(s![start..end, ..]).to_owned().into();
             let batch_preds = self.model.run(tvec![batch_inputs])?.remove(0);
             let mut batch_preds: ArrayD<f32> = (*batch_preds).clone().into_array()?;
@@ -156,13 +166,13 @@ pub struct NeuralSentenceSplitter {
 impl NeuralSentenceSplitter {
     /// Load a model by language code (e.g. "en", "de", "fr").
     /// Downloads and caches to ~/.cache/nnsplit/ on first use.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "neural", not(target_arch = "wasm32")))]
     pub fn new(language: &str) -> Result<Self, Box<dyn std::error::Error>> {
         Self::with_extras(language, &[])
     }
 
     /// Like [`Self::new`] but merges project `extra_abbreviations` in post-process.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "neural", not(target_arch = "wasm32")))]
     pub fn with_extras(
         language: &str,
         extras: &[String],
@@ -300,26 +310,44 @@ pub fn splitter_from_installed(
     })
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, feature = "neural", not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use crate::sentence::unicode::UnicodeSentenceSplitter;
 
     fn cached_model(lang: &str) -> std::path::PathBuf {
-        if let Ok(xdg) = std::env::var("XDG_CACHE_HOME") {
+        #[cfg(target_os = "macos")]
+        let base = {
+            let home = std::env::var("HOME").expect("HOME");
+            std::path::PathBuf::from(home)
+                .join("Library")
+                .join("Caches")
+                .join("nnsplit")
+        };
+        #[cfg(target_os = "windows")]
+        let base = {
+            let local = std::env::var("LOCALAPPDATA").expect("LOCALAPPDATA");
+            std::path::PathBuf::from(local)
+                .join("nnsplit")
+                .join("cache")
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let base = if let Ok(xdg) = std::env::var("XDG_CACHE_HOME") {
             if !xdg.is_empty() {
-                return std::path::PathBuf::from(xdg)
+                std::path::PathBuf::from(xdg).join("nnsplit")
+            } else {
+                let home = std::env::var("HOME").expect("HOME");
+                std::path::PathBuf::from(home)
+                    .join(".cache")
                     .join("nnsplit")
-                    .join(lang)
-                    .join("model.onnx");
             }
-        }
-        let home = std::env::var("HOME").expect("HOME");
-        std::path::PathBuf::from(home)
-            .join(".cache")
-            .join("nnsplit")
-            .join(lang)
-            .join("model.onnx")
+        } else {
+            let home = std::env::var("HOME").expect("HOME");
+            std::path::PathBuf::from(home)
+                .join(".cache")
+                .join("nnsplit")
+        };
+        base.join(lang).join("model.onnx")
     }
 
     #[test]

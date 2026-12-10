@@ -51,7 +51,13 @@ cp "$web/pkg/snapper_fmt.js" "$web/pkg/snapper_fmt_bg.wasm" "$dist/"
 cp "$web/pkg-neural/snapper_neural.js" "$web/pkg-neural/snapper_neural_bg.wasm" "$dist/"
 
 mkdir -p "$dist/models"
-cp "$web/models/"*.onnx "$dist/models/"
+while IFS= read -r line || [[ -n "$line" ]]; do
+  case "$line" in
+    ""|"#"*) continue ;;
+  esac
+  lang="${line%% *}"
+  cp "$web/models/${lang}.onnx" "$dist/models/"
+done < "$web/model-pins.txt"
 printf '%s\n' "app.snapper.turtletech.us" > "$dist/CNAME"
 
 copy_snippets() {
