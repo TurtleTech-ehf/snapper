@@ -90,7 +90,7 @@ export const I18N: Record<string, Record<string, string>> = {
     int_label: 'Ritlar og forrit',
     int_title: 'Thar sem thu skrifar thegar',
     int_subtitle: 'Sami snidbreytir og a skipanalinunni keyrir i vafra, ritlum og a Android.',
-    int_web: 'Kyrrstaeður WebAssembly-snidbreytir i vafra a app.snapper.turtletech.us. Virkar an nettengingar; textinn fer aldrei ur vafranum.',
+    int_web: 'Kyrrstaedur WebAssembly-snidbreytir i vafra a app.snapper.turtletech.us. Virkar an nettengingar; textinn fer aldrei ur vafranum.',
     int_vscode: 'Vidbot a Visual Studio Marketplace. Snidmotar vid vistun i gegnum malathjoninn.',
     int_android: 'Snidbreytir a taekinu a Google Play med Fyrir/Eftir synum, textavalsskipun, valfrjalsri taugakerfisgreiningu og Pandoc-umbreytingu. Okeypis, engar auglysingar, enginn adgangur.',
     int_nvim: 'Lua-vidbot med snidmotun vid vistun og svalsnidmotun.',
