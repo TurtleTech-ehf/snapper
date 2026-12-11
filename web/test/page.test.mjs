@@ -50,6 +50,18 @@ test("page script only fetches same-origin files", () => {
   assert.match(worker, /models\/en\.onnx/);
 });
 
+test("the page and the worker share one cache name stamped by the build", () => {
+  const pattern = /const CACHE = "snapper-web-([0-9a-f]{16})";/;
+  const app = read("app.js").match(pattern);
+  const worker = read("sw.js").match(pattern);
+  assert.ok(app, "app.js cache name was not stamped");
+  assert.ok(worker, "sw.js cache name was not stamped");
+  assert.equal(app[1], worker[1]);
+  for (const name of ["app.js", "sw.js"]) {
+    assert.equal(read(name).includes("__BUILD__"), false, name);
+  }
+});
+
 test("dist text files do not name another origin", () => {
   const files = ["index.html", "app.js", "app.css", "sw.js", "_headers"];
   for (const name of files) {

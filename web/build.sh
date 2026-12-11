@@ -71,6 +71,23 @@ copy_snippets() {
 copy_snippets "$web/pkg/snippets"
 copy_snippets "$web/pkg-neural/snippets"
 
+# The cache name carries a digest of every shipped file. The worker serves
+# the neural glue, wasm, and models cache-first, so without a new name a
+# returning browser would keep running the previous release in neural mode.
+build_id="$(
+  cd "$dist" &&
+    find . -type f ! -name CNAME -print0 | LC_ALL=C sort -z |
+    xargs -0 cat | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])'
+)"
+for name in app.js sw.js; do
+  sed -i.bak "s|__BUILD__|${build_id}|g" "$dist/$name"
+  rm -f "$dist/$name.bak"
+  if grep -q '__BUILD__' "$dist/$name"; then
+    echo "cache name placeholder left in $name" >&2
+    exit 1
+  fi
+done
+
 {
   echo "/*"
   echo "  Content-Security-Policy: ${csp}; frame-ancestors 'none'"

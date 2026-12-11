@@ -1,4 +1,6 @@
-const CACHE = "snapper-web-v2";
+// build.sh replaces __BUILD__ with a digest of the shipped files, so a new
+// release opens a new cache and the worker drops the old one.
+const CACHE = "snapper-web-__BUILD__";
 const FILES = [
   "",
   "index.html",
