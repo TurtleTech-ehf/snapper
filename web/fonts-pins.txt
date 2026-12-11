@@ -1,0 +1,17 @@
+# Self-hosted faces for the browser page. fetch-fonts.sh downloads these
+# files, checks the sha256, and subsets them to woff2.
+#
+# Atkinson Hyperlegible Next 2.001 (20 November 2024).
+# The repository publishes no GitHub release asset. This commit is main
+# after the font build named in the changelog.
+# https://github.com/googlefonts/atkinson-hyperlegible-next/tree/7925f50f649b3813257faf2f4c0b381011f434f1
+atkinson-regular 2.001 https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-Regular.ttf 88ed5c31a71584c7772963b02d04bef1eb7e3d2e9c8b9cb204339b1f82cf432c
+atkinson-medium 2.001 https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-Medium.ttf dd50b08b3c560846097d23baaaf6a97ffa20dd077115d23c59df68083b9ea05e
+atkinson-semibold 2.001 https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-SemiBold.ttf 8e2fff779f35ac25239656bb0f3b2bd35959a2009e3dd21a12141c3b9030362b
+atkinson-bold 2.001 https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-Bold.ttf 994414047df66bb4998d01c1cb1eeb4a2ddc4622d1aa56bbb8adbeca7645b041
+atkinson-extrabold 2.001 https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-ExtraBold.ttf 445281bbc922d68229fe17d6b57f94d9b6ef66cf65017d0b1e14c3cfe5db4794
+atkinson-ofl 2.001 https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/OFL.txt aca6a428580965d2297d1b718042dd427c2a9443ece3b0d02d758e161e0c4030
+#
+# JetBrains Mono 2.304. The zip contains fonts/ttf/JetBrainsMono-Regular.ttf and OFL.txt.
+# https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304
+jetbrains-zip 2.304 https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip 6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf

@@ -23,6 +23,12 @@ const ALLOWED = new Set([
   "/favicon.svg",
   "/favicon.ico",
   "/snapper_logo.png",
+  "/fonts/atkinson-hyperlegible-next-400.woff2",
+  "/fonts/atkinson-hyperlegible-next-500.woff2",
+  "/fonts/atkinson-hyperlegible-next-600.woff2",
+  "/fonts/atkinson-hyperlegible-next-700.woff2",
+  "/fonts/atkinson-hyperlegible-next-800.woff2",
+  "/fonts/jetbrains-mono-400.woff2",
   "/snapper_fmt.js",
   "/snapper_fmt_bg.wasm",
   "/snapper_neural.js",
@@ -170,6 +176,61 @@ test.describe("network audit", () => {
     await page.waitForLoadState("networkidle");
     expect(consoleErrors).toEqual([]);
 
+    const fonts = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const faces = [];
+      for (const sheet of document.styleSheets) {
+        for (const rule of sheet.cssRules) {
+          if (rule.type !== CSSRule.FONT_FACE_RULE) continue;
+          const src = rule.style.getPropertyValue("src");
+          const match = /url\("([^"]+)"\)/.exec(src);
+          faces.push({
+            family: rule.style.getPropertyValue("font-family").replaceAll('"', ""),
+            weight: rule.style.getPropertyValue("font-weight"),
+            display: rule.style.getPropertyValue("font-display"),
+            url: match ? match[1] : "",
+          });
+        }
+      }
+      const loaded = [];
+      for (const face of faces) {
+        const response = await fetch(face.url);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        loaded.push({
+          url: face.url,
+          status: response.status,
+          origin: new URL(face.url, location.href).origin,
+          magic: Array.from(bytes.subarray(0, 4)),
+        });
+      }
+      return {
+        faces,
+        loaded,
+        sans: document.fonts.check('16px "Atkinson Hyperlegible Next"'),
+        heavy: document.fonts.check('800 32px "Atkinson Hyperlegible Next"'),
+        mono: document.fonts.check('16px "JetBrains Mono"'),
+        h1: getComputedStyle(document.querySelector("h1")).fontFamily,
+        body: getComputedStyle(document.body).fontFamily,
+        area: getComputedStyle(document.querySelector("#source")).fontFamily,
+      };
+    });
+    expect(fonts.faces).toHaveLength(6);
+    expect(fonts.sans).toBe(true);
+    expect(fonts.heavy).toBe(true);
+    expect(fonts.mono).toBe(true);
+    expect(fonts.h1).toContain("Atkinson Hyperlegible Next");
+    expect(fonts.body).toContain("Atkinson Hyperlegible Next");
+    expect(fonts.area).toContain("JetBrains Mono");
+    for (const face of fonts.faces) {
+      expect(face.display).toBe("swap");
+      expect(face.url.includes("://")).toBe(false);
+    }
+    for (const file of fonts.loaded) {
+      expect(file.status, file.url).toBe(200);
+      expect(file.origin).toBe(origin);
+      expect(file.magic).toEqual([0x77, 0x4f, 0x46, 0x32]);
+    }
+
     phase.current = "format";
     const before = records.length;
     await page.locator("#source").fill(AUDIT);
@@ -235,12 +296,16 @@ test.describe("network audit", () => {
     async function setTheme(theme) {
       const pressed = await page.locator("#theme").getAttribute("aria-pressed");
       const dark = pressed === "true";
-      if ((theme === "dark") !== dark) await page.locator("#theme").click();
+      if ((theme === "dark") !== dark) {
+        await page.locator("#theme").click();
+        await page.locator("#theme").blur();
+        await page.mouse.move(0, 0);
+      }
     }
     await setTheme("light");
-    await page.screenshot({ path: path.join(shotDir, "light.png") });
+    await page.screenshot({ path: path.join(shotDir, "light.png"), animations: "disabled" });
     await setTheme("dark");
-    await page.screenshot({ path: path.join(shotDir, "dark.png") });
+    await page.screenshot({ path: path.join(shotDir, "dark.png"), animations: "disabled" });
 
     await page.setInputFiles("#open-file", {
       name: "key.asc",
@@ -387,12 +452,16 @@ test.describe("network audit", () => {
     async function setTheme(theme) {
       const pressed = await page.locator("#theme").getAttribute("aria-pressed");
       const dark = pressed === "true";
-      if ((theme === "dark") !== dark) await page.locator("#theme").click();
+      if ((theme === "dark") !== dark) {
+        await page.locator("#theme").click();
+        await page.locator("#theme").blur();
+        await page.mouse.move(0, 0);
+      }
     }
     await setTheme("light");
-    await page.screenshot({ path: path.join(shotDir, "neural-light.png") });
+    await page.screenshot({ path: path.join(shotDir, "neural-light.png"), animations: "disabled" });
     await setTheme("dark");
-    await page.screenshot({ path: path.join(shotDir, "neural-dark.png") });
+    await page.screenshot({ path: path.join(shotDir, "neural-dark.png"), animations: "disabled" });
 
     const memPath = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),

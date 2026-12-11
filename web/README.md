@@ -68,7 +68,7 @@ script-src-attr 'none'
 style-src 'self'
 style-src-attr 'none'
 img-src 'self'
-font-src 'none'
+font-src 'self'
 connect-src 'self'
 worker-src 'self'
 manifest-src 'self'
@@ -83,7 +83,12 @@ Those requests are GETs of files produced by the build.
 `script-src` includes `'wasm-unsafe-eval'` because Chromium will not compile WebAssembly under a policy that lacks it.
 That keyword does not allow `eval` of JavaScript. The page uses no inline script, and styles live in `app.css`.
 
-The service worker caches the page shell (`index.html`, `app.css`, `app.js`, and the default WebAssembly assets) when it installs.
+`web/build.sh` downloads Atkinson Hyperlegible Next 2.001 and JetBrains Mono 2.304, checks the sums in `web/fonts-pins.txt`, and writes latin and latin-ext woff2 files for the weights the page sets.
+That step uses Python 3 and installs fonttools 4.61.0 and brotli 1.1.0.
+The page requests those files from this origin, with `font-display: swap`, and keeps the system UI and monospace stacks as fallbacks.
+`font-src 'self'` allows those same-origin font files.
+
+The service worker caches the page shell (`index.html`, `app.css`, `app.js`, the font files, and the default WebAssembly assets) when it installs.
 It caches the neural wasm file and the model when those are requested.
 It handles only same-origin GET requests.
 After the first load, formatting still works with the network off.

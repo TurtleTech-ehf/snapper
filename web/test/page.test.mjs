@@ -114,6 +114,73 @@ test("the built site names the pages hostname and the pinned models", () => {
   );
 });
 
+test("the content security policy serves fonts from this origin", () => {
+  const expected = [
+    "default-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "script-src-attr 'none'",
+    "style-src 'self'",
+    "style-src-attr 'none'",
+    "img-src 'self'",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-src 'none'",
+  ].join("; ");
+  assert.equal(csp, expected);
+  assert.equal(fs.readFileSync(path.join(web, "csp.txt"), "utf8").trim(), expected);
+  assert.equal(read("index.html").includes("fonts.googleapis"), false);
+  assert.equal(read("app.css").includes("fonts.googleapis"), false);
+});
+
+test("self-hosted fonts are same-origin woff2", () => {
+  const css = read("app.css");
+  assert.equal(css.includes("fonts.googleapis"), false);
+  assert.equal(css.includes("@import"), false);
+  assert.match(css, /font-display:\s*swap/);
+  assert.match(css, /ui-sans-serif/);
+  assert.match(css, /system-ui/);
+  assert.match(css, /ui-monospace/);
+  assert.match(css, /--sans:\s*"Atkinson Hyperlegible Next"/);
+  assert.match(css, /--mono:\s*"JetBrains Mono"/);
+  const faces = [
+    ["Atkinson Hyperlegible Next", "400", "fonts/atkinson-hyperlegible-next-400.woff2"],
+    ["Atkinson Hyperlegible Next", "500", "fonts/atkinson-hyperlegible-next-500.woff2"],
+    ["Atkinson Hyperlegible Next", "600", "fonts/atkinson-hyperlegible-next-600.woff2"],
+    ["Atkinson Hyperlegible Next", "700", "fonts/atkinson-hyperlegible-next-700.woff2"],
+    ["Atkinson Hyperlegible Next", "800", "fonts/atkinson-hyperlegible-next-800.woff2"],
+    ["JetBrains Mono", "400", "fonts/jetbrains-mono-400.woff2"],
+  ];
+  let total = 0;
+  for (const [family, weight, name] of faces) {
+    assert.match(css, new RegExp(`font-family:\\s*"${family}"`));
+    assert.match(css, new RegExp(`font-weight:\\s*${weight}`));
+    assert.ok(css.includes(`url("${name}")`), name);
+    assert.equal(name.includes("://"), false);
+    const buf = fs.readFileSync(path.join(dist, name));
+    assert.equal(buf.subarray(0, 4).toString(), "wOF2", name);
+    assert.ok(buf.length < 200 * 1024, `${name} is ${buf.length}`);
+    assert.ok(buf.length < 1024 * 1024, `${name} is ${buf.length}`);
+    total += buf.length;
+    assert.ok(read("sw.js").includes(name), name);
+    assert.ok(read("_headers").includes(`/fonts/${path.basename(name)}`), name);
+  }
+  assert.ok(total < 150 * 1024, total);
+  for (const license of ["AtkinsonHyperlegibleNext-OFL.txt", "JetBrainsMono-OFL.txt"]) {
+    const text = fs.readFileSync(path.join(dist, "fonts", license), "utf8");
+    assert.match(text, /SIL Open Font License/);
+  }
+  const pins = fs.readFileSync(path.join(web, "fonts-pins.txt"), "utf8");
+  assert.match(pins, /atkinson-hyperlegible-next\/7925f50f649b3813257faf2f4c0b381011f434f1\//);
+  assert.match(pins, /JetBrainsMono\/releases\/download\/v2\.304\/JetBrainsMono-2\.304\.zip/);
+  assert.match(fs.readFileSync(path.join(web, "build.sh"), "utf8"), /fetch-fonts\.sh/);
+  assert.match(read("sw.js"), /snapper-web-[0-9a-f]{16}/);
+});
+
 test("the copied wasm matches the wasm-pack output", () => {
   const hash = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
   assert.equal(

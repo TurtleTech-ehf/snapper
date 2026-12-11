@@ -16,6 +16,7 @@ fi
 export CARGO_TARGET_DIR="${SNAPPER_WASM_TARGET_DIR:-$web/.wasm-target}"
 
 bash "$web/fetch-models.sh"
+bash "$web/fetch-fonts.sh"
 
 wasm-pack build \
   --target web \
@@ -50,6 +51,8 @@ sed "s|__CSP__|${csp}|g" "$web/src/index.html" > "$dist/index.html"
 cp "$web/src/app.js" "$web/src/app.css" "$web/src/sw.js" "$web/src/favicon.svg" "$dist/"
 cp "$root/site-svelte/static/apple-touch-icon.png" "$dist/snapper_logo.png"
 cp "$root/site-svelte/static/favicon.ico" "$dist/favicon.ico"
+mkdir -p "$dist/fonts"
+cp "$web/.font-build/"* "$dist/fonts/"
 cp "$web/pkg/snapper_fmt.js" "$web/pkg/snapper_fmt_bg.wasm" "$dist/"
 cp "$web/pkg-neural/snapper_neural.js" "$web/pkg-neural/snapper_neural_bg.wasm" "$dist/"
 
@@ -141,6 +144,19 @@ done
   echo ""
   echo "/snapper_logo.png"
   echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
+  for font in \
+    atkinson-hyperlegible-next-400.woff2 \
+    atkinson-hyperlegible-next-500.woff2 \
+    atkinson-hyperlegible-next-600.woff2 \
+    atkinson-hyperlegible-next-700.woff2 \
+    atkinson-hyperlegible-next-800.woff2 \
+    jetbrains-mono-400.woff2
+  do
+    echo ""
+    echo "/fonts/${font}"
+    echo "  Content-Type: font/woff2"
+    echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
+  done
 } > "$dist/_headers"
 
 cat > "$dist/nginx.conf.snippet" <<EOF
@@ -156,6 +172,7 @@ add_header Permissions-Policy "interest-cohort=(), browsing-topics=()" always;
 
 types {
     application/wasm wasm;
+    font/woff2 woff2;
 }
 EOF
 
@@ -176,6 +193,12 @@ default_names = [
     "app.js",
     "favicon.svg",
     "sw.js",
+    "fonts/atkinson-hyperlegible-next-400.woff2",
+    "fonts/atkinson-hyperlegible-next-500.woff2",
+    "fonts/atkinson-hyperlegible-next-600.woff2",
+    "fonts/atkinson-hyperlegible-next-700.woff2",
+    "fonts/atkinson-hyperlegible-next-800.woff2",
+    "fonts/jetbrains-mono-400.woff2",
     "snapper_fmt.js",
     "snapper_fmt_bg.wasm",
 ]
@@ -191,6 +214,8 @@ print(f"neural glue bytes: {size('snapper_neural.js')}")
 print(f"en model bytes: {size('models/en.onnx')}")
 print(f"app.js bytes: {size('app.js')}")
 print(f"app.css bytes: {size('app.css')}")
+font_names = [name for name in default_names if name.endswith(".woff2")]
+print("font bytes:", sum(size(name) for name in font_names))
 print("default first load bytes:", sum(size(name) for name in default_names))
 print("neural extra bytes:", sum(size(name) for name in neural_names))
 PY
@@ -200,7 +225,8 @@ PY
 if grep -R -n -E 'https?://' "$dist" \
   --include='*.js' --include='*.css' --include='*.svg' \
   --include='*.txt' --include='_headers' --include='*.snippet' \
-  | grep -v 'xmlns="http://www.w3.org/2000/svg"'; then
+  | grep -v 'xmlns="http://www.w3.org/2000/svg"' \
+  | grep -v 'OFL.txt:'; then
   echo "dist asset contains a URL" >&2
   exit 1
 fi
