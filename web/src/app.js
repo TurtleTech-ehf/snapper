@@ -1,7 +1,45 @@
 import init, * as plain from "./snapper_fmt.js";
 
-const CACHE = "snapper-web-v2";
+// build.sh replaces __BUILD__ with a digest of the shipped files, so a new
+// release opens a new cache and the worker drops the old one.
+const CACHE = "snapper-web-__BUILD__";
 const NEURAL_LANGS = new Set(["en", "de", "fr"]);
+
+const SAMPLES = {
+  markdown: {
+    format: "2",
+    text: [
+      "# Semantic Line Breaks",
+      "",
+      "We present a method for formatting prose documents with semantic line breaks, where each sentence occupies its own line. Dr. Smith checked Fig. 3 before submitting the revision. This keeps Git diffs clean when multiple authors edit the same manuscript.",
+      "",
+      "- Lists stay intact and readable. Even multi-sentence list items break cleanly.",
+      "- Inline code like `snapper --check paper.md` is never split.",
+      "",
+    ].join("\n"),
+  },
+  latex: {
+    format: "1",
+    text: [
+      "\\section{Introduction}",
+      "Semantic line breaks make \\LaTeX{} manuscripts far easier to review in Git. See Eq.~\\ref{eq:energy} and Fig.~3 for the convergence profile (e.g., at $T = 300\\,\\text{K}$). Inline math such as $E = mc^2$ and citations~\\cite{knuth1984} stay intact.",
+      "",
+    ].join("\n"),
+  },
+  org: {
+    format: "0",
+    text: [
+      "* Overview",
+      "Semantic line breaks keep each sentence on its own line in Org-mode documents. This avoids noisy paragraph reflows in version control diffs. Export blocks, drawers, and source blocks remain untouched.",
+      "",
+    ].join("\n"),
+  },
+  plaintext: {
+    format: "4",
+    text:
+      "Semantic line breaks keep each sentence on its own line. Dr. Smith checked Fig. 3, then left the lab. A later edit touches one sentence and the diff stays small.\n",
+  },
+};
 
 const source = document.querySelector("#source");
 const output = document.querySelector("#output");
@@ -11,6 +49,12 @@ const themeBtn = document.querySelector("#theme");
 const formatSelect = document.querySelector("#format");
 const neuralBox = document.querySelector("#neural");
 const splitterNote = document.querySelector("#splitter-note");
+const inputStats = document.querySelector("#input-stats");
+const outputStats = document.querySelector("#output-stats");
+const previewSentences = document.querySelector("#preview-sentences");
+const previewDiff = document.querySelector("#preview-diff");
+const inputPane = document.querySelector("#input-pane");
+const viewTabs = [...document.querySelectorAll(".view-tab")];
 const root = document.documentElement;
 
 let openedName = "";
@@ -20,6 +64,7 @@ let neuralMod = null;
 let neuralPromise = null;
 let loadedLang = "";
 let loadToken = 0;
+let activeView = "text";
 
 function themeIsDark() {
   if (root.dataset.theme === "dark") return true;
@@ -95,6 +140,116 @@ function lineCount(text) {
   return body.split("\n").length;
 }
 
+function wordCount(text) {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
+function updateStats(inputText, outputText) {
+  const inLines = lineCount(inputText);
+  const inWords = wordCount(inputText);
+  inputStats.textContent = `${inLines} ${inLines === 1 ? "line" : "lines"} · ${inWords} ${inWords === 1 ? "word" : "words"}`;
+
+  const outLines = lineCount(outputText);
+  const delta = outLines - inLines;
+  const deltaText =
+    inputText && delta !== 0 ? ` (${delta > 0 ? "+" : ""}${delta})` : "";
+  outputStats.textContent = `${outLines} ${outLines === 1 ? "line" : "lines"}${deltaText}`;
+}
+
+function renderSentencesPreview(text) {
+  previewSentences.replaceChildren();
+  if (!text) {
+    const empty = document.createElement("p");
+    empty.className = "diff-empty";
+    empty.textContent = "Formatted sentences will appear here.";
+    previewSentences.appendChild(empty);
+    return;
+  }
+  const body = text.endsWith("\n") ? text.slice(0, -1) : text;
+  const lines = body.split("\n");
+  const frag = document.createDocumentFragment();
+  lines.forEach((line, idx) => {
+    const row = document.createElement("div");
+    row.className = line.trim() === "" ? "sentence-line blank-line" : "sentence-line";
+    const num = document.createElement("span");
+    num.className = "line-num";
+    num.textContent = String(idx + 1);
+    const content = document.createElement("span");
+    content.textContent = line;
+    row.append(num, content);
+    frag.appendChild(row);
+  });
+  previewSentences.appendChild(frag);
+}
+
+function renderDiffPreview(beforeText, afterText) {
+  previewDiff.replaceChildren();
+  if (!beforeText && !afterText) {
+    const empty = document.createElement("span");
+    empty.className = "diff-empty";
+    empty.textContent = "Format text to inspect line-break changes.";
+    previewDiff.appendChild(empty);
+    return;
+  }
+  if (beforeText === afterText) {
+    const same = document.createElement("span");
+    same.className = "diff-empty";
+    same.textContent = "No changes — input is already formatted.";
+    previewDiff.appendChild(same);
+    return;
+  }
+  const a = (beforeText.endsWith("\n") ? beforeText.slice(0, -1) : beforeText).split("\n");
+  const b = (afterText.endsWith("\n") ? afterText.slice(0, -1) : afterText).split("\n");
+  const frag = document.createDocumentFragment();
+  const addLine = (cls, prefix, text) => {
+    const el = document.createElement("span");
+    el.className = `diff-line ${cls}`;
+    el.textContent = `${prefix}${text}`;
+    frag.appendChild(el);
+  };
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length && a[i] === b[j]) {
+    addLine("diff-ctx", "  ", a[i]);
+    i++;
+    j++;
+  }
+  let ai = a.length - 1;
+  let bi = b.length - 1;
+  const tail = [];
+  while (ai >= i && bi >= j && a[ai] === b[bi]) {
+    tail.push(a[ai]);
+    ai--;
+    bi--;
+  }
+  for (let k = i; k <= ai; k++) addLine("diff-rm", "- ", a[k]);
+  for (let k = j; k <= bi; k++) addLine("diff-add", "+ ", b[k]);
+  for (let k = tail.length - 1; k >= 0; k--) addLine("diff-ctx", "  ", tail[k]);
+  previewDiff.appendChild(frag);
+}
+
+function syncView() {
+  output.classList.toggle("hidden", activeView !== "text");
+  previewSentences.classList.toggle("hidden", activeView !== "sentences");
+  previewDiff.classList.toggle("hidden", activeView !== "diff");
+  for (const tab of viewTabs) {
+    const on = tab.dataset.view === activeView;
+    tab.classList.toggle("active", on);
+    tab.setAttribute("aria-selected", on ? "true" : "false");
+  }
+  if (activeView === "sentences") renderSentencesPreview(output.value);
+  if (activeView === "diff") renderDiffPreview(source.value, output.value);
+}
+
+for (const tab of viewTabs) {
+  tab.addEventListener("click", () => {
+    activeView = tab.dataset.view || "text";
+    syncView();
+  });
+}
+
 function syncFormatButton() {
   formatBtn.disabled = !ready || (neuralBox.checked && !neuralReady);
 }
@@ -110,13 +265,18 @@ function formatNow(note = "") {
   const config = readConfig(api);
   try {
     const range = parseRange(document.querySelector("#range").value);
+    const t0 = performance.now();
     const formatted = range
       ? api.formatRange(input, config, range.start, range.end)
       : api.formatText(input, config);
+    const ms = Math.max(0.1, performance.now() - t0).toFixed(1);
     output.value = formatted;
+    updateStats(input, formatted);
+    if (activeView === "sentences") renderSentencesPreview(formatted);
+    if (activeView === "diff") renderDiffPreview(input, formatted);
     const summary = neuralBox.checked
-      ? `Formatted with the neural model. ${lineCount(formatted)} lines.`
-      : `Formatted. ${lineCount(formatted)} lines.`;
+      ? `Formatted with the neural model in ${ms} ms. ${lineCount(formatted)} lines.`
+      : `Formatted in ${ms} ms. ${lineCount(formatted)} lines.`;
     status.textContent = note ? `${note} ${summary}` : summary;
     status.removeAttribute("aria-busy");
   } catch (err) {
@@ -129,6 +289,7 @@ function formatNow(note = "") {
 }
 
 source.addEventListener("input", () => {
+  updateStats(source.value, output.value);
   window.clearTimeout(timer);
   timer = window.setTimeout(() => formatNow(), 200);
 });
@@ -153,6 +314,29 @@ document.querySelector("#lang").addEventListener("change", () => {
 });
 
 formatBtn.addEventListener("click", () => formatNow());
+
+document.querySelector("#clear-btn").addEventListener("click", () => {
+  openedName = "";
+  source.value = "";
+  output.value = "";
+  updateStats("", "");
+  if (activeView === "sentences") renderSentencesPreview("");
+  if (activeView === "diff") renderDiffPreview("", "");
+  status.textContent = "Cleared.";
+  source.focus();
+});
+
+for (const btn of document.querySelectorAll(".sample-btn")) {
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.sample;
+    const sample = key && SAMPLES[key];
+    if (!sample) return;
+    openedName = `sample.${key === "latex" ? "tex" : key === "markdown" ? "md" : key === "org" ? "org" : "txt"}`;
+    formatSelect.value = sample.format;
+    source.value = sample.text;
+    formatNow(`Loaded ${key} sample.`);
+  });
+}
 
 async function fetchSameOrigin(rel) {
   const url = new URL(rel, document.baseURI);
@@ -255,9 +439,7 @@ neuralBox.addEventListener("change", () => {
   void activateNeural();
 });
 
-document.querySelector("#open-file").addEventListener("change", async (event) => {
-  const inputEl = event.target;
-  const file = inputEl.files && inputEl.files[0];
+async function loadFile(file) {
   if (!file) return;
   if (!ready) {
     status.textContent = "The formatter is still loading.";
@@ -265,7 +447,6 @@ document.querySelector("#open-file").addEventListener("change", async (event) =>
   }
   openedName = file.name;
   source.value = await file.text();
-  inputEl.value = "";
   const detected = plain.detectFormat(file.name);
   let note;
   if (detected === undefined || detected === null) {
@@ -275,6 +456,29 @@ document.querySelector("#open-file").addEventListener("change", async (event) =>
     note = `Opened ${file.name}.`;
   }
   formatNow(note);
+}
+
+document.querySelector("#open-file").addEventListener("change", async (event) => {
+  const inputEl = event.target;
+  const file = inputEl.files && inputEl.files[0];
+  inputEl.value = "";
+  await loadFile(file);
+});
+
+inputPane.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  inputPane.classList.add("drag-over");
+});
+
+inputPane.addEventListener("dragleave", () => {
+  inputPane.classList.remove("drag-over");
+});
+
+inputPane.addEventListener("drop", async (event) => {
+  event.preventDefault();
+  inputPane.classList.remove("drag-over");
+  const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+  await loadFile(file);
 });
 
 document.querySelector("#copy-btn").addEventListener("click", async () => {
@@ -310,6 +514,7 @@ source.addEventListener("keydown", (event) => {
 });
 
 initTheme();
+updateStats("", "");
 
 init()
   .then(() => {

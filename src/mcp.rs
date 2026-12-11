@@ -260,7 +260,7 @@ impl SnapperMcpServer {
 
     #[tool(
         name = "detect_format",
-        description = "Detect the document format. A recognized path extension wins. Otherwise the whole text is scored outside closed fences. Org keywords, citations, and a headline with a following paragraph win over an embedded LaTeX command, as do Markdown headings and pandoc citations. A LaTeX document class or begin command still selects LaTeX. Returns one of: org, latex, markdown, rst, typst, asciidoc, plaintext."
+        description = "Detect the document format. A recognized path extension wins. Otherwise the whole text is scored outside closed fences. Org keywords, citations, and a headline with a following paragraph win over an embedded LaTeX command, as do Markdown headings and pandoc citations. A LaTeX document class always selects LaTeX. A begin command selects LaTeX unless the text has Org keywords, citations, or level-2 or TODO headlines. Returns one of: org, latex, markdown, rst, typst, asciidoc, plaintext."
     )]
     fn detect_format(
         &self,
