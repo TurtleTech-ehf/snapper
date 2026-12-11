@@ -2,9 +2,9 @@ name: Pages
 
 # Builds the static browser page and deploys it to Cloudflare Pages
 # (project `snapper-app`, https://app.snapper.turtletech.us/).
-# develop is where the page lives; main is the release branch. A push to
-# either branch publishes the verified web/dist bundle. Pull requests build
-# and verify the bundle without deploying.
+# Only main deploys: the production branch of the Pages project follows the
+# release branch. A push to develop and every pull request build and verify
+# the bundle without deploying, so develop cannot overwrite a release.
 
 on:
   workflow_dispatch:
@@ -64,7 +64,7 @@ jobs:
         run: node --test test/page.test.mjs test/dist-wasm.test.mjs
 
       - name: Check Cloudflare deploy secrets
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         id: cf
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -78,7 +78,7 @@ jobs:
           fi
 
       - name: Deploy to Cloudflare Pages (snapper-app)
-        if: github.event_name != 'pull_request' && steps.cf.outputs.ready == 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.cf.outputs.ready == 'true'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
