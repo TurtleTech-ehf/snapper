@@ -49,6 +49,7 @@ export const I18N: Record<string, Record<string, string>> = {
     install_label: 'Get started',
     install_title: 'Install in seconds',
     footer_provided: 'provided by',
+    footer_feedback: 'Feedback',
   },
   is: {
     hero_title: 'Skiptu texta i hreinar, <accent>diff-vaenlegar</accent> linur',
@@ -100,6 +101,7 @@ export const I18N: Record<string, Record<string, string>> = {
     install_label: 'Byrjadu',
     install_title: 'Uppsetning a nokkrum sekundum',
     footer_provided: 'gert af',
+    footer_feedback: 'Senda ábendingu',
   },
   pl: {
     hero_title: 'Podziel tekst na czyste, <accent>diff-przyjazne</accent> linie',
@@ -151,5 +153,6 @@ export const I18N: Record<string, Record<string, string>> = {
     install_label: 'Rozpocznij',
     install_title: 'Instalacja w kilka sekund',
     footer_provided: 'dostarczone przez',
+    footer_feedback: 'Prześlij opinię',
   },
 };

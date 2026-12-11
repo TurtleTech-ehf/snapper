@@ -171,6 +171,8 @@
 </section>
 
 <ProductFooter
+  feedbackProduct="snapper"
+  feedbackLabel={t.footer_feedback}
   license="MIT License"
   repoUrl="https://github.com/TurtleTech-ehf/snapper"
 />
