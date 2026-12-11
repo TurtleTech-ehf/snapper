@@ -18,6 +18,7 @@
     -   [Vim](#vim)
     -   [Obsidian](#obsidian)
     -   [Microsoft Word](#word)
+    -   [Browser](#browser)
     -   [Git smudge/clean filter](#git-filter)
     -   [Vale integration](#vale)
     -   [Project config](#project-config)
@@ -192,10 +193,11 @@ Agents should call snapper MCP (`format_text`) or the `snapper` CLI instead of a
 `format_text` accepts `clause_breaks`, `range` (`start` / `end`, 1-indexed inclusive), and `max_width` (default 0).
 From source with `--no-default-features`, rebuild with MCP:
 
-    cargo install snapper-fmt --features mcp
+    cargo install snapper-fmt --no-default-features --features cli,mcp
 
 Tools: `format_text`, `detect_format`, `check_formatting`, `split_sentences`.
 Configuration guide (org source in-tree): `docs/orgmode/howto/mcp-integration.org`; HTML docs: <https://snapper.turtletech.us/docs/howto/mcp-integration/> .
+That guide covers Claude Desktop and Cursor client configs.
 
 
 <a id="supported-formats"></a>
@@ -345,6 +347,20 @@ The WebAssembly plugin source lives in `editors/obsidian` and is available for d
 
 Development preview; not published in AppSource.
 The WebAssembly add-in source and sideloading instructions live in `editors/word`.
+
+
+<a id="browser"></a>
+
+## Browser
+
+A static page in `web/` runs the formatter in the browser.
+Build it with `web/build.sh`.
+The files land in `web/dist/`, which is not committed.
+Host that directory as static files.
+Text typed into the page stays in the browser.
+The page opens on the default splitter.
+Neural mode loads the same model the command line uses, from files on that site, and only after you turn it on.
+See `web/README.md`.
 
 
 <a id="git-filter"></a>

@@ -260,7 +260,7 @@ impl SnapperMcpServer {
 
     #[tool(
         name = "detect_format",
-        description = "Detect the document format. A recognized path extension wins. Otherwise the whole text is scored outside closed fences. Returns one of: org, latex, markdown, rst, typst, asciidoc, plaintext."
+        description = "Detect the document format. A recognized path extension wins. Otherwise the whole text is scored outside closed fences. Org keywords, citations, and a headline with a following paragraph win over an embedded LaTeX command, as do Markdown headings and pandoc citations. A LaTeX document class or begin command still selects LaTeX. Returns one of: org, latex, markdown, rst, typst, asciidoc, plaintext."
     )]
     fn detect_format(
         &self,
@@ -786,5 +786,163 @@ mod tests {
             path: Some("guide.adoc".to_string()),
         }));
         assert_eq!(detected.0.format, "asciidoc");
+    }
+
+    fn detect(text: &str) -> String {
+        let server = SnapperMcpServer::new();
+        server
+            .detect_format(Parameters(DetectFormatParams {
+                text: text.to_string(),
+                path: None,
+            }))
+            .0
+            .format
+    }
+
+    fn format_as(text: &str, format_name: &str) -> String {
+        let mut params = plaintext(text);
+        params.format = format_name.to_string();
+        format(params)
+    }
+
+    fn check_as(text: &str, format_name: &str) -> CheckFormattingResult {
+        let server = SnapperMcpServer::new();
+        server
+            .check_formatting(Parameters(CheckFormattingParams {
+                text: text.to_string(),
+                format: format_name.to_string(),
+                max_width: 0,
+                clause_breaks: false,
+                lowercase_starts: false,
+                path: None,
+            }))
+            .expect("check_formatting")
+            .0
+    }
+
+    #[test]
+    fn session_org_keeps_headline_when_a_section_command_is_mentioned() {
+        let text = concat!(
+            "* Methods\n",
+            "Dr. Smith showed that the estimate holds for smooth data, e.g. when the mesh is refined. ",
+            "The leading term is \\(x = 1.5\\). ",
+            "Details are in [cite:@smith2020;@jones2021]. ",
+            "A later sentence stays fused on this line.\n",
+            "The export names \\section{Results. More title.} in the latex block.\n",
+        );
+        assert_eq!(detect(text), "org");
+        let formatted = format_as(text, "org");
+        assert!(
+            formatted.starts_with("* Methods\nDr. Smith showed that the estimate holds"),
+            "the headline was joined onto the next sentence: {formatted:?}"
+        );
+        assert!(
+            formatted.contains("e.g. when the mesh is refined.\n"),
+            "{formatted:?}"
+        );
+        assert!(
+            formatted.contains("[cite:@smith2020;@jones2021].\n"),
+            "{formatted:?}"
+        );
+        assert!(formatted.contains("\\(x = 1.5\\)."), "{formatted:?}");
+        assert!(
+            formatted.contains("\\section{Results. More title.}"),
+            "{formatted:?}"
+        );
+        let again = format_as(&formatted, "org");
+        assert_eq!(again, formatted, "format_text was not idempotent");
+        let report = check_as(&formatted, "org");
+        assert!(
+            report.passed && !report.would_reformat && report.violations.is_empty(),
+            "check_formatting rejected the formatted text: {report:?}"
+        );
+    }
+
+    #[test]
+    fn session_markdown_keeps_heading_when_a_section_command_is_mentioned() {
+        let text = concat!(
+            "### Methods. With two sentences.\n",
+            "\n",
+            "Dr. Smith showed that the estimate holds for smooth data, e.g. when the mesh is refined. ",
+            "The leading term is $O(h^{2})$. ",
+            "Details are in [@smith2020; @jones2021]. ",
+            "A later sentence stays fused on this line.\n",
+            "People write \\section{Results. More title.} in prose.\n",
+        );
+        assert_eq!(detect(text), "markdown");
+        let formatted = format_as(text, "markdown");
+        assert!(
+            formatted.starts_with("### Methods. With two sentences.\n"),
+            "the heading was rewritten: {formatted:?}"
+        );
+        assert!(
+            formatted.contains("e.g. when the mesh is refined.\n"),
+            "{formatted:?}"
+        );
+        assert!(
+            formatted.contains("[@smith2020; @jones2021].\n"),
+            "{formatted:?}"
+        );
+        assert!(formatted.contains("$O(h^{2})$."), "{formatted:?}");
+        let again = format_as(&formatted, "markdown");
+        assert_eq!(again, formatted);
+        assert!(check_as(&formatted, "markdown").passed);
+    }
+
+    #[test]
+    fn session_latex_cite_without_a_section_is_latex() {
+        let text = "Dr. Smith showed the bound, e.g. for smooth data. See \\cite{smith2020}. The term is \\(x = 1.5\\).\n";
+        assert_eq!(detect(text), "latex");
+        let formatted = format_as(text, "latex");
+        assert!(
+            formatted.contains("e.g. for smooth data.\nSee \\cite{smith2020}.\n"),
+            "citation or abbreviation moved: {formatted:?}"
+        );
+        assert!(formatted.contains("\\(x = 1.5\\)."), "{formatted:?}");
+        assert!(check_as(&formatted, "latex").passed);
+    }
+
+    #[test]
+    fn markdown_list_is_not_detected_as_an_org_headline() {
+        let text = concat!(
+            "* Dr. Smith showed the bound, e.g. for smooth data. Next sentence.\n",
+            "* Another item stays. Fused too.\n",
+        );
+        let detected = detect(text);
+        assert_ne!(detected, "org", "a star list must not freeze as headlines");
+        let formatted = format_as(text, &detected);
+        assert!(
+            formatted.contains("e.g. for smooth data.\n"),
+            "list item stayed fused: {formatted:?}"
+        );
+        assert!(
+            formatted.contains("Another item stays.\n"),
+            "second item stayed fused: {formatted:?}"
+        );
+        assert!(check_as(&formatted, &detected).passed);
+    }
+
+    #[test]
+    fn range_rewrite_splits_one_latex_line_and_keeps_the_section() {
+        let mut params = plaintext(concat!(
+            "\\section{Keep. This.}\n",
+            "Dr. Smith showed the bound, e.g. for smooth data. See \\cite{smith2020}. Next sentence stays on the line.\n",
+            "Tail stays. Fused too.\n",
+        ));
+        params.format = "latex".to_string();
+        params.range = Some(LineRange { start: 2, end: 2 });
+        let out = format(params);
+        assert!(
+            out.starts_with("\\section{Keep. This.}\n"),
+            "the section line moved: {out:?}"
+        );
+        assert!(
+            out.contains("e.g. for smooth data.\nSee \\cite{smith2020}.\n"),
+            "the ranged line stayed fused: {out:?}"
+        );
+        assert!(
+            out.ends_with("Tail stays. Fused too.\n"),
+            "the line after the range was rewritten: {out:?}"
+        );
     }
 }

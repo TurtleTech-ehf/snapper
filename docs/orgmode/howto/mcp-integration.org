@@ -20,10 +20,10 @@ This launches the server on stdin/stdout using the MCP protocol.
 Agents should call this server or the =snapper= CLI to apply semantic line breaks.
 Do not apply [[https://sembr.org/][sembr.org]] or [[https://github.com/sembr/skills][sembr/skills]] rewrites by hand.
 
-From source with =--no-default-features=, rebuild with MCP:
+From source with default features turned off, the binary still needs =cli= and the server needs =mcp=:
 
 #+begin_src bash
-cargo install snapper-fmt --features mcp
+cargo install snapper-fmt --no-default-features --features cli,mcp
 #+end_src
 
 * Configuration
@@ -42,6 +42,51 @@ Add to your MCP configuration:
 {
   "mcpServers": {
     "snapper": {
+      "command": "snapper",
+      "args": ["mcp"]
+    }
+  }
+}
+#+end_src
+
+** Claude Desktop
+:PROPERTIES:
+:CUSTOM_ID: claude-desktop
+:END:
+
+Claude Desktop reads =claude_desktop_config.json=.
+macOS stores that file at =~/Library/Application Support/Claude/claude_desktop_config.json=.
+Windows uses =%APPDATA%\Claude\claude_desktop_config.json=, and Linux uses =~/.config/Claude/claude_desktop_config.json=.
+Quit Claude Desktop and reopen it after saving the file.
+Set =command= to =snapper= when it is on =PATH=, or use an absolute path when the client does not inherit a shell path.
+
+#+begin_src json
+{
+  "mcpServers": {
+    "snapper": {
+      "command": "snapper",
+      "args": ["mcp"]
+    }
+  }
+}
+#+end_src
+
+** Cursor
+:PROPERTIES:
+:CUSTOM_ID: cursor-mcp
+:END:
+
+Cursor reads =mcp.json= from the project and from the home directory.
+Project settings live in =.cursor/mcp.json=, and user settings live in =~/.cursor/mcp.json=.
+When both files define a =snapper= server, the project file wins.
+Save the file and reload Cursor so it starts the server.
+Set =type= to =stdio=.
+
+#+begin_src json
+{
+  "mcpServers": {
+    "snapper": {
+      "type": "stdio",
       "command": "snapper",
       "args": ["mcp"]
     }
@@ -82,6 +127,9 @@ Detect the document format.
 A recognized extension on =path= wins.
 Otherwise the text is scored over the whole document, outside a backtick fence that has a matching closer.
 A ~~~ line is not a fence.
+Org keywords, citations, and a headline with a following paragraph win over an embedded LaTeX command, as do Markdown headings and pandoc citations.
+A LaTeX document class or =\begin= command still selects LaTeX.
+A =\section= or =\cite= selects LaTeX when the buffer has neither of those.
 
 Parameters:
 - =text= (string, required): Text to analyze

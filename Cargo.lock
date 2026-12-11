@@ -2214,6 +2214,7 @@ dependencies = [
  "glob",
  "imara-diff",
  "libloading",
+ "ndarray",
  "nnsplit",
  "notify",
  "pandoc_ast",
@@ -2232,7 +2233,9 @@ dependencies = [
  "thiserror 2.0.19",
  "tokio",
  "toml",
+ "tower",
  "tower-lsp",
+ "tract-onnx",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-c",
@@ -2496,6 +2499,7 @@ dependencies = [
  "pin-project-lite",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]
@@ -2550,6 +2554,7 @@ version = "0.1.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
 dependencies = [
+ "log",
  "pin-project-lite",
  "tracing-attributes",
  "tracing-core",

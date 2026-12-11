@@ -1,0 +1,79 @@
+name: Web
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop, main]
+    paths:
+      - "web/**"
+      - "src/**"
+      - "tests/wasm_cli_parity.rs"
+      - "tests/integration.rs"
+      - "tests/fixtures/**"
+      - "packages/snapper-wasm/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/web.yml"
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "web/**"
+      - "src/**"
+      - "tests/wasm_cli_parity.rs"
+      - "tests/integration.rs"
+      - "tests/fixtures/**"
+      - "packages/snapper-wasm/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/web.yml"
+
+# Builds and tests the static browser page. No deploy step.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@5445741acf05630efa19e221cc588ebe0842b13d # 1.88
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: jetli/wasm-pack-action@0d096b08b4e5a7de8c28de67e11e945404e9eefa # v0.4.0
+        with:
+          version: v0.15.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Wasm binding tests
+        run: cargo test --locked --features wasm --lib wasm -- --test-threads=8
+
+      - name: Wasm API matches the CLI
+        run: cargo test --locked --features wasm --test integration wasm_cli_parity -- --test-threads=8
+
+      - name: Build the CLI used by the page tests
+        run: cargo build --locked --bin snapper
+
+      - name: Build the static page
+        run: bash web/build.sh
+
+      - name: Install page test dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Browser and parity tests
+        working-directory: web
+        run: npx playwright install --with-deps chromium && npm test

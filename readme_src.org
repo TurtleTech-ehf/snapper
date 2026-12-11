@@ -155,10 +155,11 @@ Agents should call snapper MCP (=format_text=) or the =snapper= CLI instead of a
 =format_text= accepts =clause_breaks=, =range= (=start= / =end=, 1-indexed inclusive), and =max_width= (default 0).
 From source with =--no-default-features=, rebuild with MCP:
 #+begin_src bash
-cargo install snapper-fmt --features mcp
+cargo install snapper-fmt --no-default-features --features cli,mcp
 #+end_src
 Tools: =format_text=, =detect_format=, =check_formatting=, =split_sentences=.
 Configuration guide (org source in-tree): =docs/orgmode/howto/mcp-integration.org=; HTML docs: https://snapper.turtletech.us/docs/howto/mcp-integration/ .
+That guide covers Claude Desktop and Cursor client configs.
 ** Supported formats
 :PROPERTIES:
 :CUSTOM_ID: supported-formats
@@ -245,6 +246,18 @@ The WebAssembly plugin source lives in =editors/obsidian= and is available for d
 :END:
 Development preview; not published in AppSource.
 The WebAssembly add-in source and sideloading instructions live in =editors/word=.
+** Browser
+:PROPERTIES:
+:CUSTOM_ID: browser
+:END:
+A static page in =web/= runs the formatter in the browser.
+Build it with =web/build.sh=.
+The files land in =web/dist/=, which is not committed.
+Host that directory as static files.
+Text typed into the page stays in the browser.
+The page uses the deterministic splitter.
+The optional neural model is not included.
+See =web/README.md=.
 ** Git smudge/clean filter
 :PROPERTIES:
 :CUSTOM_ID: git-filter

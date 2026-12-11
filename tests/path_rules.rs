@@ -242,6 +242,30 @@ fn stdin_filepath_honors_ignore() {
 }
 
 #[test]
+fn explicit_config_errors_name_the_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("note.md"), "Already fine.\n").unwrap();
+    let missing = run(root, &["--config", "nope.toml", "--check", "note.md"]);
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert_eq!(missing.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("nope.toml"),
+        "a missing --config must name the file, got {stderr}"
+    );
+    assert!(missing.stdout.is_empty(), "stdout: {missing:?}");
+
+    fs::write(root.join("bad.toml"), "lang = [\n").unwrap();
+    let bad = run(root, &["--config", "bad.toml", "--check", "note.md"]);
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert_eq!(bad.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("bad.toml"),
+        "a malformed --config must name the file, got {stderr}"
+    );
+}
+
+#[test]
 fn an_unknown_config_key_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

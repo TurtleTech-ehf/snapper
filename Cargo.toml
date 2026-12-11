@@ -55,8 +55,17 @@ required-features = ["cli"]
 [features]
 default = ["cli", "neural", "lsp", "watch", "pandoc", "treesitter", "mcp"]
 cli = ["dep:clap", "dep:clap-markdown", "dep:rayon", "dep:ec4rs", "dep:glob"]
-neural = ["dep:nnsplit"]
-lsp = ["dep:tower-lsp", "dep:tokio"]
+neural = [
+    "dep:nnsplit",
+    "nnsplit?/tract-backend",
+    "nnsplit?/model-loader",
+    "dep:tract-onnx",
+    "dep:ndarray",
+]
+# Browser neural mode. Same tract runtime as `neural`, without the
+# filesystem model downloader (wasm32 has nowhere to cache it).
+wasm-neural = ["dep:nnsplit", "nnsplit?/tract-backend", "dep:tract-onnx", "dep:ndarray"]
+lsp = ["dep:tower-lsp", "dep:tokio", "dep:tower"]
 watch = ["dep:notify"]
 pandoc = ["dep:pandoc_ast", "dep:libloading", "dep:sha2"]
 # Alias for docs/CI that want to stress the in-process path name; same as `pandoc`.
@@ -103,8 +112,11 @@ ec4rs = { version = "1", optional = true }
 glob = { version = "0.3", optional = true }
 
 # Feature-gated
-nnsplit = { version = "0.5", features = ["tract-backend", "model-loader"], optional = true }
+nnsplit = { version = "0.5", default-features = false, optional = true }
+tract-onnx = { version = "0.15.8", optional = true }
+ndarray = { version = "0.15", optional = true }
 tower-lsp = { version = "0.20", optional = true }
+tower = { version = "0.4.13", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"], optional = true }
 notify = { version = "7", optional = true }
 pandoc_ast = { version = "0.8", optional = true }
@@ -152,8 +164,16 @@ strip = true
 inherits = "release"
 lto = "thin"
 
+# wasm-pack 0.15.0 ships wasm-opt 117, which rejects the bulk-memory
+# instructions rustc emits unless those proposals are enabled.
 [package.metadata.wasm-pack.profile.release]
-wasm-opt = false
+wasm-opt = [
+    "-O2",
+    "--enable-bulk-memory",
+    "--enable-sign-ext",
+    "--enable-nontrapping-float-to-int",
+    "--enable-mutable-globals",
+]
 
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/v{ version }/snapper-fmt-{ target }.tar.xz"

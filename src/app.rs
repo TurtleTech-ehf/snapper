@@ -86,6 +86,9 @@ fn run() -> Result<()> {
                     let rt =
                         tokio::runtime::Runtime::new().expect("failed to create tokio runtime");
                     rt.block_on(crate::lsp::run_lsp());
+                    // The stdin reader can outlive `exit`. Dropping the
+                    // runtime would wait for that read.
+                    rt.shutdown_background();
                     return Ok(());
                 }
                 #[cfg(not(feature = "lsp"))]
@@ -175,6 +178,12 @@ fn run() -> Result<()> {
             format_text(&input, &config)?
         };
 
+        let file = cli
+            .stdin_filepath
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "<stdin>".to_string());
+
         if cli.check {
             let splitter = build_splitter(&config).context("failed to build sentence splitter")?;
             let threshold = resolve_long_threshold(
@@ -186,11 +195,6 @@ fn run() -> Result<()> {
             let would = output != input;
             let long_fail =
                 cli.strict_long && diagnostics.iter().any(|d| d.kind == DiagnosticKind::Long);
-            let file = cli
-                .stdin_filepath
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "<stdin>".to_string());
             let check_results = if would || !diagnostics.is_empty() {
                 vec![CheckResult {
                     file,
@@ -206,12 +210,12 @@ fn run() -> Result<()> {
                 OutputFormat::Json => output_json(&check_results),
                 OutputFormat::Sarif => output_sarif(&check_results),
                 OutputFormat::Text => {
-                    if would {
-                        eprintln!("would reformat: <stdin>");
-                    }
                     if let Some(r) = check_results.first() {
+                        if r.would_reformat {
+                            eprintln!("would reformat: {}", r.file);
+                        }
                         for d in &r.diagnostics {
-                            eprintln!("<stdin>:{}:{}: {}", d.line, d.kind.as_str(), d.excerpt);
+                            eprintln!("{}:{}:{}: {}", r.file, d.line, d.kind.as_str(), d.excerpt);
                         }
                     }
                 }
@@ -221,7 +225,7 @@ fn run() -> Result<()> {
             }
         } else if cli.diff {
             let color = resolve_color(cli.color, false);
-            crate::diff::print_diff("<stdin>", &input, &output, color);
+            crate::diff::print_diff(&file, &input, &output, color);
             if output != input {
                 process::exit(1);
             }

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 #[cfg(any(feature = "cli", feature = "watch"))]
 use glob::Pattern;
 use serde::Deserialize;
@@ -211,8 +211,10 @@ impl ProjectConfig {
     /// `root` becomes the config file's directory so `[[path]]` globs resolve
     /// against that tree rather than whatever the process later uses as cwd.
     pub fn load(path: &Path) -> Result<Self> {
-        let contents = std::fs::read_to_string(path)?;
-        let mut config = Self::parse(&contents)?;
+        let contents = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read config {}", path.display()))?;
+        let mut config = Self::parse(&contents)
+            .map_err(|err| anyhow::anyhow!("invalid config {}: {err}", path.display()))?;
         config.root = path.parent().map(|parent| {
             if parent.as_os_str().is_empty() {
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
@@ -455,7 +457,8 @@ impl ProjectConfig {
     pub fn is_ignored(&self, path: &Path) -> bool {
         let candidates = self.relative_candidates(path);
         self.ignore_patterns.iter().any(|pattern| {
-            Pattern::new(pattern).ok().is_some_and(|compiled| {
+            let pattern = normalized_ignore_pattern(pattern);
+            Pattern::new(pattern.as_ref()).ok().is_some_and(|compiled| {
                 compiled.matches_path(path)
                     || candidates
                         .iter()
@@ -470,6 +473,26 @@ impl ProjectConfig {
             })
         })
     }
+}
+
+/// Drop `.` components so `./docs/a.md` and `docs/a.md` are the same pattern.
+#[cfg(any(feature = "cli", feature = "watch"))]
+fn normalized_ignore_pattern(pattern: &str) -> std::borrow::Cow<'_, str> {
+    let path = Path::new(pattern);
+    if !path.components().any(|c| matches!(c, Component::CurDir)) {
+        return std::borrow::Cow::Borrowed(pattern);
+    }
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        if matches!(component, Component::CurDir) {
+            continue;
+        }
+        out.push(component);
+    }
+    if out.as_os_str().is_empty() {
+        return std::borrow::Cow::Borrowed(pattern);
+    }
+    std::borrow::Cow::Owned(out.to_string_lossy().replace('\\', "/"))
 }
 
 /// Path of `path` relative to `root`, after joining a relative `path` onto `cwd`.
@@ -1046,5 +1069,41 @@ ignore = true
         std::fs::write(&cfg_path, "ignore = [\"docs/generated/*\"]\n").unwrap();
         let config = ProjectConfig::load(&cfg_path).unwrap();
         assert!(config.is_ignored(&file));
+    }
+
+    #[cfg(any(feature = "cli", feature = "watch"))]
+    #[test]
+    fn ignore_pattern_with_dot_slash_matches_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("docs/generated")).unwrap();
+        let file = root.join("docs/generated/api.md");
+        std::fs::write(&file, "One. Two.\n").unwrap();
+        let cfg_path = root.join(".snapperrc.toml");
+        std::fs::write(&cfg_path, "ignore = [\"./docs/generated/*\"]\n").unwrap();
+        let config = ProjectConfig::load(&cfg_path).unwrap();
+        assert!(config.is_ignored(&file));
+    }
+
+    #[test]
+    fn load_names_a_missing_or_malformed_file() {
+        let missing = Path::new("nope.toml");
+        let err = ProjectConfig::load(missing).unwrap_err();
+        let text = format!("{err:#}");
+        assert!(
+            text.contains("nope.toml"),
+            "a missing config must name the path, got {text}"
+        );
+        assert!(text.contains("failed to read config"), "got {text}");
+
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.toml");
+        std::fs::write(&bad, "max_width = [\n").unwrap();
+        let err = ProjectConfig::load(&bad).unwrap_err();
+        let text = format!("{err:#}");
+        assert!(
+            text.contains("bad.toml") && text.contains("invalid config"),
+            "a malformed config must name the path, got {text}"
+        );
     }
 }

@@ -225,12 +225,19 @@ const MATH_SELECTORS: &[&str] = &[
 const PDF_SELECTORS: &[&str] = &["artifact", "attach"];
 
 pub(crate) fn score_text(text: &str) -> Format {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut scorer = Scorer {
         text,
-        latex: false,
+        document_latex: false,
+        embedded_latex: false,
         org_line: false,
         org_body: false,
-        markdown: false,
+        org_structure: false,
+        org_headline_para: false,
+        star_state: StarState::Idle,
+        markdown_heading: false,
+        pandoc_citation: false,
+        saw_list: false,
         rst: false,
         typst: false,
         typst_stop: false,
@@ -256,12 +263,34 @@ pub(crate) fn score_text(text: &str) -> Format {
     scorer.finish()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StarState {
+    Idle,
+    /// A single-star `* Title` line waiting to see whether prose or a list follows.
+    PendingHeadline,
+    /// Consecutive star-list items or an indented continuation of a star item.
+    StarList,
+}
+
 struct Scorer<'a> {
     text: &'a str,
-    latex: bool,
+    /// `\documentclass` or `\begin{`. These name a LaTeX document, so they
+    /// win over a heading in the same buffer.
+    document_latex: bool,
+    /// `\section`, `\cite`, and the other commands that also appear inside
+    /// an Org note or a Markdown file.
+    embedded_latex: bool,
     org_line: bool,
     org_body: bool,
-    markdown: bool,
+    /// Unambiguous Org structure: a keyword, an Org citation, a TODO headline,
+    /// or a level-2+ headline.
+    org_structure: bool,
+    /// A single-star `* Title` line followed by a prose paragraph.
+    org_headline_para: bool,
+    star_state: StarState,
+    markdown_heading: bool,
+    pandoc_citation: bool,
+    saw_list: bool,
     rst: bool,
     typst: bool,
     typst_stop: bool,
@@ -289,10 +318,16 @@ struct Fence {
 }
 
 struct Snap {
-    latex: bool,
+    document_latex: bool,
+    embedded_latex: bool,
     org_line: bool,
     org_body: bool,
-    markdown: bool,
+    org_structure: bool,
+    org_headline_para: bool,
+    star_state: StarState,
+    markdown_heading: bool,
+    pandoc_citation: bool,
+    saw_list: bool,
     rst: bool,
     typst: bool,
     typst_stop: bool,
@@ -333,10 +368,16 @@ impl<'a> Scorer<'a> {
         if had_stmt {
             self.gaps.push((fence.start, next));
         }
-        self.latex = fence.snap.latex;
+        self.document_latex = fence.snap.document_latex;
+        self.embedded_latex = fence.snap.embedded_latex;
         self.org_line = fence.snap.org_line;
         self.org_body = fence.snap.org_body;
-        self.markdown = fence.snap.markdown;
+        self.org_structure = fence.snap.org_structure;
+        self.org_headline_para = fence.snap.org_headline_para;
+        self.star_state = fence.snap.star_state;
+        self.markdown_heading = fence.snap.markdown_heading;
+        self.pandoc_citation = fence.snap.pandoc_citation;
+        self.saw_list = fence.snap.saw_list;
         self.rst = fence.snap.rst;
         self.typst = fence.snap.typst;
         self.typst_stop = fence.snap.typst_stop;
@@ -345,10 +386,16 @@ impl<'a> Scorer<'a> {
 
     fn snapshot(&self) -> Snap {
         Snap {
-            latex: self.latex,
+            document_latex: self.document_latex,
+            embedded_latex: self.embedded_latex,
             org_line: self.org_line,
             org_body: self.org_body,
-            markdown: self.markdown,
+            org_structure: self.org_structure,
+            org_headline_para: self.org_headline_para,
+            star_state: self.star_state,
+            markdown_heading: self.markdown_heading,
+            pandoc_citation: self.pandoc_citation,
+            saw_list: self.saw_list,
             rst: self.rst,
             typst: self.typst,
             typst_stop: self.typst_stop,
@@ -363,14 +410,63 @@ impl<'a> Scorer<'a> {
             return;
         }
         let underline = bytes[0] == b'=' || bytes[0] == b'-';
-        if bytes.starts_with(b"* ") {
+        let is_org_headline = line_is_org_headline(line);
+        let is_single_star_headline =
+            is_org_headline && !line_is_org_todo_headline(line) && !line.starts_with("**");
+        let is_org_keyword = line_is_org_keyword(line);
+        let is_atx = line_is_atx_heading(line);
+        let is_unordered = line_is_unordered_item(line);
+
+        if !line.trim().is_empty() {
+            match self.star_state {
+                StarState::Idle => {
+                    if is_single_star_headline {
+                        self.star_state = StarState::PendingHeadline;
+                    }
+                }
+                StarState::PendingHeadline => {
+                    if is_single_star_headline || line.starts_with([' ', '\t']) {
+                        self.star_state = StarState::StarList;
+                    } else if is_org_headline || is_unordered || is_org_keyword || is_atx {
+                        self.star_state = StarState::Idle;
+                    } else {
+                        self.org_headline_para = true;
+                        self.star_state = StarState::Idle;
+                    }
+                }
+                StarState::StarList => {
+                    if !(is_single_star_headline || line.starts_with([' ', '\t'])) {
+                        self.star_state = StarState::Idle;
+                    }
+                }
+            }
+        }
+
+        if is_org_headline {
+            self.org_line = true;
+            if line_is_org_todo_headline(line) || line.starts_with("**") {
+                self.org_structure = true;
+            }
+        } else if bytes.starts_with(b"* ") {
             self.org_line = true;
         }
-        if bytes.starts_with(b"# ") || bytes.starts_with(b"## ") {
-            self.markdown = true;
-        }
-        if bytes.starts_with(b"#+") {
+        if is_org_keyword {
             self.org_line = true;
+            self.org_structure = true;
+        } else if bytes.starts_with(b"#+") {
+            self.org_line = true;
+        }
+        if is_atx {
+            self.markdown_heading = true;
+        }
+        if line_has_pandoc_citation(line) {
+            self.pandoc_citation = true;
+        }
+        if is_unordered {
+            self.saw_list = true;
+        }
+        if line.contains("[cite:") {
+            self.org_structure = true;
         }
         let mut slash = false;
         let mut hash = false;
@@ -385,8 +481,13 @@ impl<'a> Scorer<'a> {
                 _ => {}
             }
         }
-        if slash && is_latex_line(line) {
-            self.latex = true;
+        if slash {
+            if line_is_document_latex(line) {
+                self.document_latex = true;
+            }
+            if line_is_embedded_latex(line) {
+                self.embedded_latex = true;
+            }
         }
         if hash && line.contains("#+begin_") {
             self.org_body = true;
@@ -521,24 +622,170 @@ impl<'a> Scorer<'a> {
         if let Some(active) = self.active.take() {
             self.finish_span(active);
         }
-        if self.latex {
+        let strong_org = self.org_structure || (self.org_line && self.org_body);
+        if self.document_latex {
             Format::Latex
-        } else if self.org_line && self.org_body {
+        } else if strong_org {
             Format::Org
-        } else if self.markdown {
+        } else if self.markdown_heading {
             Format::Markdown
         } else if self.typst {
             Format::Typst
+        } else if self.org_headline_para {
+            Format::Org
+        } else if self.pandoc_citation {
+            Format::Markdown
+        } else if self.embedded_latex {
+            Format::Latex
         } else if self.rst {
             Format::Rst
+        } else if self.saw_list {
+            Format::Markdown
         } else {
             Format::Plaintext
         }
     }
 }
 
-fn is_latex_line(line: &str) -> bool {
-    line.contains("\\begin{") || line.contains("\\section{") || line.contains("\\documentclass")
+/// `\documentclass` or `\begin{` names the document. A heading in the same
+/// buffer does not override it.
+fn line_is_document_latex(line: &str) -> bool {
+    line.contains("\\documentclass") || line.contains("\\begin{")
+}
+
+/// Commands that also show up as mentions inside Org and Markdown.
+fn line_is_embedded_latex(line: &str) -> bool {
+    const NEEDLES: &[&str] = &[
+        "\\section",
+        "\\subsection",
+        "\\chapter",
+        "\\cite",
+        "\\ref{",
+        "\\eqref",
+        "\\end{",
+    ];
+    NEEDLES.iter().any(|needle| line.contains(needle))
+}
+
+/// `#+KEY:` at any indent. `#+ not a keyword` is prose.
+fn line_is_org_keyword(line: &str) -> bool {
+    let trimmed = line.trim_start_matches([' ', '\t']);
+    let Some(rest) = trimmed.strip_prefix("#+") else {
+        return false;
+    };
+    rest.starts_with(|c: char| c.is_ascii_alphabetic())
+}
+
+/// Column-0 stars, a space, then a title. `**bold**` has no space, and
+/// `* * *` is a Markdown thematic break rather than an Org headline.
+fn line_is_org_headline(line: &str) -> bool {
+    let stars = line.chars().take_while(|c| *c == '*').count();
+    if stars == 0 {
+        return false;
+    }
+    let rest = &line[stars..];
+    let trimmed = rest.trim_start_matches([' ', '\t']);
+    trimmed.len() != rest.len()
+        && !trimmed.is_empty()
+        && !trimmed
+            .bytes()
+            .all(|b| b == b'*' || b == b' ' || b == b'\t')
+}
+
+fn line_is_org_todo_headline(line: &str) -> bool {
+    if !line_is_org_headline(line) {
+        return false;
+    }
+    let stars = line.chars().take_while(|c| *c == '*').count();
+    let after = line[stars..].trim_start();
+    ["TODO ", "DONE ", "NEXT ", "WAIT "]
+        .iter()
+        .any(|keyword| after.starts_with(keyword))
+}
+
+/// `-` / `*` / `+` with 0–3 leading spaces.
+fn line_is_unordered_item(line: &str) -> bool {
+    let rest = &line[leading_marker_indent(line)..];
+    let Some(after) = rest
+        .strip_prefix('-')
+        .or_else(|| rest.strip_prefix('*'))
+        .or_else(|| rest.strip_prefix('+'))
+    else {
+        return false;
+    };
+    after.is_empty() || after.starts_with([' ', '\t'])
+}
+
+fn leading_marker_indent(line: &str) -> usize {
+    let bytes = line.as_bytes();
+    let mut indent = 0;
+    while indent < 3 && indent < bytes.len() && bytes[indent] == b' ' {
+        indent += 1;
+    }
+    indent
+}
+
+/// CommonMark ATX heading: 0–3 spaces, 1–6 `#`, then space or end.
+/// `#+title:` is a keyword, not a heading.
+fn line_is_atx_heading(line: &str) -> bool {
+    let rest = &line[leading_marker_indent(line)..];
+    let hashes = rest.chars().take_while(|c| *c == '#').count();
+    if !(1..=6).contains(&hashes) {
+        return false;
+    }
+    let after = &rest[hashes..];
+    after.is_empty() || after.starts_with([' ', '\t'])
+}
+
+/// Pandoc citation `[@key]` / `[-@key]` / `[see @key]`.
+/// Org `[cite:@key]` and email addresses like `[user@example.com]` are not citations.
+fn line_has_pandoc_citation(line: &str) -> bool {
+    let mut rest = line;
+    while let Some(start) = rest.find('[') {
+        rest = &rest[start + 1..];
+        let Some(end) = rest.find(']') else {
+            break;
+        };
+        let raw_inner = &rest[..end];
+        let inner = match raw_inner.rfind('[') {
+            Some(pos) => &raw_inner[pos + 1..],
+            None => raw_inner,
+        };
+        if !inner.starts_with("cite:") && !inner.starts_with("cite/") && has_citation_at(inner) {
+            return true;
+        }
+        rest = &rest[end + 1..];
+    }
+    false
+}
+
+fn has_citation_at(inner: &str) -> bool {
+    let bytes = inner.as_bytes();
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b != b'@' {
+            continue;
+        }
+        let after_ok = bytes
+            .get(idx + 1)
+            .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'{');
+        if !after_ok {
+            continue;
+        }
+        let before_ok = if idx == 0 {
+            true
+        } else {
+            let prev = bytes[idx - 1];
+            if prev == b'-' {
+                idx == 1 || matches!(bytes[idx - 2], b' ' | b'\t' | b';')
+            } else {
+                matches!(prev, b' ' | b'\t' | b';')
+            }
+        };
+        if before_ok {
+            return true;
+        }
+    }
+    false
 }
 
 fn is_rst_line(line: &str) -> bool {
@@ -2219,6 +2466,110 @@ See the sample. Next sentence.
         assert!(
             elapsed.as_secs_f64() < 1.0,
             "1 MiB after an unclosed let took {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn org_and_markdown_win_over_an_embedded_latex_command() {
+        assert_text(
+            "* Methods\nDr. Smith showed the bound.\nThe export names \\section{Results. More title.} in the latex block.\n",
+            Format::Org,
+        );
+        assert_text(
+            "#+title: A note\nDr. Smith showed the bound. See [cite:@smith2020].\n",
+            Format::Org,
+        );
+        assert_text("** Nested\n\\subsection{Inside the note}\n", Format::Org);
+        assert_text(
+            "* TODO Write the note\n\\cite{smith2020} is mentioned.\n",
+            Format::Org,
+        );
+        assert_text(
+            "### Methods. With two sentences.\n\nPeople write \\section{Results. More title.} in prose.\n",
+            Format::Markdown,
+        );
+        assert_text(
+            "Details are in [@smith2020].\nPeople write \\section{Results} in prose.\n",
+            Format::Markdown,
+        );
+        assert_text(
+            "\\section{Results. More title.}\nDr. Smith showed the bound.\n",
+            Format::Latex,
+        );
+        assert_text(
+            "Dr. Smith showed the bound. See \\cite{smith2020}.\n",
+            Format::Latex,
+        );
+        assert_text("\\documentclass{article}\n# Title\nHello.\n", Format::Latex);
+        assert_text("\\begin{document}\nHello. Next.\n", Format::Latex);
+        assert_text("Dr. Smith went home. He was tired.\n", Format::Plaintext);
+        assert_text("A title\n=====\n\nBody text. Next.\n", Format::Rst);
+        assert_text(
+            "* Dr. Smith showed the bound, e.g. for smooth data. Next sentence.\n* Another item stays. Fused too.\n",
+            Format::Markdown,
+        );
+    }
+
+    #[test]
+    fn markdown_star_lists_thematic_breaks_and_typst_refs_do_not_misclassify() {
+        // Markdown with a star list and a concluding paragraph must stay Markdown.
+        assert_text(
+            "# Title\n\n* first item\n* second item\n\nThis is a paragraph after the list.\n",
+            Format::Markdown,
+        );
+        assert_text(
+            "# Title\n\n* only item\n\nThis is a paragraph after the list.\n",
+            Format::Markdown,
+        );
+        assert_text(
+            "# Title\n\n* first item\n* second item\n\n## Next section\n",
+            Format::Markdown,
+        );
+        // Star lists without headings followed by a paragraph still stay Markdown.
+        assert_text(
+            "* first item\n* second item\n\nA concluding paragraph.\n",
+            Format::Markdown,
+        );
+        assert_text(
+            "* first item\n\n* second item\n\n* third item\n\nA concluding paragraph.\n",
+            Format::Markdown,
+        );
+        assert_text(
+            "* first item\n  continued on next line\n* second item\n\nA concluding paragraph.\n",
+            Format::Markdown,
+        );
+        // Thematic breaks must not look like Org headlines.
+        assert_text(
+            "# Title\n\nFirst paragraph.\n\n* * *\n\nSecond paragraph.\n",
+            Format::Markdown,
+        );
+        assert_text(
+            "First paragraph.\n\n* * *\n\nSecond paragraph.\n",
+            Format::Markdown,
+        );
+        // Org with a dash list under one headline and prose under the next stays Org.
+        assert_text(
+            "* First\n- bullet one\n- bullet two\n\n* Second\nDr. Smith showed the bound.\n",
+            Format::Org,
+        );
+        // Typst content blocks with `@ref` must stay Typst.
+        assert_text(
+            "#set text(size: 12pt)\n#figure(image(\"a.png\"), caption: [See @smith2020])\n",
+            Format::Typst,
+        );
+        // Bracketed email addresses are not Pandoc citations.
+        assert_text(
+            "Contact [user@example.com] for details.\n",
+            Format::Plaintext,
+        );
+        assert_text(
+            "\\section{Intro}\nContact [user@example.com] for details.\n",
+            Format::Latex,
+        );
+        // Author-suppressed and prefix Pandoc citations still score as Markdown.
+        assert_text(
+            "See [-@smith2020] and [cf. @jones2021].\n",
+            Format::Markdown,
         );
     }
 }

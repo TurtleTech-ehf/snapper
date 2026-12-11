@@ -214,8 +214,9 @@ fn generate_precommit_hook() -> String {
         r#"#!/usr/bin/env bash
 # {HOOK_MARKER}. Format staged prose with native parsers.
 # bash, not /bin/sh: NUL-delimited `read -d ''` is not POSIX, and
-# Ubuntu's dash skips the loop.
-set -e
+# Ubuntu's dash skips the loop. pipefail: a failed format must not
+# stage an empty blob.
+set -eo pipefail
 # Prefer snapper-fmt: argv0 snapper collides with openSUSE's Btrfs tool.
 if command -v snapper-fmt >/dev/null 2>&1; then
   SNAPPER=snapper-fmt
@@ -230,8 +231,29 @@ git diff --cached --name-only --diff-filter=ACM -z |
 while IFS= read -r -d '' f || [ -n "$f" ]; do
   case "$f" in
     *.org|*.tex|*.latex|*.md|*.markdown|*.rst|*.typ|*.typst|*.adoc|*.asciidoc|*.txt)
-      "$SNAPPER" --native --in-place -- "$f"
-      git -c filter.snapper.clean=cat add -- "$f"
+      mode=$(git ls-files -s -- ":(literal)$f" | cut -d' ' -f1)
+      if [ "$mode" != "100644" ] && [ "$mode" != "100755" ]; then
+        continue
+      fi
+      # requirements*.txt, CMakeLists.txt, and LICENSE.txt are not prose.
+      # Any other .txt file is still formatted.
+      case "${{f##*/}}" in
+        requirements*.txt|CMakeLists.txt|LICENSE.txt)
+          continue
+          ;;
+      esac
+      staged=$(git rev-parse ":0:$f")
+      if [ "$staged" = "$(git hash-object --no-filters -- "$f" 2>/dev/null)" ] ||
+        [ "$staged" = "$(git hash-object -- "$f" 2>/dev/null)" ]; then
+        "$SNAPPER" --native --in-place -- "$f"
+        git -c filter.snapper.clean=cat add -- "$f"
+      else
+        # Unstaged edits stay out of the commit: format the staged blob.
+        blob=$(git cat-file blob "$staged" |
+          "$SNAPPER" --native --stdin-filepath "$f" |
+          git hash-object -w --stdin)
+        git update-index --cacheinfo "$mode,$blob,$f"
+      fi
       ;;
   esac
 done
@@ -489,6 +511,19 @@ mod tests {
         assert!(hook.contains(
             "*.org|*.tex|*.latex|*.md|*.markdown|*.rst|*.typ|*.typst|*.adoc|*.asciidoc|*.txt"
         ));
+        assert!(hook.contains("set -eo pipefail"));
+        assert!(hook.contains(":(literal)$f"));
+        assert!(hook.contains("\"$mode\" != \"100644\""));
+        assert!(hook.contains("--stdin-filepath"));
+        assert!(hook.contains("git update-index --cacheinfo"));
+        assert!(
+            hook.contains("*.txt"),
+            "plain text stays in the hook alongside typst and asciidoc"
+        );
+        assert!(
+            hook.contains("requirements*.txt|CMakeLists.txt|LICENSE.txt"),
+            "build and lockfile txt names must be skipped:\n{hook}"
+        );
     }
 
     #[test]

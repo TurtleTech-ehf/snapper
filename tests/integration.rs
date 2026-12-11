@@ -6,6 +6,8 @@
 
 #[path = "asciidoc_format.rs"]
 mod asciidoc_format;
+#[path = "bom_roundtrip.rs"]
+mod bom_roundtrip;
 #[path = "changed_mode.rs"]
 mod changed_mode;
 #[path = "check_line_diagnostics.rs"]
@@ -18,6 +20,8 @@ mod code_block_format;
 mod code_block_reflow;
 #[path = "code_span_nested_backticks.rs"]
 mod code_span_nested_backticks;
+#[path = "init_hook.rs"]
+mod init_hook;
 #[path = "latex_enumerate_hang.rs"]
 mod latex_enumerate_hang;
 #[path = "latex_figure_table_captions.rs"]
@@ -294,3 +298,6 @@ mod sentence_delim_props;
 mod snapper_19jf;
 #[path = "typst_format.rs"]
 mod typst_format;
+#[cfg(all(feature = "wasm", feature = "cli"))]
+#[path = "wasm_cli_parity.rs"]
+mod wasm_cli_parity;
