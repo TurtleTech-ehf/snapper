@@ -229,6 +229,7 @@ pub(crate) fn score_text(text: &str) -> Format {
     let mut scorer = Scorer {
         text,
         document_latex: false,
+        latex_class: false,
         embedded_latex: false,
         org_line: false,
         org_body: false,
@@ -277,6 +278,9 @@ struct Scorer<'a> {
     /// `\documentclass` or `\begin{`. These name a LaTeX document, so they
     /// win over a heading in the same buffer.
     document_latex: bool,
+    /// `\documentclass` alone. Org renders a bare `\begin{equation}`, so
+    /// only the class line wins over Org structure.
+    latex_class: bool,
     /// `\section`, `\cite`, and the other commands that also appear inside
     /// an Org note or a Markdown file.
     embedded_latex: bool,
@@ -319,6 +323,7 @@ struct Fence {
 
 struct Snap {
     document_latex: bool,
+    latex_class: bool,
     embedded_latex: bool,
     org_line: bool,
     org_body: bool,
@@ -369,6 +374,7 @@ impl<'a> Scorer<'a> {
             self.gaps.push((fence.start, next));
         }
         self.document_latex = fence.snap.document_latex;
+        self.latex_class = fence.snap.latex_class;
         self.embedded_latex = fence.snap.embedded_latex;
         self.org_line = fence.snap.org_line;
         self.org_body = fence.snap.org_body;
@@ -387,6 +393,7 @@ impl<'a> Scorer<'a> {
     fn snapshot(&self) -> Snap {
         Snap {
             document_latex: self.document_latex,
+            latex_class: self.latex_class,
             embedded_latex: self.embedded_latex,
             org_line: self.org_line,
             org_body: self.org_body,
@@ -484,6 +491,9 @@ impl<'a> Scorer<'a> {
         if slash {
             if line_is_document_latex(line) {
                 self.document_latex = true;
+            }
+            if line.contains("\\documentclass") {
+                self.latex_class = true;
             }
             if line_is_embedded_latex(line) {
                 self.embedded_latex = true;
@@ -623,10 +633,12 @@ impl<'a> Scorer<'a> {
             self.finish_span(active);
         }
         let strong_org = self.org_structure || (self.org_line && self.org_body);
-        if self.document_latex {
+        if self.latex_class {
             Format::Latex
         } else if strong_org {
             Format::Org
+        } else if self.document_latex {
+            Format::Latex
         } else if self.markdown_heading {
             Format::Markdown
         } else if self.typst {
@@ -2502,6 +2514,19 @@ See the sample. Next sentence.
         );
         assert_text("\\documentclass{article}\n# Title\nHello.\n", Format::Latex);
         assert_text("\\begin{document}\nHello. Next.\n", Format::Latex);
+        // Org renders a bare LaTeX environment. Org keywords keep the note Org.
+        assert_text(
+            "#+title: Notes\n\\begin{equation}\nE = mc^2\n\\end{equation}\nDr. Smith showed it. Next.\n",
+            Format::Org,
+        );
+        assert_text(
+            "** Derivation\n\\begin{align}\na &= b\n\\end{align}\n",
+            Format::Org,
+        );
+        assert_text(
+            "\\documentclass{article}\n#+title: not org\n\\begin{document}\nHi.\n",
+            Format::Latex,
+        );
         assert_text("Dr. Smith went home. He was tired.\n", Format::Plaintext);
         assert_text("A title\n=====\n\nBody text. Next.\n", Format::Rst);
         assert_text(
