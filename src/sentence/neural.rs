@@ -110,13 +110,17 @@ impl ParsedModel {
         })
     }
 
-    fn split<'a>(&self, texts: &[&'a str]) -> Vec<nnsplit::Split<'a>> {
+    /// An inference error is returned rather than raised: in the browser a
+    /// panic aborts the whole module, not only this call.
+    fn split<'a>(
+        &self,
+        texts: &[&'a str],
+    ) -> Result<Vec<nnsplit::Split<'a>>, Box<dyn std::error::Error>> {
         let (inputs, indices) = self.logic.get_inputs_and_indices(texts);
         let slice_preds = self
             .backend
-            .predict(inputs, self.logic.options().batch_size)
-            .expect("model failure.");
-        self.logic.split(texts, slice_preds, indices)
+            .predict(inputs, self.logic.options().batch_size)?;
+        Ok(self.logic.split(texts, slice_preds, indices))
     }
 }
 
@@ -144,11 +148,12 @@ enum SplitEngine {
 }
 
 impl SplitEngine {
-    fn split<'a>(&self, text: &'a str) -> Vec<nnsplit::Split<'a>> {
+    /// `None` when the network could not run on `text`.
+    fn split<'a>(&self, text: &'a str) -> Option<Vec<nnsplit::Split<'a>>> {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
-            SplitEngine::Native(model) => model.split(&[text]),
-            SplitEngine::Shared(model) => model.split(&[text]),
+            SplitEngine::Native(model) => Some(model.split(&[text])),
+            SplitEngine::Shared(model) => model.split(&[text]).ok(),
         }
     }
 }
@@ -256,7 +261,10 @@ impl SentenceSplitter for NeuralSentenceSplitter {
 
         let (protected, placeholders) = self.post.protect_inline_tokens(text);
 
-        let splits = self.inner.split(protected.as_str());
+        let Some(splits) = self.inner.split(protected.as_str()) else {
+            // The rules splitter still answers when inference fails.
+            return self.post.split(text);
+        };
         let raw: Vec<String> = if splits.is_empty() {
             vec![protected.clone()]
         } else {
