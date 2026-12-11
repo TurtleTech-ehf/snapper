@@ -1,13 +1,10 @@
 name: Pages
 
-# Builds the static browser page and uploads it for GitHub Pages.
-# develop is where the page lives. main is the branch the other workflows
-# treat as the release branch (CI and version tags). A push to either
-# branch publishes the same site. The later successful deploy is the one
-# Pages serves.
-# This file does not turn Pages on. Upload and deploy stay skipped until
-# Pages is enabled in repository settings (source: GitHub Actions) and
-# repository variable PAGES_ENABLED is set to "true".
+# Builds the static browser page and deploys it to Cloudflare Pages
+# (project `snapper-app`, https://app.snapper.turtletech.us/).
+# develop is where the page lives; main is the release branch. A push to
+# either branch publishes the verified web/dist bundle. Pull requests build
+# and verify the bundle without deploying.
 
 on:
   workflow_dispatch:
@@ -44,7 +41,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  build-deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -55,30 +52,35 @@ jobs:
       - uses: jetli/wasm-pack-action@0d096b08b4e5a7de8c28de67e11e945404e9eefa # v0.4.0
         with:
           version: v0.15.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
 
       - name: Build the static page
         run: bash web/build.sh
 
-      - name: Upload the Pages artifact
-        if: github.event_name != 'pull_request' && vars.PAGES_ENABLED == 'true'
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - name: Verify dist bundle and wasm instantiation
+        working-directory: web
+        run: node --test test/page.test.mjs test/dist-wasm.test.mjs
+
+      - name: Check Cloudflare deploy secrets
+        if: github.event_name != 'pull_request'
+        id: cf
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required to deploy app.snapper.turtletech.us"
+            exit 1
+          fi
+
+      - name: Deploy to Cloudflare Pages (snapper-app)
+        if: github.event_name != 'pull_request' && steps.cf.outputs.ready == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
         with:
-          path: web/dist
-
-  deploy:
-    if: github.event_name != 'pull_request' && vars.PAGES_ENABLED == 'true'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy web/dist --project-name=snapper-app --branch=main --commit-dirty=true
