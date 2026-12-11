@@ -7,6 +7,8 @@ const FILES = [
   "app.css",
   "app.js",
   "favicon.svg",
+  "favicon.ico",
+  "snapper_logo.png",
   "snapper_fmt.js",
   "snapper_fmt_bg.wasm",
   "sw.js",

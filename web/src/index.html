@@ -6,96 +6,172 @@
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="__CSP__">
-  <title>Snapper</title>
+  <meta name="description" content="In-browser semantic line break formatter for Markdown, LaTeX, Org-mode, reStructuredText, Typst, AsciiDoc, and plaintext. Everything stays in your browser.">
+  <title>Snapper — Semantic Line Breaks</title>
+  <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="snapper_logo.png">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <div>
-        <h1><span class="mark" aria-hidden="true"></span>Snapper</h1>
-        <p class="lede">Semantic line breaks.</p>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="https://snapper.turtletech.us/" rel="noopener noreferrer">
+        <img class="brand-logo" src="snapper_logo.png" alt="Snapper logo" width="44" height="44">
+        <span class="brand-text">
+          <span class="brand-title-row">
+            <span class="brand-name">Snapper</span>
+            <span class="brand-badge">Web</span>
+          </span>
+          <span class="brand-sub">Semantic line breaks</span>
+        </span>
+      </a>
+      <nav class="header-nav" aria-label="Snapper links">
+        <a href="https://snapper.turtletech.us/" rel="noopener noreferrer">Home</a>
+        <a href="https://snapper.turtletech.us/docs/" rel="noopener noreferrer">Docs</a>
+        <a href="https://github.com/TurtleTech-ehf/snapper" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="theme" aria-pressed="false">Dark theme</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="hero-strip">
+      <div class="hero-title">
+        <h1>Semantic line breaks, right in your browser.</h1>
+        <p id="privacy" role="note">
+          <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Your text stays in this browser. It is not uploaded.</span>
+        </p>
       </div>
-      <button type="button" id="theme" aria-pressed="false">Dark theme</button>
-    </header>
-
-    <p id="privacy" role="note">Your text stays in this browser. It is not uploaded.</p>
-    <noscript><p>Snapper needs JavaScript in this browser. Nothing is sent to a server.</p></noscript>
-
-    <div class="toolbar">
-      <label class="file-btn">
-        Open file
-        <input id="open-file" type="file" accept=".txt,.text,.md,.markdown,.mkd,.mdx,.tex,.latex,.ltx,.org,.rst,.rest,.typ,.typst,.adoc,.asciidoc">
-      </label>
-      <button type="button" id="format-btn" class="primary" disabled>Format</button>
-      <button type="button" id="copy-btn">Copy</button>
-      <button type="button" id="download-btn">Download</button>
+      <p class="splitter-pill" id="splitter-note">Default splitter. Neural mode is off.</p>
     </div>
 
-    <fieldset class="options">
-      <legend>Options</legend>
-      <label class="field" for="format">Format
-        <select id="format">
-          <option value="4" selected>plaintext</option>
-          <option value="2">markdown</option>
-          <option value="0">org</option>
-          <option value="1">latex</option>
-          <option value="3">rst</option>
-          <option value="5">typst</option>
-          <option value="6">asciidoc</option>
-        </select>
-      </label>
-      <label class="field" for="max-width">Max width
-        <input id="max-width" type="number" min="0" step="1" value="0" inputmode="numeric" autocomplete="off">
-      </label>
-      <label class="field" for="lang">Language
-        <select id="lang">
-          <option value="en" selected>en</option>
-          <option value="de">de</option>
-          <option value="fr">fr</option>
-          <option value="is">is</option>
-          <option value="pl">pl</option>
-        </select>
-      </label>
-      <label class="field" for="range">Line range
-        <input id="range" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="all">
-      </label>
-      <label class="field field-wide" for="abbreviations">Extra abbreviations
-        <input id="abbreviations" type="text" autocomplete="off" spellcheck="false" placeholder="GROMACS, LAMMPS">
-      </label>
-      <label class="check" for="clause-breaks">
-        <input id="clause-breaks" type="checkbox">
-        Clause breaks
-      </label>
-      <label class="check" for="lowercase-starts">
-        <input id="lowercase-starts" type="checkbox">
-        Lowercase starts
-      </label>
-      <label class="check" for="neural">
-        <input id="neural" type="checkbox" disabled>
-        Neural model
-      </label>
-    </fieldset>
-    <p class="hint" id="hint">Paste matches <kbd>snapper</kbd> on stdin: plaintext unless you pick a format. Opening a file sets the format from the extension. Width 0 is unlimited. Neural mode loads a model from this site when you turn it on.</p>
-    <p class="hint" id="splitter-note">Default splitter. Neural mode is off.</p>
+    <noscript><p class="noscript-note">Snapper needs JavaScript in this browser. Nothing is sent to a server.</p></noscript>
 
-    <div class="panes">
-      <div class="pane">
-        <label for="source">Input</label>
-        <textarea id="source" autocomplete="off" spellcheck="false"></textarea>
+    <section class="controls-card" aria-label="Formatter controls">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button type="button" id="format-btn" class="primary" disabled>Format</button>
+          <label class="file-btn">
+            Open file
+            <input id="open-file" type="file" accept=".txt,.text,.md,.markdown,.mkd,.mdx,.tex,.latex,.ltx,.org,.rst,.rest,.typ,.typst,.adoc,.asciidoc">
+          </label>
+          <button type="button" id="copy-btn">Copy</button>
+          <button type="button" id="download-btn">Download</button>
+          <button type="button" id="clear-btn" class="ghost">Clear</button>
+        </div>
+        <div class="samples-group" aria-label="Load an example">
+          <span class="samples-label">Try sample:</span>
+          <button type="button" class="sample-btn" data-sample="markdown">Markdown</button>
+          <button type="button" class="sample-btn" data-sample="latex">LaTeX</button>
+          <button type="button" class="sample-btn" data-sample="org">Org</button>
+          <button type="button" class="sample-btn" data-sample="plaintext">Plaintext</button>
+        </div>
       </div>
-      <div class="pane">
-        <label for="output">Output</label>
-        <textarea id="output" readonly autocomplete="off" spellcheck="false"></textarea>
+
+      <fieldset class="options">
+        <legend class="sr-only">Options</legend>
+        <label class="field" for="format">Format
+          <select id="format">
+            <option value="4" selected>plaintext</option>
+            <option value="2">markdown</option>
+            <option value="0">org</option>
+            <option value="1">latex</option>
+            <option value="3">rst</option>
+            <option value="5">typst</option>
+            <option value="6">asciidoc</option>
+          </select>
+        </label>
+        <label class="field" for="lang">Language
+          <select id="lang">
+            <option value="en" selected>en</option>
+            <option value="de">de</option>
+            <option value="fr">fr</option>
+            <option value="is">is</option>
+            <option value="pl">pl</option>
+          </select>
+        </label>
+        <label class="field field-compact" for="max-width">Max width
+          <input id="max-width" type="number" min="0" step="1" value="0" inputmode="numeric" autocomplete="off">
+        </label>
+        <label class="field field-compact" for="range">Line range
+          <input id="range" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="all">
+        </label>
+        <label class="field field-wide" for="abbreviations">Extra abbreviations
+          <input id="abbreviations" type="text" autocomplete="off" spellcheck="false" placeholder="GROMACS, LAMMPS">
+        </label>
+        <div class="checks-row">
+          <label class="check" for="clause-breaks">
+            <input id="clause-breaks" type="checkbox">
+            <span>Clause breaks</span>
+          </label>
+          <label class="check" for="lowercase-starts">
+            <input id="lowercase-starts" type="checkbox">
+            <span>Lowercase starts</span>
+          </label>
+          <label class="check check-neural" for="neural">
+            <input id="neural" type="checkbox" disabled>
+            <span>Neural model</span>
+          </label>
+        </div>
+      </fieldset>
+    </section>
+
+    <section class="panes" aria-label="Editor">
+      <div class="pane" id="input-pane">
+        <div class="pane-head">
+          <label for="source">Input</label>
+          <span class="pane-meta" id="input-stats">0 lines · 0 words</span>
+        </div>
+        <textarea id="source" autocomplete="off" spellcheck="false" placeholder="Paste or drop a Markdown, LaTeX, Org, reStructuredText, Typst, AsciiDoc, or plaintext document here…"></textarea>
+      </div>
+
+      <div class="pane" id="output-pane">
+        <div class="pane-head">
+          <label for="output">Output</label>
+          <div class="pane-head-right">
+            <span class="pane-meta" id="output-stats">0 lines</span>
+            <div class="view-tabs" role="tablist" aria-label="Output view">
+              <button type="button" class="view-tab active" role="tab" aria-selected="true" data-view="text">Text</button>
+              <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="sentences">Sentences</button>
+              <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="diff">Diff</button>
+            </div>
+          </div>
+        </div>
+        <textarea id="output" readonly autocomplete="off" spellcheck="false" placeholder="Formatted semantic line breaks appear here."></textarea>
+        <div id="preview-sentences" class="preview-box hidden" aria-live="polite"></div>
+        <pre id="preview-diff" class="preview-box diff-box hidden" aria-live="polite"></pre>
+      </div>
+    </section>
+
+    <div class="status-bar">
+      <p id="status" role="status" aria-live="polite">Loading the formatter.</p>
+      <p class="hint" id="hint">Matches <kbd>snapper</kbd> CLI. Press <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> to format. Width 0 is unlimited. Neural mode downloads a model from this site on demand.</p>
+    </div>
+  </main>
+
+  <footer class="product-footer">
+    <div class="footer-inner">
+      <p class="footer-meta">
+        MIT License
+        <span class="sep">&middot;</span>
+        <a href="https://snapper.turtletech.us/" rel="noopener noreferrer">Snapper Home</a>
+        <span class="sep">&middot;</span>
+        <a href="https://snapper.turtletech.us/docs/" rel="noopener noreferrer">Documentation</a>
+        <span class="sep">&middot;</span>
+        <a href="https://github.com/TurtleTech-ehf/snapper" rel="noopener noreferrer">GitHub</a>
+      </p>
+      <div class="footer-brand">
+        <span>provided by</span>
+        <a href="https://turtletech.us/" class="brand-link" rel="noopener noreferrer">
+          <svg class="turtle-logo" viewBox="0 0 64 64" aria-hidden="true"><g fill-rule="evenodd"><ellipse cx="32" cy="11" fill="#80D25B" rx="7" ry="9"/><path fill="#80D25B" d="M20.3 46s-3.2 9.9.3 13.8 6.1 3.4 6.1-6C26.8 44.3 20.3 46 20.3 46z"/><path fill="#80D25B" d="M38.3 46s-3.2 9.9.4 13.8c3.5 3.9 6.1 3.4 6.1-6 0-9.5-6.5-7.8-6.5-7.8z" transform="matrix(-1 0 0 1 81.8 0)"/><path fill="#80D25B" d="M20.6 21.2s-6.7-5.8-10.5-5.2C6.2 16.7 6 22.2 6 24s1.8 13.3 3.8 12.5 4-8.5 4-8.5c1.9 2.3 4.8 2.5 4.8 2.5l2-9.3z"/><path fill="#80D25B" d="M57.6 21.2S51 15.4 47.1 16C43.2 16.7 43 22.2 43 24s1.8 13.3 3.8 12.5 4-8.5 4-8.5c1.9 2.3 4.8 2.5 4.8 2.5L57.6 21.2z" transform="matrix(-1 0 0 1 100.623 0)"/><path fill="#BD7575" stroke="#595959" stroke-linecap="round" stroke-width="2" d="M32 53c8.8.0 16-8.5 16-19S46.7 17 32 17c-14.7.0-16 6.5-16 17s7.2 19 16 19z"/><polygon fill="#BD7575" stroke="#595959" stroke-linecap="round" stroke-width="2" points="32 22 38.9 26 38.9 34 32 38 25.1 34 25.1 26"/><path stroke="#595959" stroke-linecap="round" stroke-width="2" d="M30 8c-1.1.0-2 .9-2 2"/><path stroke="#595959" stroke-linecap="round" stroke-width="2" d="M36 8c-1.1.0-2 .9-2 2" transform="matrix(-1 0 0 1 70 0)"/><path stroke="#595959" stroke-linecap="round" stroke-width="2" d="M32.1 38.2V52.4M32 21.7V17m-6.8 9-7.5-2.9m7.4 11.1-8.3 4.7"/><path stroke="#595959" stroke-linecap="round" stroke-width="2" d="M46.2 26l-7.5-2.9" transform="matrix(-1 0 0 1 84.951 0)"/><path stroke="#595959" stroke-linecap="round" stroke-width="2" d="M47.1 34.2l-8.3 4.7" transform="matrix(-1 0 0 1 85.891 0)"/></g></svg>
+          TurtleTech ehf.
+        </a>
       </div>
     </div>
+  </footer>
 
-    <p id="status" role="status" aria-live="polite">Loading the formatter.</p>
-    <footer>
-      <p>The page opens on the default splitter. Neural mode reads a model file from this site. Your text stays in this browser.</p>
-    </footer>
-  </div>
   <script type="module" src="app.js"></script>
 </body>
 </html>

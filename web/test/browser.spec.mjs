@@ -22,6 +22,7 @@ const ALLOWED = new Set([
   "/app.css",
   "/favicon.svg",
   "/favicon.ico",
+  "/snapper_logo.png",
   "/snapper_fmt.js",
   "/snapper_fmt_bg.wasm",
   "/snapper_neural.js",

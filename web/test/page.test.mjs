@@ -62,14 +62,34 @@ test("the page and the worker share one cache name stamped by the build", () => 
   }
 });
 
-test("dist text files do not name another origin", () => {
-  const files = ["index.html", "app.js", "app.css", "sw.js", "_headers"];
+test("dist assets stay same-origin and index only links to Snapper/TurtleTech", () => {
+  const files = ["app.js", "app.css", "sw.js", "_headers"];
   for (const name of files) {
     const text = read(name);
     assert.equal(/https?:\/\//.test(text), false, name);
   }
   const svg = read("favicon.svg").replace('xmlns="http://www.w3.org/2000/svg"', "");
   assert.equal(/https?:\/\//.test(svg), false, "favicon.svg");
+
+  const html = read("index.html");
+  assert.ok(html.includes('href="https://snapper.turtletech.us/"'), "Snapper backlink missing");
+  assert.ok(html.includes('src="snapper_logo.png"'), "Snapper logo missing");
+  assert.ok(html.includes('href="https://turtletech.us/"'), "TurtleTech backlink missing");
+  const allowed = new Set([
+    "https://snapper.turtletech.us/",
+    "https://snapper.turtletech.us/docs/",
+    "https://turtletech.us/",
+    "https://github.com/TurtleTech-ehf/snapper",
+  ]);
+  for (const match of html.matchAll(/https?:\/\/[^\s"'<>]+/g)) {
+    const url = match[0];
+    const start = match.index ?? 0;
+    const prefix = html.slice(Math.max(0, start - 6), start);
+    assert.ok(allowed.has(url), `unexpected URL in index.html: ${url}`);
+    assert.ok(prefix.endsWith('href="'), `non-href URL in index.html: ${url}`);
+  }
+  assert.ok(fs.statSync(path.join(dist, "snapper_logo.png")).size > 0);
+  assert.ok(fs.statSync(path.join(dist, "favicon.ico")).size > 0);
 });
 
 test("the built site names the pages hostname and the pinned models", () => {

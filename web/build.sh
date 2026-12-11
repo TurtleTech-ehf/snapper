@@ -48,6 +48,8 @@ csp="$(tr -d '\n' < "$web/csp.txt")"
 sed "s|__CSP__|${csp}|g" "$web/src/index.html" > "$dist/index.html"
 
 cp "$web/src/app.js" "$web/src/app.css" "$web/src/sw.js" "$web/src/favicon.svg" "$dist/"
+cp "$root/site-svelte/static/apple-touch-icon.png" "$dist/snapper_logo.png"
+cp "$root/site-svelte/static/favicon.ico" "$dist/favicon.ico"
 cp "$web/pkg/snapper_fmt.js" "$web/pkg/snapper_fmt_bg.wasm" "$dist/"
 cp "$web/pkg-neural/snapper_neural.js" "$web/pkg-neural/snapper_neural_bg.wasm" "$dist/"
 
@@ -133,6 +135,12 @@ done
   echo ""
   echo "/favicon.svg"
   echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
+  echo ""
+  echo "/favicon.ico"
+  echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
+  echo ""
+  echo "/snapper_logo.png"
+  echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
 } > "$dist/_headers"
 
 cat > "$dist/nginx.conf.snippet" <<EOF
@@ -187,11 +195,28 @@ print("default first load bytes:", sum(size(name) for name in default_names))
 print("neural extra bytes:", sum(size(name) for name in neural_names))
 PY
 
-# The favicon's xmlns is an XML namespace, not a request.
+# Scripts, styles, worker, headers, and snippets must contain zero external URLs.
+# In index.html, only explicit navigation backlinks (href=) to Snapper / TurtleTech / GitHub are permitted.
 if grep -R -n -E 'https?://' "$dist" \
-  --include='*.js' --include='*.html' --include='*.css' --include='*.svg' \
+  --include='*.js' --include='*.css' --include='*.svg' \
   --include='*.txt' --include='_headers' --include='*.snippet' \
   | grep -v 'xmlns="http://www.w3.org/2000/svg"'; then
-  echo "dist contains a URL" >&2
+  echo "dist asset contains a URL" >&2
   exit 1
 fi
+python3 - "$dist/index.html" <<'PY'
+import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+allowed = {
+    "https://snapper.turtletech.us/",
+    "https://snapper.turtletech.us/docs/",
+    "https://turtletech.us/",
+    "https://github.com/TurtleTech-ehf/snapper",
+}
+for m in re.finditer(r'https?://[^\s"\'<>]+', html):
+    url = m.group(0)
+    prefix = html[max(0, m.start() - 6):m.start()]
+    if url not in allowed or not prefix.endswith('href="'):
+        print(f"disallowed URL in index.html: {url}", file=sys.stderr)
+        sys.exit(1)
+PY
