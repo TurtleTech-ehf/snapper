@@ -21,6 +21,7 @@
     -   [Browser](#browser)
     -   [Git smudge/clean filter](#git-filter)
     -   [Vale integration](#vale)
+    -   [Web reader toggle (`sembr.js`)](#web-reader-toggle)
     -   [Project config](#project-config)
 -   [Documentation](#documentation)
 -   [Development](#development)
@@ -197,7 +198,7 @@ From source with `--no-default-features`, rebuild with MCP:
 
 Tools: `format_text`, `detect_format`, `check_formatting`, `split_sentences`.
 Configuration guide (org source in-tree): `docs/orgmode/howto/mcp-integration.org`; HTML docs: <https://snapper.turtletech.us/docs/howto/mcp-integration/> .
-That guide covers Claude Desktop and Cursor client configs.
+That guide covers desktop and editor MCP client configs.
 
 
 <a id="supported-formats"></a>
@@ -358,8 +359,8 @@ Build it with `web/build.sh`.
 The files land in `web/dist/`, which is not committed.
 Host that directory as static files.
 Text typed into the page stays in the browser.
-The page opens on the default splitter.
-Neural mode loads the same model the command line uses, from files on that site, and only after you turn it on.
+The page uses the deterministic splitter.
+The optional neural model is not included.
 See `web/README.md`.
 
 
@@ -389,6 +390,21 @@ Add to your `.vale.ini`:
     BasedOnStyles = snapper
 
 For precise CI checks, use `snapper --check` directly.
+
+
+<a id="web-reader-toggle"></a>
+
+## Web reader toggle (`sembr.js`)
+
+Let readers toggle between normal reflowed paragraphs (default `off`) and one sentence per line (`on`) on any website with a single drop-in script hosted at [https://snapper.turtletech.us/sembr.js](https://snapper.turtletech.us/sembr.js):
+
+    <script defer src="https://snapper.turtletech.us/sembr.js"></script>
+    <button type="button" class="sembr-toggle" aria-pressed="false">
+      semantic line breaks: <span class="sembr-state">off</span>
+    </button>
+
+The script persists state in `localStorage`, handles both pre-snapped newlines (`white-space: pre-line`) and collapsed HTML prose, skips abbreviations, code, and math, and carries zero dependencies or telemetry.
+See the [Web Reader Toggle guide](https://snapper.turtletech.us/docs/howto/web-reader-toggle/) for Hugo, Jekyll, Sphinx, SvelteKit, and strict-CSP recipes.
 
 
 <a id="project-config"></a>

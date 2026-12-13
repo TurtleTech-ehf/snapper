@@ -159,7 +159,7 @@ cargo install snapper-fmt --no-default-features --features cli,mcp
 #+end_src
 Tools: =format_text=, =detect_format=, =check_formatting=, =split_sentences=.
 Configuration guide (org source in-tree): =docs/orgmode/howto/mcp-integration.org=; HTML docs: https://snapper.turtletech.us/docs/howto/mcp-integration/ .
-That guide covers Claude Desktop and Cursor client configs.
+That guide covers desktop and editor MCP client configs.
 ** Supported formats
 :PROPERTIES:
 :CUSTOM_ID: supported-formats
@@ -283,6 +283,19 @@ StylesPath = /path/to/snapper/vale
 BasedOnStyles = snapper
 #+end_src
 For precise CI checks, use ~snapper --check~ directly.
+** Web reader toggle (=sembr.js=)
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle
+:END:
+Let readers toggle between normal reflowed paragraphs (default =off=) and one sentence per line (=on=) on any website with a single drop-in script hosted at [[https://snapper.turtletech.us/sembr.js][https://snapper.turtletech.us/sembr.js]]:
+#+begin_src html
+<script defer src="https://snapper.turtletech.us/sembr.js"></script>
+<button type="button" class="sembr-toggle" aria-pressed="false">
+  semantic line breaks: <span class="sembr-state">off</span>
+</button>
+#+end_src
+The script persists state in =localStorage=, handles both pre-snapped newlines (=white-space: pre-line=) and collapsed HTML prose, skips abbreviations, code, and math, and carries zero dependencies or telemetry.
+See the [[https://snapper.turtletech.us/docs/howto/web-reader-toggle/][Web Reader Toggle guide]] for Hugo, Jekyll, Sphinx, SvelteKit, and strict-CSP recipes.
 ** Project config
 :PROPERTIES:
 :CUSTOM_ID: project-config

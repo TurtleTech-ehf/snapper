@@ -11,5 +11,5 @@
 
 ## Capabilities
 
-- Rust CLI, LSP server, MCP server, Python bindings, VS Code extension, Neovim/Vim plugins, Android app (on-device formatting, free, no ads), and WebAssembly build
+- Rust CLI, LSP server, MCP server, Python bindings, VS Code extension, Neovim/Vim plugins, Android app (on-device formatting, free, no ads), WebAssembly build, and drop-in web reader toggle (`https://snapper.turtletech.us/sembr.js`)
 - Multilingual documentation (English, Icelandic, Polish)

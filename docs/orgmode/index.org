@@ -33,6 +33,7 @@ Reformats prose so each sentence occupies its own line, producing minimal and me
    howto/pragmas
    howto/pandoc-backend
    howto/mcp-integration
+   howto/web-reader-toggle
 
 .. toctree::
    :maxdepth: 2

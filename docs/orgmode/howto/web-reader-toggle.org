@@ -1,0 +1,174 @@
+#+title: Web Reader Toggle (sembr.js)
+#+options: num:nil toc:nil
+
+* Overview
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-overview
+:END:
+
+Semantic line breaks make source diffs clean, yet browsers normally collapse single newlines into spaces.
+Snapper ships a zero-dependency browser script, =sembr.js=, that lets website readers toggle between standard reflowed paragraphs (default =off=) and one sentence per line (=on=) with a single footer button.
+
+The reader preference persists in =localStorage= under the =sembr= key.
+No cookies, external dependencies, or network requests are made when toggling.
+
+* Quick drop-in
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-dropin
+:END:
+
+Load the canonical script from =snapper.turtletech.us= (served with =Access-Control-Allow-Origin: *= and cache headers) in your document =<head>=:
+
+#+begin_src html
+<script defer src="https://snapper.turtletech.us/sembr.js"></script>
+#+end_src
+
+Place a toggle button anywhere on the page, typically in the site footer:
+
+#+begin_src html
+<span>
+  Prose wrapped with
+  <a href="https://snapper.turtletech.us/" target="_blank" rel="noopener noreferrer">Snapper</a>
+  (<button
+    type="button"
+    class="sembr-toggle"
+    aria-pressed="false"
+    title="Toggle semantic line breaks (one sentence per line)"
+  >semantic line breaks: <span class="sembr-state">off</span></button>)
+</span>
+#+end_src
+
+When the script initializes, it binds click delegation to every =.sembr-toggle= button on the page, restores the reader's saved preference, and keeps =aria-pressed= and =.sembr-state= (=on= / =off=) synchronized.
+
+* How it works
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-mechanics
+:END:
+
+=sembr.js= supports both pre-formatted prose and collapsed HTML output:
+
+1. *Pre-snapped prose* :: When a static site generator preserves the newlines written by =snapper= inside =<p>= elements (every non-final line ends in sentence punctuation), the script marks the paragraph with =data-snapper-preline="1"= and lets CSS apply =white-space: pre-line= when =data-sembr="on"= is set on =<html>=.
+No DOM nodes are modified.
+2. *Collapsed HTML prose* :: When HTML generators wrap or collapse newlines, activating semantic line breaks lazily walks text nodes inside prose =<p>= elements (=main=, =article=, =section=, =.post-content=, =.content=, =.yue=) and replaces sentence-separating spaces with:
+
+#+begin_src html
+<span class="snapper-br" aria-hidden="true"> </span>
+#+end_src
+
+When =data-sembr="off"=, the span renders as an ordinary inline space.
+When =data-sembr="on"=, a single CSS rule turns it into a zero-height break:
+
+#+begin_src css
+[data-sembr="on"] .snapper-br {
+  display: block;
+  height: 0;
+  overflow: hidden;
+}
+#+end_src
+
+Because the span keeps the original space character inside it, copying text from the page still preserves spaces between sentences in both modes.
+Inline links (=<a>=), emphasis (=<em>=, =<strong>=), inline code (=<code>=), and rendered math (=.katex=, =.MathJax=) remain intact.
+
+** Guards and exclusions
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-guards
+:END:
+
+- Paragraphs inside =header=, =footer=, =nav=, =pre=, =table=, =figure=, or any ancestor with class =.no-sembr= are skipped.
+- Text inside =<code>=, =<pre>=, =<kbd>=, =<samp>=, =<svg>=, =<math>=, =<button>=, =.katex=, and =.MathJax= is never split.
+- Common abbreviations (=Dr.=, =Prof.=, =Fig.=, =Eq.=, =e.g.=, =i.e.=, =et al.=, =ehf.=, months, titles), single-letter initials, decimal numbers, and ellipses are ignored.
+- On single-page apps, a =MutationObserver= runs only while =data-sembr="on"= so client-side route transitions automatically format newly rendered paragraphs.
+- The injected stylesheet resets bare =button= layout properties (=display: inline=, =width: auto=, =padding: 0 2px=, =border-radius: 0=, =background: transparent=) on =button.sembr-toggle= so CSS frameworks that style bare =button= elements (such as Pico CSS) do not turn the inline toggle into a block button.
+
+* Framework recipes
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-recipes
+:END:
+
+** Hugo
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-hugo
+:END:
+
+Create =layouts/partials/snapper-sembr.html=:
+
+#+begin_src html
+<script defer src="https://snapper.turtletech.us/sembr.js"></script>
+#+end_src
+
+Include it from your head partial (=extend-head.html= or =head.html=) and add the toggle button to your footer partial.
+To serve =sembr.js= from your own origin instead (for strict =script-src 'self'= CSPs), copy =sembr.js= into =static/js/sembr.js= and load =<script defer src="/js/sembr.js"></script>=.
+
+You can also format your Org or Markdown sources with =snapper= before running =hugo=:
+
+#+begin_src bash
+snapper -i --lowercase-starts content-org/*.org
+hugo --minify
+#+end_src
+
+** Jekyll
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-jekyll
+:END:
+
+Create =_includes/snapper.html= containing the =<script defer src="https://snapper.turtletech.us/sembr.js"></script>= tag, include ={% include snapper.html %}= inside =_includes/head.html=, and place the button inside =_includes/footer.html=.
+
+** Sphinx
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-sphinx
+:END:
+
+For Shibuya or other themes with head/footer partials:
+
+- Add =<script defer src="https://snapper.turtletech.us/sembr.js"></script>= to =_templates/partials/extra-head.html= (or copy =sembr.js= into =_static/sembr.js= and use ={{ pathto('_static/sembr.js', 1) }}=).
+- Add the =.sembr-toggle= button inside =_templates/partials/site-foot.html=.
+
+Alternatively, register the script in =conf.py=:
+
+#+begin_src python
+html_js_files = [
+    ("https://snapper.turtletech.us/sembr.js", {"defer": "defer"}),
+]
+#+end_src
+
+** SvelteKit and strict-CSP sites
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-sveltekit
+:END:
+
+Sites that disallow ='unsafe-inline'= in =style-src= or third-party origins in =script-src= can bundle the toggle logic directly in their footer component and compile the two display rules into their static stylesheet with Svelte =:global(...)= selectors:
+
+#+begin_src css
+:global([data-sembr="on"] [data-snapper-preline="1"]) {
+  white-space: pre-line;
+}
+:global([data-sembr="on"] .snapper-br) {
+  display: block;
+  height: 0;
+  overflow: hidden;
+}
+#+end_src
+
+This requires zero runtime =<style>= injection and zero extra CSP origins.
+
+* Content Security Policy
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-csp
+:END:
+
+If your site sets a =Content-Security-Policy= header and loads the hosted script:
+
+- Add =https://snapper.turtletech.us= to =script-src=.
+- Either allow ='unsafe-inline'= in =style-src= (for the injected =#snapper-sembr-style= sheet) or copy the two =[data-sembr="on"]= CSS rules into your own stylesheet.
+
+If you self-host =sembr.js= under =/js/sembr.js= and include the CSS rules in your main stylesheet, =script-src 'self'; style-src 'self'= works with no external origins.
+
+* JavaScript API and hooks
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-api
+:END:
+
+- =window.toggleSembr()= :: Flips semantic line breaks on or off, updates =localStorage=, and refreshes all =.sembr-toggle= buttons.
+- =document.documentElement.dataset.sembr= :: Current state (="on"= or ="off"=), usable in custom CSS selectors.
+- =localStorage.getItem("sembr")= :: Persisted reader preference (="on"= or ="off"=).
+- =.no-sembr= :: Add this class to any container or paragraph that should never be split.
