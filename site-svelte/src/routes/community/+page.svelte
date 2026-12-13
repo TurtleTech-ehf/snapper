@@ -105,6 +105,7 @@
     <pre role="group" aria-label="Reader switch HTML"><code>{button}</code></pre>
     <div class="pair">
       <button type="button" onclick={() => copy(button, 'Reader switch')}>Copy reader switch</button>
+      <a href="/turtletech-sembr-0.1.0.tgz" download>Download the npm package</a>
       <a data-sveltekit-reload href="/docs/howto/web-reader-toggle">Read the setup guide →</a>
     </div>
   </section>
@@ -122,6 +123,14 @@
     </div>
     <pre role="group" aria-label="Badge code"><code>{format === 'HTML' ? html : markdown}</code></pre>
     <button type="button" onclick={() => copy(format === 'HTML' ? html : markdown, format + ' badge')}>Copy {format} badge</button>
+    <details>
+      <summary>Badges for Antics and OokCite</summary>
+      <p>Use the badges for services your site uses. Download each SVG and link it to the service.</p>
+      <div class="pair">
+        <a href="/antics-badge.svg" download aria-label="Download the Antics badge"><img src="/antics-badge.svg" width="172" height="36" alt="Stats by Antics" /></a>
+        <a href="/ookcite-badge.svg" download aria-label="Download the OokCite badge"><img src="/ookcite-badge.svg" width="172" height="36" alt="Cite with OokCite" /></a>
+      </div>
+    </details>
   </section>
 
   <section id="join">
@@ -140,7 +149,7 @@
   <a class="submit" href="/">← Back to Snapper</a>
   <div class="status" role="status">{status}</div>
 </main>
-<ProductFooter sembr="external" license="MIT License" repoUrl={repo} />
+<ProductFooter analyticsBadge sembr="external" license="MIT License" repoUrl={repo} />
 
 <style>
   main { width: min(66rem, 90%); margin: auto; padding-bottom: 4rem; }

@@ -188,7 +188,7 @@
 
 {/key}
 
-<ProductFooter sembr="external"
+<ProductFooter analyticsBadge sembr="external"
   links={[{ text: tr('reader_nav'), href: '/community/' }]}
   license="MIT License"
   repoUrl="https://github.com/TurtleTech-ehf/snapper"

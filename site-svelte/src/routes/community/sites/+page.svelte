@@ -113,7 +113,7 @@
     <a href="/community/#badge"><img src="/snapper-badge.svg" width="172" height="36" alt="Get the Read with Snapper badge" /></a>
   </aside>
 </main>
-<ProductFooter sembr="external" license="MIT License" repoUrl="https://github.com/TurtleTech-ehf/snapper" />
+<ProductFooter analyticsBadge sembr="external" license="MIT License" repoUrl="https://github.com/TurtleTech-ehf/snapper" />
 
 <style>
   main { width: min(60rem, 90%); margin: clamp(1.6rem, 4vw, 3.2rem) auto; }
