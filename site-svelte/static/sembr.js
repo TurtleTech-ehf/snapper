@@ -26,6 +26,7 @@
     s.textContent =
       '[data-sembr="on"] [data-snapper-preline="1"]{white-space:pre-line;}' +
       '[data-sembr="on"] .snapper-br{display:block;height:0;overflow:hidden;}' +
+      '[data-sembr="on"] .snapper-br>span{display:none;}' +
       'button.sembr-toggle,.sembr-toggle{display:inline;width:auto;min-width:0;margin:0;padding:0 2px;border:0;border-bottom:1px dashed currentColor;border-radius:0;background:transparent;box-shadow:none;font:inherit;font-weight:inherit;line-height:inherit;color:inherit;vertical-align:baseline;appearance:none;cursor:pointer;opacity:1;}' +
       'button.sembr-toggle:hover,.sembr-toggle:hover,[data-sembr="on"] .sembr-toggle{opacity:1;}';
     document.head.appendChild(s);
@@ -132,7 +133,10 @@
         var br = document.createElement("span");
         br.className = "snapper-br";
         br.setAttribute("aria-hidden", "true");
-        br.textContent = space;
+        // Preserve the exact separator in flowing text, including nonbreaking spaces.
+        var separator = document.createElement("span");
+        separator.textContent = space;
+        br.appendChild(separator);
         fragment.appendChild(br);
         last = offset + space.length;
       }
