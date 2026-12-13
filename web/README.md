@@ -63,13 +63,13 @@ The same policy is written to `web/dist/_headers` with one extra directive, `fra
 
 ```
 default-src 'self'
-script-src 'self' 'wasm-unsafe-eval'
+script-src 'self' 'wasm-unsafe-eval' https://antics-api.turtletech.us
 script-src-attr 'none'
 style-src 'self'
 style-src-attr 'none'
 img-src 'self'
 font-src 'none'
-connect-src 'self'
+connect-src 'self' https://antics-api.turtletech.us
 worker-src 'self'
 manifest-src 'self'
 object-src 'none'
@@ -80,6 +80,7 @@ frame-src 'none'
 
 `connect-src 'self'` allows the wasm-bindgen glue to load its `.wasm` file, and it allows neural mode to load the model.
 Those requests are GETs of files produced by the build.
+`https://antics-api.turtletech.us` is allowed in `script-src` and `connect-src` for cookieless first-party pageview telemetry; formatted text is never sent.
 `script-src` includes `'wasm-unsafe-eval'` because Chromium will not compile WebAssembly under a policy that lacks it.
 That keyword does not allow `eval` of JavaScript. The page uses no inline script, and styles live in `app.css`.
 
