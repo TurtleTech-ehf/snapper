@@ -6,6 +6,13 @@
 //     semantic line breaks: <span class="sembr-state">off</span>
 //   </button>
 (function () {
+  if (typeof document === "undefined" || window.toggleSembr) return;
+  var root = document.documentElement;
+  var options = document.currentScript || root;
+  var defaultOn = (options.dataset.sembrDefault || root.dataset.sembrDefault) !== "off";
+  var useWasm = (options.dataset.sembrEngine || root.dataset.sembrEngine) === "wasm";
+  var formatter;
+  var loading;
   var STORAGE_KEY = "sembr";
   var STYLE_ID = "snapper-sembr-style";
   var ABBREV = /^(?:dr|prof|mr|mrs|ms|st|fig|figs|eq|eqs|sec|ch|no|vol|rev|gen|col|lt|sr|jr|vs|etc|al|e\.g|i\.e|cf|ca|ehf|inc|ltd|co|corp|dept|univ|jan|feb|mar|apr|aug|sept|oct|nov|dec|pp|ed|eds|ref|refs|est|approx|viz)$/i;
@@ -19,7 +26,7 @@
     s.textContent =
       '[data-sembr="on"] [data-snapper-preline="1"]{white-space:pre-line;}' +
       '[data-sembr="on"] .snapper-br{display:block;height:0;overflow:hidden;}' +
-      'button.sembr-toggle,.sembr-toggle{display:inline;width:auto;min-width:0;margin:0;padding:0 2px;border:0;border-bottom:1px dashed currentColor;border-radius:0;background:transparent;box-shadow:none;font:inherit;font-weight:inherit;line-height:inherit;color:inherit;vertical-align:baseline;appearance:none;cursor:pointer;opacity:.85;}' +
+      'button.sembr-toggle,.sembr-toggle{display:inline;width:auto;min-width:0;margin:0;padding:0 2px;border:0;border-bottom:1px dashed currentColor;border-radius:0;background:transparent;box-shadow:none;font:inherit;font-weight:inherit;line-height:inherit;color:inherit;vertical-align:baseline;appearance:none;cursor:pointer;opacity:1;}' +
       'button.sembr-toggle:hover,.sembr-toggle:hover,[data-sembr="on"] .sembr-toggle{opacity:1;}';
     document.head.appendChild(s);
   }
@@ -28,7 +35,7 @@
     var el = node.parentElement;
     while (el) {
       if (SKIP_TAGS[el.tagName]) return true;
-      if (el.classList && (el.classList.contains("katex") || el.classList.contains("MathJax") || el.classList.contains("no-sembr"))) {
+      if (el.classList && (el.classList.contains("katex") || el.classList.contains("MathJax") || el.classList.contains("no-sembr") || el.classList.contains("snapper-br"))) {
         return true;
       }
       if (el.tagName === "P") break;
@@ -47,74 +54,91 @@
     return false;
   }
 
-  function isPreSnapped(raw) {
-    var trimmed = raw.trim();
-    if (trimmed.indexOf("\n") === -1) return false;
-    var lines = trimmed.split("\n");
-    for (var i = 0; i < lines.length - 1; i++) {
-      var line = lines[i].trimEnd();
-      if (!line) continue;
-      if (!/[.!?:"')\]]$/.test(line)) return false;
+  // Match a paragraph as a whole: a question mark and the following space
+  // often belong to different text nodes, e.g. <strong>Why?</strong> Here.
+  function simpleBreaks(text) {
+    var re = /([.!?。！？؟]["')\]}»›”’]*)(\s+)(?=\S)/g;
+    var breaks = [];
+    var match;
+    while ((match = re.exec(text))) {
+      if (match[1][0] === ".") {
+        var before = text.slice(0, match.index);
+        if (/\d$/.test(before) && /^\d/.test(text[re.lastIndex])) continue;
+        if (isAbbreviation(before) || before.endsWith(".")) continue;
+      }
+      breaks.push(match.index + match[1].length);
     }
-    return true;
+    return breaks;
+  }
+
+  // The formatter works in plaintext. Only accept its whitespace decisions.
+  // Never write formatted HTML or replace a link with its label.
+  function sentenceBreaks(text) {
+    if (formatter) {
+      try {
+        var source = text.trim().replace(/\s+/g, " ");
+        var output = formatter(source).trim();
+        if (output.replace(/\s+/g, " ") === source) {
+          var spaces = output.match(/\s+/g) || [];
+          var gaps = /\s+(?=\S)/g;
+          gaps.lastIndex = text.search(/\S/);
+          var breaks = [];
+          for (var i = 0; i < spaces.length; i++) {
+            var gap = gaps.exec(text);
+            if (spaces[i].includes("\n")) breaks.push(gap.index);
+          }
+          return breaks;
+        }
+      } catch (_) {
+        // Keep the reader usable if a formatter cannot handle this paragraph.
+      }
+    }
+    return simpleBreaks(text);
   }
 
   function splitParagraph(p) {
     if (p.dataset.snapperDone === "1") return;
     p.dataset.snapperDone = "1";
-    if (isPreSnapped(p.textContent || "")) {
-      p.dataset.snapperPreline = "1";
-      return;
-    }
-
-    var walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT, null);
+    var walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
     var nodes = [];
-    var n;
-    while ((n = walker.nextNode())) {
-      if (!isSkippedNode(n) && n.nodeValue && /[.!?]/.test(n.nodeValue)) {
-        nodes.push(n);
+    var text = "";
+    var node;
+    while ((node = walker.nextNode())) {
+      if (isSkippedNode(node)) {
+        text += "\ufffc";
+      } else {
+        nodes.push({ node: node, start: text.length });
+        text += node.data;
       }
     }
-
-    for (var i = 0; i < nodes.length; i++) {
-      var node = nodes[i];
-      var text = node.nodeValue;
-      var re = /([.!?]["')\]]*)([ \t]+)(?=[^\s]|$)/g;
-      var match;
-      var lastIdx = 0;
-      var frag = null;
-
-      while ((match = re.exec(text)) !== null) {
-        var punct = match[1];
-        var space = match[2];
-        var endOfPunct = match.index + punct.length;
-        var afterSpaceIdx = endOfPunct + space.length;
-
-        if (afterSpaceIdx >= text.length && !node.nextSibling) continue;
-        if (punct.charAt(0) === ".") {
-          var beforeDot = text.slice(0, match.index);
-          if (/\d$/.test(beforeDot) && afterSpaceIdx < text.length && /^\d/.test(text.charAt(afterSpaceIdx))) {
-            continue;
-          }
-          if (isAbbreviation(beforeDot)) continue;
-          if (/\.{2,}$/.test(beforeDot + ".")) continue;
-        }
-
-        if (!frag) frag = document.createDocumentFragment();
-        frag.appendChild(document.createTextNode(text.slice(lastIdx, endOfPunct)));
+    if (!text.trim()) return;
+    var lines = text.trim().split("\n");
+    var preline = lines.length > 1 && lines.slice(0, -1).every(function (line) {
+      return !line.trim() || /[.!?:。！？؟]["')\]}»›”’]*\s*$/.test(line);
+    });
+    if (preline) p.dataset.snapperPreline = "1";
+    var breaks = sentenceBreaks(text);
+    var index = 0;
+    for (var i = 0; i < nodes.length && index < breaks.length; i++) {
+      var part = nodes[i];
+      var value = part.node.data;
+      var last = 0;
+      var fragment = document.createDocumentFragment();
+      while (index < breaks.length && breaks[index] < part.start + value.length) {
+        var offset = breaks[index++] - part.start;
+        var space = value.slice(offset).match(/^\s+/)[0];
+        if (preline && space.includes("\n")) continue;
+        fragment.appendChild(document.createTextNode(value.slice(last, offset)));
         var br = document.createElement("span");
         br.className = "snapper-br";
         br.setAttribute("aria-hidden", "true");
         br.textContent = space;
-        frag.appendChild(br);
-        lastIdx = afterSpaceIdx;
+        fragment.appendChild(br);
+        last = offset + space.length;
       }
-
-      if (frag) {
-        if (lastIdx < text.length) {
-          frag.appendChild(document.createTextNode(text.slice(lastIdx)));
-        }
-        node.parentNode.replaceChild(frag, node);
+      if (last) {
+        fragment.appendChild(document.createTextNode(value.slice(last)));
+        part.node.parentNode.replaceChild(fragment, part.node);
       }
     }
   }
@@ -133,53 +157,63 @@
     for (var i = 0; i < buttons.length; i++) {
       buttons[i].setAttribute("aria-pressed", on ? "true" : "false");
       var state = buttons[i].querySelector(".sembr-state");
-      if (state) state.textContent = on ? "on" : "off";
+      if (state && state.textContent !== (on ? "on" : "off")) state.textContent = on ? "on" : "off";
     }
   }
 
-  function setObserver(on) {
-    if (on && !observer && typeof MutationObserver !== "undefined" && document.body) {
-      observer = new MutationObserver(function () {
-        if (document.documentElement.getAttribute("data-sembr") === "on") {
-          applyParagraphs();
-        }
+  async function loadFormatter() {
+    var api = await import("https://app.snapper.turtletech.us/snapper_fmt.js");
+    await api.default();
+    var config = new api.WasmConfig();
+    config.set_format(api.WasmFormat.Plaintext);
+    return function (text) { return api.formatText(text, config); };
+  }
+
+  function update() {
+    var on = root.dataset.sembr === "on";
+    syncButtons(on);
+    if (!on) return;
+    if (useWasm && !loading) {
+      loading = Promise.race([
+        loadFormatter(),
+        new Promise(function (resolve) { setTimeout(resolve, 3000); })
+      ]).catch(function () { return null; }).then(function (format) {
+        formatter = format;
+        useWasm = false;
+        update();
       });
-      observer.observe(document.body, { childList: true, subtree: true });
-    } else if (!on && observer) {
-      observer.disconnect();
-      observer = null;
+    }
+    if (!useWasm) {
+      root.dataset.sembrActiveEngine = formatter ? "wasm" : "js";
+      applyParagraphs();
     }
   }
 
   function setSembr(on, persist) {
-    injectStyle();
-    document.documentElement.setAttribute("data-sembr", on ? "on" : "off");
-    if (on) applyParagraphs();
-    setObserver(on);
-    syncButtons(on);
+    root.dataset.sembr = on ? "on" : "off";
     if (persist) {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, on ? "on" : "off");
-      } catch (e) {}
+      try { window.localStorage.setItem(STORAGE_KEY, root.dataset.sembr); } catch (_) {}
     }
+    update();
   }
 
   window.toggleSembr = function () {
-    var current = document.documentElement.getAttribute("data-sembr") === "on";
-    setSembr(!current, true);
+    setSembr(root.dataset.sembr !== "on", true);
   };
 
   function init() {
-    var saved = false;
-    try {
-      saved = window.localStorage.getItem(STORAGE_KEY) === "on";
-    } catch (e) {}
-    setSembr(saved, false);
-
-    document.addEventListener("click", function (e) {
-      var btn = e.target && e.target.closest ? e.target.closest(".sembr-toggle") : null;
-      if (btn) window.toggleSembr();
+    injectStyle();
+    var saved;
+    try { saved = window.localStorage.getItem(STORAGE_KEY); } catch (_) {}
+    setSembr(saved === "on" || (saved !== "off" && defaultOn), false);
+    document.addEventListener("click", function (event) {
+      if (event.target.closest(".sembr-toggle")) window.toggleSembr();
     });
+    // Client-side routing can replace the footer even while the setting is off.
+    if (typeof MutationObserver !== "undefined") {
+      observer = new MutationObserver(update);
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
   }
 
   if (document.readyState === "loading") {
