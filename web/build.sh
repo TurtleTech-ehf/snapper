@@ -50,8 +50,38 @@ sed "s|__CSP__|${csp}|g" "$web/src/index.html" > "$dist/index.html"
 cp "$web/src/app.js" "$web/src/app.css" "$web/src/sw.js" "$web/src/favicon.svg" "$dist/"
 cp "$root/site-svelte/static/apple-touch-icon.png" "$dist/snapper_logo.png"
 cp "$root/site-svelte/static/favicon.ico" "$dist/favicon.ico"
+cp "$root/site-svelte/static/og-card.png" "$dist/og-card.png"
 cp "$web/pkg/snapper_fmt.js" "$web/pkg/snapper_fmt_bg.wasm" "$dist/"
 cp "$web/pkg-neural/snapper_neural.js" "$web/pkg-neural/snapper_neural_bg.wasm" "$dist/"
+
+cat > "$dist/robots.txt" <<'EOF'
+User-agent: *
+Allow: /
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
+
+Sitemap: https://app.snapper.turtletech.us/sitemap.xml
+EOF
+
+cat > "$dist/sitemap.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://app.snapper.turtletech.us/</loc>
+  </url>
+</urlset>
+EOF
+
+cat > "$dist/llms.txt" <<'EOF'
+# Snapper Web
+
+> In-browser WebAssembly semantic line break formatter for Markdown, LaTeX, Org-mode, reStructuredText, Typst, AsciiDoc, and plaintext. Everything stays in the browser.
+
+## Links
+- Web formatter: https://app.snapper.turtletech.us/
+- Snapper home: https://snapper.turtletech.us/
+- Documentation: https://snapper.turtletech.us/docs/
+- Source repository: https://github.com/TurtleTech-ehf/snapper
+EOF
 
 mkdir -p "$dist/models"
 while IFS= read -r line || [[ -n "$line" ]]; do
@@ -141,6 +171,9 @@ done
   echo ""
   echo "/snapper_logo.png"
   echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
+  echo ""
+  echo "/og-card.png"
+  echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
 } > "$dist/_headers"
 
 cat > "$dist/nginx.conf.snippet" <<EOF
@@ -197,9 +230,10 @@ PY
 
 # Scripts, styles, worker, and snippets must contain zero external URLs.
 # Headers and nginx config may only name https://antics-api.turtletech.us in CSP.
-# In index.html, only explicit navigation backlinks (href=), the Antics script, and CSP are permitted.
+# In index.html, only explicit navigation backlinks, canonical/social/JSON-LD metadata,
+# the Antics script, and CSP are permitted.
 if grep -R -n -E 'https?://' "$dist" \
-  --include='*.js' --include='*.css' --include='*.svg' --include='*.txt' \
+  --include='*.js' --include='*.css' --include='*.svg' \
   | grep -v 'xmlns="http://www.w3.org/2000/svg"'; then
   echo "dist asset contains a URL" >&2
   exit 1
@@ -210,19 +244,40 @@ for hdr_file in "$dist/_headers" "$dist/nginx.conf.snippet"; do
     exit 1
   fi
 done
-python3 - "$dist/index.html" <<'PY'
-import re, sys
-html = open(sys.argv[1], encoding="utf-8").read()
+python3 - "$dist" <<'PY'
+import pathlib, re, sys
+dist = pathlib.Path(sys.argv[1])
+html = (dist / "index.html").read_text(encoding="utf-8")
 allowed_hrefs = {
+    "https://app.snapper.turtletech.us/",
     "https://snapper.turtletech.us/",
     "https://snapper.turtletech.us/docs/",
     "https://turtletech.us/",
     "https://github.com/TurtleTech-ehf/snapper",
 }
+allowed_meta_urls = {
+    "https://app.snapper.turtletech.us/",
+    "https://app.snapper.turtletech.us/og-card.png",
+}
+allowed_jsonld_urls = {
+    "https://schema.org",
+    "https://app.snapper.turtletech.us/",
+    "https://app.snapper.turtletech.us/og-card.png",
+    "https://snapper.turtletech.us/",
+    "https://turtletech.us/",
+}
+jsonld_match = re.search(
+    r'<script type="application/ld\+json">([\s\S]*?)</script>', html
+)
+jsonld_span = jsonld_match.span() if jsonld_match else (-1, -1)
 for m in re.finditer(r'https?://[^\s"\'<>;]+', html):
     url = m.group(0)
-    prefix = html[max(0, m.start() - 6):m.start()]
+    prefix = html[max(0, m.start() - 9):m.start()]
+    if jsonld_span[0] <= m.start() < jsonld_span[1] and url in allowed_jsonld_urls:
+        continue
     if url in allowed_hrefs and prefix.endswith('href="'):
+        continue
+    if url in allowed_meta_urls and prefix.endswith('content="'):
         continue
     if url == "https://antics-api.turtletech.us/antics.js" and prefix.endswith('src="'):
         continue
@@ -230,4 +285,24 @@ for m in re.finditer(r'https?://[^\s"\'<>;]+', html):
         continue
     print(f"disallowed URL in index.html: {url}", file=sys.stderr)
     sys.exit(1)
+
+allowed_meta_files = {
+    "robots.txt": {"https://app.snapper.turtletech.us/sitemap.xml"},
+    "sitemap.xml": {
+        "http://www.sitemaps.org/schemas/sitemap/0.9",
+        "https://app.snapper.turtletech.us/",
+    },
+    "llms.txt": {
+        "https://app.snapper.turtletech.us/",
+        "https://snapper.turtletech.us/",
+        "https://snapper.turtletech.us/docs/",
+        "https://github.com/TurtleTech-ehf/snapper",
+    },
+}
+for name, urls in allowed_meta_files.items():
+    text = (dist / name).read_text(encoding="utf-8")
+    for m in re.finditer(r'https?://[^\s"\'<>;]+', text):
+        if m.group(0) not in urls:
+            print(f"disallowed URL in {name}: {m.group(0)}", file=sys.stderr)
+            sys.exit(1)
 PY
