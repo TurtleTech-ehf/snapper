@@ -30,6 +30,7 @@ required_files=(
   _headers
   sembr.js
   community/index.html
+  community/sites/index.html
   snapper-badge.svg
   robots.txt
   sitemap.xml

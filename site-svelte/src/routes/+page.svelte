@@ -5,8 +5,7 @@
   import FeatureGrid from '@turtletech/ui/src/lib/components/FeatureGrid/FeatureGrid.svelte';
   import InstallCards from '@turtletech/ui/src/lib/components/InstallCards/InstallCards.svelte';
   import ProductFooter from '@turtletech/ui/src/lib/components/ProductFooter/ProductFooter.svelte';
-  import DarkModeToggle from '@turtletech/ui/src/lib/components/DarkModeToggle/DarkModeToggle.svelte';
-  import LangSelector from '@turtletech/ui/src/lib/components/LangSelector/LangSelector.svelte';
+  import SiteNav from '$lib/SiteNav.svelte';
   import NoiseTexture from '@turtletech/ui/src/lib/components/NoiseTexture/NoiseTexture.svelte';
   import ScrollReveal from '@turtletech/ui/src/lib/components/ScrollReveal/ScrollReveal.svelte';
   import DemoSection from '$lib/DemoSection.svelte';
@@ -108,16 +107,7 @@
 </svelte:head>
 
 <NoiseTexture />
-<DarkModeToggle storageKey="snapper-theme" />
-<LangSelector
-  languages={[
-    { code: 'en', label: 'EN' },
-    { code: 'is', label: 'IS' },
-    { code: 'pl', label: 'PL' },
-  ]}
-  storageKey="snapper-lang"
-  onchange={(l) => (lang = l)}
-/>
+<SiteNav current="home" {lang} onlanguage={(l) => (lang = l)} />
 
 <HeroSection
   logoSrc="/snapper_logo.png"
@@ -187,7 +177,7 @@
     <div>
       <h2 id="reader-title">{tr('reader_title')}</h2>
       <p>{tr('reader_copy')}</p>
-      <a href="/community/">{tr('reader_link')} →</a>
+      <a href="/community/sites/">{tr('reader_link')} →</a>
     </div>
     <a class="badge" href="/community/#badge" aria-label={tr('reader_badge')}>
       <img src="/snapper-badge.svg" alt="" width="172" height="36" />

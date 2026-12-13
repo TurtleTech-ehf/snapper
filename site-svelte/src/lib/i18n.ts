@@ -1,5 +1,7 @@
 export const I18N: Record<string, Record<string, string>> = {
   en: {
+    reader_directory: 'Directory',
+    reader_docs: 'Docs',
     reader_nav: 'Community',
     reader_title: 'Read one sentence at a time',
     reader_copy: 'Try the semantic line breaks switch in the footer. It remembers your choice on this site. Add the same switch to your own pages with a small script.',
@@ -56,6 +58,8 @@ export const I18N: Record<string, Record<string, string>> = {
     footer_provided: 'provided by',
   },
   is: {
+    reader_directory: 'Vefskrá',
+    reader_docs: 'Skjöl',
     reader_nav: 'Samfélag',
     reader_title: 'Lestu eina setningu í einu',
     reader_copy: 'Prófaðu að kveikja á setningaskilum neðst á síðunni. Vafrinn man valið þitt á þessum vef. Þú getur bætt sama rofa við þinn eigin vef með stuttri skriftu.',
@@ -112,6 +116,8 @@ export const I18N: Record<string, Record<string, string>> = {
     footer_provided: 'gert af',
   },
   pl: {
+    reader_directory: 'Katalog',
+    reader_docs: 'Dokumentacja',
     reader_nav: 'Społeczność',
     reader_title: 'Czytaj po jednym zdaniu',
     reader_copy: 'Włącz podział tekstu na zdania w stopce. Przeglądarka zapamięta Twój wybór dla tej witryny. Krótki skrypt pozwala dodać taki przełącznik na własnej stronie.',
