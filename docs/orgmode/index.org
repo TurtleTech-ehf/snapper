@@ -14,6 +14,8 @@ file:../../branding/logo/snapper_logo.png
 A fast, format-aware semantic line break formatter.
 Reformats prose so each sentence occupies its own line, producing minimal and meaningful git diffs when collaborating on papers and documentation.
 
+For websites, [[https://snapper.turtletech.us/community/][try the reading switch]], [[https://snapper.turtletech.us/community/sites/][browse the directory]] or [[https://snapper.turtletech.us/community/#badge][get the turtle badge]].
+
 #+begin_export rst
 .. toctree::
    :maxdepth: 2

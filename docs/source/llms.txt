@@ -3,6 +3,8 @@
 > Semantic line break formatter for Org-mode, LaTeX, Markdown, reStructuredText, Typst, AsciiDoc, and plaintext for clean git diffs in collaborative academic writing.
 
 - Website: https://snapper.turtletech.us/
+- Reader community and badge: https://snapper.turtletech.us/community/
+- Site directory: https://snapper.turtletech.us/community/sites/
 - Documentation: https://snapper.turtletech.us/docs/
 - Repository: https://github.com/TurtleTech-ehf/snapper
 - VS Code extension: https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper

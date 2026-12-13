@@ -4,6 +4,8 @@
 
 Operator: TurtleTech ehf. (Reykjavik, Iceland — https://turtletech.us/)
 Website: https://snapper.turtletech.us/
+- Reader community and badge: https://snapper.turtletech.us/community/
+- Site directory: https://snapper.turtletech.us/community/sites/
 Web app: https://app.snapper.turtletech.us/
 Drop-in reader toggle script: https://snapper.turtletech.us/sembr.js
 License: MIT

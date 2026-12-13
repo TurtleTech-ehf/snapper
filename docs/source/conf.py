@@ -128,6 +128,10 @@ html_theme_options = {
     "dark_code": True,
     "globaltoc_expand_depth": 2,
     "github_url": "https://github.com/TurtleTech-ehf/snapper",
+    "nav_links": [
+        {"title": "Community", "url": "https://snapper.turtletech.us/community/"},
+        {"title": "Directory", "url": "https://snapper.turtletech.us/community/sites/"},
+    ],
     "logo_target": "https://snapper.turtletech.us/",
 }
 

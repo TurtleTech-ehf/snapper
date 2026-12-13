@@ -12,6 +12,9 @@ Snapper ships a zero-dependency browser script, =sembr.js=, that lets website re
 The reader preference persists in =localStorage= under the =sembr= key.
 No cookies, external dependencies, or network requests are made when toggling.
 
+[[https://snapper.turtletech.us/community/][Try the switch on a sample paragraph]] or [[https://snapper.turtletech.us/community/sites/][browse sites using Snapper]].
+The sample leaves your saved reading preference alone.
+
 * Quick drop-in
 :PROPERTIES:
 :CUSTOM_ID: web-reader-toggle-dropin
@@ -39,6 +42,24 @@ Place a toggle button anywhere on the page, typically in the site footer:
 #+end_src
 
 When the script initializes, it binds click delegation to every =.sembr-toggle= button on the page, restores the reader's saved preference, and keeps =aria-pressed= and =.sembr-state= (=on= / =off=) synchronized.
+
+* Check the switch and share your site
+:PROPERTIES:
+:CUSTOM_ID: web-reader-toggle-community
+:END:
+
+1. Open a page with several sentences in a paragraph.
+2. Tab to the footer button and press Space. Each sentence should start on a fresh line.
+3. Reload the page. The setting should persist. Press Enter to return to a flowing paragraph.
+
+The [[https://snapper.turtletech.us/community/#badge][Read with Snapper badge]] is optional.
+Choose HTML for a footer or Markdown for a README, then copy the snippet.
+The image links to the community page and works without JavaScript.
+The button controls the text.
+
+Check the [[https://snapper.turtletech.us/community/sites/][directory]] for your domain.
+With the site owner's permission, use the [[https://snapper.turtletech.us/community/#join][submission template]] to add a site, correct its entry or request removal.
+Include a public page where a reviewer can try the switch.
 
 * How it works
 :PROPERTIES:

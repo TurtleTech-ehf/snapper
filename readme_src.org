@@ -295,7 +295,8 @@ Let readers toggle between normal reflowed paragraphs (default =off=) and one se
 </button>
 #+end_src
 The script persists state in =localStorage=, handles both pre-snapped newlines (=white-space: pre-line=) and collapsed HTML prose, skips abbreviations, code, and math, and carries zero dependencies or telemetry.
-See the [[https://snapper.turtletech.us/docs/howto/web-reader-toggle/][Web Reader Toggle guide]] for Hugo, Jekyll, Sphinx, SvelteKit, and strict-CSP recipes.
+See the [[https://snapper.turtletech.us/docs/howto/web-reader-toggle][Web Reader Toggle guide]] for Hugo, Jekyll, Sphinx, SvelteKit, and strict-CSP recipes.
+[[https://snapper.turtletech.us/community/][Try the switch]], [[https://snapper.turtletech.us/community/sites/][browse sites using Snapper]] or [[https://snapper.turtletech.us/community/#badge][get the optional turtle badge]].
 ** Project config
 :PROPERTIES:
 :CUSTOM_ID: project-config
