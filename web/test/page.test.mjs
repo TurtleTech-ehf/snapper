@@ -164,13 +164,13 @@ test("the built site names the pages hostname and the pinned models", () => {
 test("the content security policy serves fonts from this origin", () => {
   const expected = [
     "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval'",
+    "script-src 'self' 'wasm-unsafe-eval' https://antics-api.turtletech.us",
     "script-src-attr 'none'",
     "style-src 'self'",
     "style-src-attr 'none'",
     "img-src 'self'",
     "font-src 'self'",
-    "connect-src 'self'",
+    "connect-src 'self' https://antics-api.turtletech.us",
     "worker-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",
