@@ -9,6 +9,16 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ui_dir="${TTECH_UI_DIR:-$repo_root/../ttech-ui}"
 if [[ ! -f "$ui_dir/package.json" ]]; then
+  for candidate in \
+    "$repo_root/../../../Git/Github/TurtleTech-ehf/ttech-ui" \
+    "$HOME/Git/Github/TurtleTech-ehf/ttech-ui"; do
+    if [[ -f "$candidate/package.json" ]]; then
+      ui_dir="$candidate"
+      break
+    fi
+  done
+fi
+if [[ ! -f "$ui_dir/package.json" ]]; then
   printf 'ttech-ui checkout not found at %s (set TTECH_UI_DIR)\n' "$ui_dir" >&2
   exit 1
 fi

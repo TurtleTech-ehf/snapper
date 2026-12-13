@@ -28,6 +28,7 @@ required_files=(
   index.html
   404.html
   _headers
+  sembr.js
   robots.txt
   sitemap.xml
   llms.txt
