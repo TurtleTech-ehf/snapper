@@ -41,6 +41,8 @@ required_files=(
   community/index.html
   community/sites/index.html
   snapper-badge.svg
+  antics-badge.svg
+  ookcite-badge.svg
   robots.txt
   sitemap.xml
   llms.txt

@@ -5,10 +5,10 @@ The browser handles the text locally. The reader works without runtime dependenc
 
 ## Use the reader
 
-Install the [Snapper release](https://snapper.turtletech.us/community/#install) with npm.
+Install the [browser package](https://www.npmjs.com/package/@turtletech/sembr) with npm.
 
 ```sh
-npm install https://snapper.turtletech.us/turtletech-sembr-0.1.0.tgz
+npm install @turtletech/sembr
 ```
 
 Import the reader once in your browser entry point.

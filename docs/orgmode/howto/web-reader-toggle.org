@@ -33,7 +33,7 @@ Load the canonical script from =snapper.turtletech.us= (served with =Access-Cont
 For a bundled site, install the versioned package and import it in the browser once the page has mounted.
 
 #+begin_src bash
-npm install https://snapper.turtletech.us/turtletech-sembr-0.1.0.tgz
+npm install @turtletech/sembr
 #+end_src
 
 #+begin_src js

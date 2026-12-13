@@ -105,7 +105,8 @@
     <pre role="group" aria-label="Reader switch HTML"><code>{button}</code></pre>
     <div class="pair">
       <button type="button" onclick={() => copy(button, 'Reader switch')}>Copy reader switch</button>
-      <a href="https://snapper.turtletech.us/turtletech-sembr-0.1.0.tgz" download>Download the npm package</a>
+      <a href="https://www.npmjs.com/package/@turtletech/sembr">Install from npm</a>
+      <a href="https://snapper.turtletech.us/turtletech-sembr-0.1.0.tgz" download>Download .tgz</a>
       <a data-sveltekit-reload href="/docs/howto/web-reader-toggle">Read the setup guide →</a>
     </div>
   </section>
