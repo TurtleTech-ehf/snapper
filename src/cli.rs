@@ -64,6 +64,8 @@ pub struct Cli {
     pub stdin_filepath: Option<PathBuf>,
 
     /// Output file (stdout if omitted).
+    ///
+    /// Several inputs are written in order, the same bytes stdout would print.
     #[arg(short, long, conflicts_with = "in_place")]
     pub output: Option<PathBuf>,
 

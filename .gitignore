@@ -41,6 +41,8 @@ web/node_modules/
 web/pkg/
 web/pkg-neural/
 web/models/
+web/.font-cache/
+web/.font-build/
 web/.wasm-target/
 web/test-results/
 web/playwright-report/

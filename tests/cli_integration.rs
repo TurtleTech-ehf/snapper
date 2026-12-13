@@ -1014,3 +1014,35 @@ fn plaintext_journal_abbreviations_stay_in_the_sentence() {
          Done.\n"
     );
 }
+
+#[test]
+fn output_file_gets_every_input_like_stdout() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.md"), "A one. A two.\n").unwrap();
+    fs::write(dir.path().join("b.md"), "B one. B two.\n").unwrap();
+
+    let stdout = snapper_binary()
+        .args(["--native", "a.md", "b.md"])
+        .current_dir(dir.path())
+        .output()
+        .expect("run snapper");
+    assert!(
+        stdout.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stdout.stderr)
+    );
+    let to_file = snapper_binary()
+        .args(["--native", "a.md", "b.md", "-o", "out.md"])
+        .current_dir(dir.path())
+        .output()
+        .expect("run snapper");
+    assert!(
+        to_file.status.success(),
+        "{}",
+        String::from_utf8_lossy(&to_file.stderr)
+    );
+
+    let written = fs::read_to_string(dir.path().join("out.md")).unwrap();
+    assert_eq!(written, String::from_utf8(stdout.stdout).unwrap());
+    assert_eq!(written, "A one.\nA two.\nB one.\nB two.\n");
+}
