@@ -19,3 +19,7 @@
 
 /*.ico
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/sembr.js
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
