@@ -109,6 +109,7 @@
 <NoiseTexture />
 <SiteNav current="home" {lang} onlanguage={(l) => (lang = l)} />
 
+{#key lang}
 <HeroSection
   logoSrc="/snapper_logo.png"
   logoAlt="snapper - semantic line break formatter"
@@ -185,7 +186,9 @@
   </div>
 </section>
 
-<ProductFooter
+{/key}
+
+<ProductFooter sembr="external"
   links={[{ text: tr('reader_nav'), href: '/community/' }]}
   license="MIT License"
   repoUrl="https://github.com/TurtleTech-ehf/snapper"

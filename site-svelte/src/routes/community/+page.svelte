@@ -101,7 +101,7 @@
 
   <section id="install">
     <h2>Add the reader switch</h2>
-    <p>Paste this into your footer. Snapper remembers each reader’s choice in their browser for your site.</p>
+    <p>Paste this into your footer. Readers start with one sentence per line and can switch it off. Their browser remembers the choice on your site.</p>
     <pre role="group" aria-label="Reader switch HTML"><code>{button}</code></pre>
     <div class="pair">
       <button type="button" onclick={() => copy(button, 'Reader switch')}>Copy reader switch</button>
@@ -140,7 +140,7 @@
   <a class="submit" href="/">← Back to Snapper</a>
   <div class="status" role="status">{status}</div>
 </main>
-<ProductFooter license="MIT License" repoUrl={repo} />
+<ProductFooter sembr="external" license="MIT License" repoUrl={repo} />
 
 <style>
   main { width: min(66rem, 90%); margin: auto; padding-bottom: 4rem; }
