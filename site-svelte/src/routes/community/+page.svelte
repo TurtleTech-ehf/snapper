@@ -64,7 +64,7 @@
       <button class="switch" type="button" aria-pressed={split} aria-controls="sample" onclick={() => split = !split}>
         <span class="track" aria-hidden="true"></span> One sentence per line
       </button>
-      <p id="sample" class:split>{#each sample as sentence}<span>{sentence} </span>{/each}</p>
+      <p id="sample" class:split>{#each sample as sentence, i}<span>{i ? ' ' : ''}{sentence}</span>{/each}</p>
     </div>
   </header>
 
@@ -88,7 +88,7 @@
   <section id="install">
     <h2>Give your readers the switch</h2>
     <p>Paste this into your footer. The script looks for paragraphs in articles and main content. It saves the reader’s choice in their browser for this site.</p>
-    <pre tabindex="0" aria-label="Reader switch HTML"><code>{button}</code></pre>
+    <pre role="group" aria-label="Reader switch HTML"><code>{button}</code></pre>
     <div class="pair">
       <button type="button" onclick={() => copy(button, 'Reader switch')}>Copy reader switch</button>
       <a data-sveltekit-reload href="/docs/howto/web-reader-toggle">Read the setup guide →</a>
@@ -106,7 +106,7 @@
         <button type="button" aria-pressed={format === kind} onclick={() => {format = kind; status = '';}}>{kind}</button>
       {/each}
     </div>
-    <pre tabindex="0" aria-label="Badge code"><code>{format === 'HTML' ? html : markdown}</code></pre>
+    <pre role="group" aria-label="Badge code"><code>{format === 'HTML' ? html : markdown}</code></pre>
     <button type="button" onclick={() => copy(format === 'HTML' ? html : markdown, format + ' badge')}>Copy {format} badge</button>
   </section>
 
@@ -116,7 +116,7 @@
     <p>Open a pull request against <strong>develop</strong> with the template below. Tell us where to try the switch. Maintainers check each entry before publication. Use the same process to change or remove a listing.</p>
     <details>
       <summary>Pull request template</summary>
-      <pre tabindex="0" aria-label="Pull request template"><code>{submission.trim()}</code></pre>
+      <pre role="group" aria-label="Pull request template"><code>{submission.trim()}</code></pre>
       <button type="button" onclick={() => copy(submission, 'Template')}>Copy template</button>
     </details>
   </section>
@@ -162,6 +162,9 @@
   code { font: inherit; }
   .badge { display: inline-flex; padding: .5rem 0; }
   .status:not(:empty) { position: fixed; bottom: 1rem; inset-inline: 5%; width: fit-content; max-width: 90%; margin: auto; padding: .65rem 1.4rem; background: var(--text); color: var(--bg); border-radius: 1rem; pointer-events: none; }
+  @media (max-width: 23rem) {
+    nav .brand { width: 100%; }
+  }
   @media (max-width: 48rem) {
     header, ul { grid-template-columns: 1fr; gap: 0; }
     nav { gap: .7rem; }
