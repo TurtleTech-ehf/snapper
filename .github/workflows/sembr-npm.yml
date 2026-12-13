@@ -1,0 +1,54 @@
+name: Publish the Snapper reader
+
+on:
+  push:
+    tags: ["sembr-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-sembr
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Match the tag to the package
+        working-directory: packages/sembr
+        run: |
+          test "$(npm pkg get name)" = '"@turtletech/sembr"'
+          test "$GITHUB_REF_NAME" = "sembr-v$(node -p "require('./package.json').version")"
+      - name: Check reader behavior in Chromium
+        working-directory: site-svelte
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/playwright install --with-deps chromium
+          npm run test:reader
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Publish the same script served on the web
+        working-directory: packages/sembr
+        run: |
+          npm pack
+          tar -xOf turtletech-sembr-*.tgz package/sembr.js | cmp - ../../site-svelte/static/sembr.js
+          npm publish ./turtletech-sembr-*.tgz --ignore-scripts --access public --registry=https://registry.npmjs.org/
