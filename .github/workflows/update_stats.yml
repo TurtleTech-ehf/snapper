@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   refresh-stats:
@@ -23,6 +24,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Commit updated stats snapshot
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -32,5 +35,8 @@ jobs:
             echo "No stats changes to commit."
             exit 0
           fi
+          git checkout -B chore/update-stats
           git commit -m "chore(stats): refresh public adoption metrics"
-          git push
+          git push -f origin chore/update-stats
+          gh pr list --head chore/update-stats --state open --json number --jq '.[0].number' | grep -q . || \
+            gh pr create --base main --head chore/update-stats --title "chore(stats): refresh public adoption metrics" --body "Automated weekly Meerkat adoption statistics refresh."
