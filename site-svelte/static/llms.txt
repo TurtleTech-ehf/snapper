@@ -13,8 +13,9 @@ Android app: https://play.google.com/store/apps/details?id=us.turtletech.snapper
 
 ## Pages
 
+- [Community](https://snapper.turtletech.us/community/): Sites with a reader switch, setup example, badge and directory submission template.
 - [Home](https://snapper.turtletech.us/): Overview, install commands, editors and Android app, and supported formats.
 - [Documentation (EN)](https://snapper.turtletech.us/docs/): CLI, configuration, editor and Android integrations, LSP, MCP, web reader toggle (`sembr.js`), and format rules.
-- [Web Reader Toggle Guide](https://snapper.turtletech.us/docs/howto/web-reader-toggle/): Drop-in `https://snapper.turtletech.us/sembr.js` script and Hugo, Jekyll, Sphinx, and SvelteKit recipes.
+- [Web Reader Toggle Guide](https://snapper.turtletech.us/docs/howto/web-reader-toggle): Drop-in `https://snapper.turtletech.us/sembr.js` script and Hugo, Jekyll, Sphinx, and SvelteKit recipes.
 - [Documentation (IS)](https://snapper.turtletech.us/docs/is/): Icelandic documentation.
 - [Documentation (PL)](https://snapper.turtletech.us/docs/pl/): Polish documentation.

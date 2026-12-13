@@ -95,6 +95,18 @@
   ];
 </script>
 
+<svelte:head>
+  <title>snapper -- Semantic Line Breaks for Academic Writing</title>
+  <meta name="description" content="Format-aware semantic line break formatter for Org-mode, LaTeX, Markdown, RST, Typst, AsciiDoc, and plaintext. Clean git diffs for collaborative writing.">
+  <meta name="keywords" content="semantic line breaks, formatter, LaTeX, Org-mode, Markdown, git diff, academic writing, sentence splitting, pre-commit">
+  <link rel="canonical" href="https://snapper.turtletech.us/">
+  <meta property="og:url" content="https://snapper.turtletech.us/">
+  <meta property="og:title" content="snapper - Semantic Line Breaks for Academic Writing">
+  <meta property="og:description" content="A fast, format-aware semantic line break formatter. Produces clean git diffs for collaborative academic writing.">
+  <meta name="twitter:title" content="snapper - Semantic Line Breaks">
+  <meta name="twitter:description" content="Format prose so each sentence occupies its own line. Clean git diffs for collaborative writing.">
+</svelte:head>
+
 <NoiseTexture />
 <DarkModeToggle storageKey="snapper-theme" />
 <LangSelector
@@ -170,12 +182,34 @@
   </div>
 </section>
 
+<section class="reader" aria-labelledby="reader-title">
+  <div class="container">
+    <div>
+      <h2 id="reader-title">{tr('reader_title')}</h2>
+      <p>{tr('reader_copy')}</p>
+      <a href="/community/">{tr('reader_link')} →</a>
+    </div>
+    <a class="badge" href="/community/#badge" aria-label={tr('reader_badge')}>
+      <img src="/snapper-badge.svg" alt="" width="172" height="36" />
+    </a>
+  </div>
+</section>
+
 <ProductFooter
+  links={[{ text: tr('reader_nav'), href: '/community/' }]}
   license="MIT License"
   repoUrl="https://github.com/TurtleTech-ehf/snapper"
 />
 
 <style>
+  .reader { padding: 3rem 0; background: var(--surface-warm); }
+  .reader .container { display: flex; align-items: center; flex-wrap: wrap; gap: 1.5rem; }
+  .reader .container div { flex: 1 1 28rem; }
+  .reader h2 { color: var(--heading); font-size: clamp(1.7rem, 3vw, 2.2rem); line-height: 1.2; }
+  .reader p { max-width: 62ch; font-size: 1.1rem; margin: .65rem 0; }
+  .reader a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; font-weight: 650; }
+  .reader a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+  .reader .badge { display: inline-flex; padding: .5rem 0; }
   .demo-section {
     background: linear-gradient(180deg, var(--bg) 0%, var(--cream-light) 100%);
   }

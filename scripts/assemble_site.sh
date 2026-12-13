@@ -29,6 +29,8 @@ required_files=(
   404.html
   _headers
   sembr.js
+  community/index.html
+  snapper-badge.svg
   robots.txt
   sitemap.xml
   llms.txt

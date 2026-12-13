@@ -1,5 +1,10 @@
 export const I18N: Record<string, Record<string, string>> = {
   en: {
+    reader_nav: 'Community',
+    reader_title: 'Read one sentence at a time',
+    reader_copy: 'Try the semantic line breaks switch in the footer. It remembers your choice on this site. Add the same switch to your own pages with a small script.',
+    reader_link: 'Explore sites using Snapper',
+    reader_badge: 'Get the Snapper badge',
     hero_title: 'Snap your prose into clean, <accent>diff-friendly</accent> lines',
     hero_tagline: 'A fast, format-aware semantic line break formatter for academic papers and collaborative writing.',
     cta_github: 'View on GitHub',
@@ -51,6 +56,11 @@ export const I18N: Record<string, Record<string, string>> = {
     footer_provided: 'provided by',
   },
   is: {
+    reader_nav: 'Samfélag',
+    reader_title: 'Lestu eina setningu í einu',
+    reader_copy: 'Prófaðu að kveikja á setningaskilum neðst á síðunni. Vafrinn man valið þitt á þessum vef. Þú getur bætt sama rofa við þinn eigin vef með stuttri skriftu.',
+    reader_link: 'Skoða vefi sem nota Snapper',
+    reader_badge: 'Sækja Snapper-merkið',
     hero_title: 'Skiptu texta i hreinar, <accent>diff-vaenlegar</accent> linur',
     hero_tagline: 'Hratt og snidvitandi linuskiptitol fyrir fraedigreinar og samvinnu i ritun.',
     cta_github: 'Skoda a GitHub',
@@ -102,6 +112,11 @@ export const I18N: Record<string, Record<string, string>> = {
     footer_provided: 'gert af',
   },
   pl: {
+    reader_nav: 'Społeczność',
+    reader_title: 'Czytaj po jednym zdaniu',
+    reader_copy: 'Włącz podział tekstu na zdania w stopce. Przeglądarka zapamięta Twój wybór dla tej witryny. Krótki skrypt pozwala dodać taki przełącznik na własnej stronie.',
+    reader_link: 'Zobacz strony korzystające ze Snappera',
+    reader_badge: 'Pobierz odznakę Snappera',
     hero_title: 'Podziel tekst na czyste, <accent>diff-przyjazne</accent> linie',
     hero_tagline: 'Szybki formater semantycznych podzialow wierszy dla artykulow naukowych i wspolpracy redakcyjnej.',
     cta_github: 'Zobacz na GitHub',
