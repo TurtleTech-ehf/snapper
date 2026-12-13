@@ -1,0 +1,34 @@
+{
+  "name": "@turtletech/sembr",
+  "version": "0.1.0",
+  "description": "A browser reading switch for one sentence per line, with optional Snapper WebAssembly support",
+  "license": "MIT",
+  "main": "sembr.js",
+  "exports": {
+    ".": "./sembr.js",
+    "./sembr.js": "./sembr.js"
+  },
+  "sideEffects": true,
+  "files": [
+    "sembr.js"
+  ],
+  "scripts": {
+    "prepack": "node prepare.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TurtleTech-ehf/snapper.git",
+    "directory": "packages/sembr"
+  },
+  "homepage": "https://snapper.turtletech.us/docs/howto/web-reader-toggle",
+  "keywords": [
+    "snapper",
+    "semantic-line-breaks",
+    "reader",
+    "accessibility"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

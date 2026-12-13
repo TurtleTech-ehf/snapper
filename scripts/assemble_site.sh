@@ -24,11 +24,20 @@ cp -r "$docs_dir" "$dist_dir/docs"
 find "$dist_dir/docs" -name '.doctrees' -type d -prune -exec rm -rf {} +
 find "$dist_dir/docs" -name '.buildinfo' -type f -delete
 
+# Supply an installable copy even for sites that do not use a registry.
+(
+  cd "$repo_root/packages/sembr"
+  npm pack --pack-destination "$dist_dir"
+)
+reader_archive="$dist_dir/turtletech-sembr-0.1.0.tgz"
+tar -xOf "$reader_archive" package/sembr.js | cmp - "$dist_dir/sembr.js"
+
 required_files=(
   index.html
   404.html
   _headers
   sembr.js
+  turtletech-sembr-0.1.0.tgz
   community/index.html
   community/sites/index.html
   snapper-badge.svg
