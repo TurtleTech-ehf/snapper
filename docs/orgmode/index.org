@@ -51,4 +51,5 @@ Reformats prose so each sentence occupies its own line, producing minimal and me
    contributing/index
    faq/index
    changelog
+   stats
 #+end_export

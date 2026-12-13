@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "updated_utc": "2026-12-13T16:43:59Z",
+  "project": {
+    "name": "Snapper",
+    "slug": "snapper",
+    "docs_url": "https://snapper.turtletech.us/docs",
+    "repo": "TurtleTech-ehf/snapper"
+  },
+  "crates": {
+    "snapper-fmt": {
+      "name": "snapper-fmt",
+      "latest_version": "0.12.0",
+      "downloads": 21174,
+      "recent_downloads": 20774,
+      "versions": 24,
+      "url": "https://crates.io/crates/snapper-fmt",
+      "status": "ok",
+      "fetched_at": "2026-12-13T16:43:59Z"
+    }
+  },
+  "pypi": {
+    "snapper-fmt": {
+      "name": "snapper-fmt",
+      "url": "https://pypi.org/project/snapper-fmt/",
+      "latest_version": "0.12.0",
+      "releases": 28,
+      "last_day": 525,
+      "last_week": 34296,
+      "last_month": 83842,
+      "downloads": 334818,
+      "status": "ok",
+      "fetched_at": "2026-12-13T16:43:59Z"
+    }
+  },
+  "conda_forge": {},
+  "npm": {},
+  "cran": {},
+  "github": {
+    "repo": "TurtleTech-ehf/snapper",
+    "url": "https://github.com/TurtleTech-ehf/snapper",
+    "stars": 14,
+    "forks": 3,
+    "watchers": 0,
+    "open_issues": 0,
+    "release_count": 34,
+    "latest_tag": "v0.12.0",
+    "release_downloads": 11153,
+    "contributors": 3,
+    "status": "ok",
+    "fetched_at": "2026-12-13T16:43:59Z"
+  },
+  "scholarly": {
+    "works": [],
+    "zenodo": [],
+    "total_citations": 0,
+    "zenodo_downloads": 0,
+    "zenodo_views": 0,
+    "status": "ok",
+    "fetched_at": "2026-12-13T16:43:59Z"
+  },
+  "antics": {
+    "mode": "dashboard",
+    "period": "30d",
+    "embed": false,
+    "domain": "snapper.turtletech.us",
+    "dashboard_url": "https://antics.turtletech.us",
+    "visitor_days": 0,
+    "pageviews": 0,
+    "top_pages": [],
+    "top_sources": [],
+    "top_countries": [],
+    "status": "ok",
+    "fetched_at": "2026-12-13T16:43:59Z"
+  },
+  "ecosystems": [],
+  "totals": {
+    "all_downloads": 367145,
+    "crates_downloads": 21174,
+    "pypi_downloads": 334818,
+    "conda_forge_downloads": 0,
+    "github_release_downloads": 11153,
+    "zenodo_downloads": 0,
+    "citations": 0
+  },
+  "history": [
+    {
+      "date": "2026-12-13",
+      "all_downloads": 367145,
+      "crates_downloads": 21174,
+      "pypi_downloads": 334818,
+      "conda_forge_downloads": 0,
+      "github_releases": 11153,
+      "github_stars": 14,
+      "citations": 0,
+      "antics_visitor_days": 0,
+      "antics_pageviews": 0
+    }
+  ]
+}
