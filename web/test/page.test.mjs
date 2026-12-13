@@ -18,8 +18,9 @@ test("the built page carries the content security policy", () => {
   assert.ok(html.includes(csp), "meta policy missing");
   assert.equal(html.includes("__CSP__"), false);
   assert.match(html, /Your text stays in this browser\. It is not uploaded\./);
+  assert.match(html, /<script defer src="https:\/\/antics-api\.turtletech\.us\/antics\.js"><\/script>/);
   assert.match(html, /<script type="module" src="app\.js"><\/script>/);
-  assert.equal((html.match(/<script/g) || []).length, 1);
+  assert.equal((html.match(/<script/g) || []).length, 2);
   assert.equal(html.includes("onclick="), false);
   assert.equal(html.includes("style="), false);
   assert.equal(html.includes("<style"), false);
@@ -63,11 +64,16 @@ test("the page and the worker share one cache name stamped by the build", () => 
 });
 
 test("dist assets stay same-origin and index only links to Snapper/TurtleTech", () => {
-  const files = ["app.js", "app.css", "sw.js", "_headers"];
+  const files = ["app.js", "app.css", "sw.js"];
   for (const name of files) {
     const text = read(name);
     assert.equal(/https?:\/\//.test(text), false, name);
   }
+  const headersWithoutAntics = read("_headers").replaceAll(
+    "https://antics-api.turtletech.us",
+    "",
+  );
+  assert.equal(/https?:\/\//.test(headersWithoutAntics), false, "_headers");
   const svg = read("favicon.svg").replace('xmlns="http://www.w3.org/2000/svg"', "");
   assert.equal(/https?:\/\//.test(svg), false, "favicon.svg");
 
@@ -75,16 +81,27 @@ test("dist assets stay same-origin and index only links to Snapper/TurtleTech", 
   assert.ok(html.includes('href="https://snapper.turtletech.us/"'), "Snapper backlink missing");
   assert.ok(html.includes('src="snapper_logo.png"'), "Snapper logo missing");
   assert.ok(html.includes('href="https://turtletech.us/"'), "TurtleTech backlink missing");
+  assert.ok(
+    html.includes('<script defer src="https://antics-api.turtletech.us/antics.js"></script>'),
+    "Antics script missing",
+  );
   const allowed = new Set([
     "https://snapper.turtletech.us/",
     "https://snapper.turtletech.us/docs/",
     "https://turtletech.us/",
     "https://github.com/TurtleTech-ehf/snapper",
   ]);
-  for (const match of html.matchAll(/https?:\/\/[^\s"'<>]+/g)) {
+  for (const match of html.matchAll(/https?:\/\/[^\s"'<>;]+/g)) {
     const url = match[0];
     const start = match.index ?? 0;
     const prefix = html.slice(Math.max(0, start - 6), start);
+    if (url === "https://antics-api.turtletech.us/antics.js") {
+      assert.ok(prefix.endsWith('src="'), `non-src Antics script URL in index.html: ${url}`);
+      continue;
+    }
+    if (url === "https://antics-api.turtletech.us") {
+      continue;
+    }
     assert.ok(allowed.has(url), `unexpected URL in index.html: ${url}`);
     assert.ok(prefix.endsWith('href="'), `non-href URL in index.html: ${url}`);
   }

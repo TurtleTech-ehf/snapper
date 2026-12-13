@@ -195,28 +195,39 @@ print("default first load bytes:", sum(size(name) for name in default_names))
 print("neural extra bytes:", sum(size(name) for name in neural_names))
 PY
 
-# Scripts, styles, worker, headers, and snippets must contain zero external URLs.
-# In index.html, only explicit navigation backlinks (href=) to Snapper / TurtleTech / GitHub are permitted.
+# Scripts, styles, worker, and snippets must contain zero external URLs.
+# Headers and nginx config may only name https://antics-api.turtletech.us in CSP.
+# In index.html, only explicit navigation backlinks (href=), the Antics script, and CSP are permitted.
 if grep -R -n -E 'https?://' "$dist" \
-  --include='*.js' --include='*.css' --include='*.svg' \
-  --include='*.txt' --include='_headers' --include='*.snippet' \
+  --include='*.js' --include='*.css' --include='*.svg' --include='*.txt' \
   | grep -v 'xmlns="http://www.w3.org/2000/svg"'; then
   echo "dist asset contains a URL" >&2
   exit 1
 fi
+for hdr_file in "$dist/_headers" "$dist/nginx.conf.snippet"; do
+  if sed 's|https://antics-api\.turtletech\.us||g' "$hdr_file" | grep -n -E 'https?://'; then
+    echo "unexpected URL in $hdr_file" >&2
+    exit 1
+  fi
+done
 python3 - "$dist/index.html" <<'PY'
 import re, sys
 html = open(sys.argv[1], encoding="utf-8").read()
-allowed = {
+allowed_hrefs = {
     "https://snapper.turtletech.us/",
     "https://snapper.turtletech.us/docs/",
     "https://turtletech.us/",
     "https://github.com/TurtleTech-ehf/snapper",
 }
-for m in re.finditer(r'https?://[^\s"\'<>]+', html):
+for m in re.finditer(r'https?://[^\s"\'<>;]+', html):
     url = m.group(0)
     prefix = html[max(0, m.start() - 6):m.start()]
-    if url not in allowed or not prefix.endswith('href="'):
-        print(f"disallowed URL in index.html: {url}", file=sys.stderr)
-        sys.exit(1)
+    if url in allowed_hrefs and prefix.endswith('href="'):
+        continue
+    if url == "https://antics-api.turtletech.us/antics.js" and prefix.endswith('src="'):
+        continue
+    if url == "https://antics-api.turtletech.us":
+        continue
+    print(f"disallowed URL in index.html: {url}", file=sys.stderr)
+    sys.exit(1)
 PY

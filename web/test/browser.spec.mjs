@@ -57,17 +57,29 @@ function note(phase, request) {
   return entry;
 }
 
+const ANTICS_ORIGIN = "https://antics-api.turtletech.us";
+
 function assertSafe(entry, origin) {
   expect(entry.sampleInUrl, redact(entry.url)).toBe(false);
   expect(entry.sampleInBody).toBe(false);
-  expect(entry.bodyBytes).toBe(0);
   if (entry.url.startsWith("blob:") || entry.url.startsWith("data:")) return;
-  expect(entry.method).toBe("GET");
   const url = new URL(entry.url);
-  expect(url.origin).toBe(origin);
   expect(url.search).toBe("");
   expect(url.username).toBe("");
   expect(url.password).toBe("");
+  if (url.origin === ANTICS_ORIGIN) {
+    if (entry.method === "GET") {
+      expect(url.pathname).toBe("/antics.js");
+      expect(entry.bodyBytes).toBe(0);
+    } else {
+      expect(entry.method).toBe("POST");
+      expect(url.pathname).toBe("/api/event");
+    }
+    return;
+  }
+  expect(entry.bodyBytes).toBe(0);
+  expect(entry.method).toBe("GET");
+  expect(url.origin).toBe(origin);
   const allowed =
     ALLOWED.has(url.pathname) || url.pathname.startsWith("/snippets/");
   expect(allowed, url.pathname).toBe(true);
@@ -78,10 +90,32 @@ async function arm(page, origin, phase) {
     const request = route.request();
     const entry = note(phase.current, request);
     assertSafe(entry, origin);
+    const url = new URL(request.url());
+    if (url.origin === ANTICS_ORIGIN) {
+      if (url.pathname === "/antics.js") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/javascript; charset=utf-8",
+          body: 'fetch("https://antics-api.turtletech.us/api/event",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({n:null,u:location.href})}).catch(function(){});',
+        });
+        return;
+      }
+      await route.fulfill({ status: 202, body: "" });
+      return;
+    }
     await route.continue();
   });
   page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(redact(msg.text()));
+    if (msg.type() === "error") {
+      const locUrl = msg.location()?.url ?? "";
+      if (
+        locUrl.startsWith(ANTICS_ORIGIN) &&
+        msg.text().includes("ERR_INTERNET_DISCONNECTED")
+      ) {
+        return;
+      }
+      consoleErrors.push(redact(msg.text()));
+    }
   });
   page.on("pageerror", (err) => {
     consoleErrors.push(redact(String(err)));
@@ -115,7 +149,9 @@ test.afterAll(() => {
   const formatPhases = records.filter((entry) => entry.phase === "format");
   lines.push(`requests=${records.length}`);
   lines.push(`format_phase_requests=${formatPhases.length}`);
-  lines.push(`with_body=${records.filter((entry) => entry.bodyBytes > 0).length}`);
+  lines.push(
+    `app_with_body=${records.filter((entry) => entry.bodyBytes > 0 && !entry.url.startsWith(ANTICS_ORIGIN)).length}`,
+  );
   lines.push(
     `carrying_sample=${records.filter((entry) => entry.sampleInUrl || entry.sampleInBody).length}`,
   );
