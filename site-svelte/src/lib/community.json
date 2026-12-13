@@ -1,0 +1,12 @@
+[
+  {"name":"Antics","url":"https://antics.turtletech.us/","description":"Website analytics"},
+  {"name":"Babbler","url":"https://babbler.turtletech.us/","description":"Comments and annotations"},
+  {"name":"Cicada","url":"https://cicada.turtletech.us/","description":"Project preview"},
+  {"name":"FemtoLab","url":"https://femtolab.science/","description":"Laser physics at IIT Kanpur"},
+  {"name":"pytest-pep723","url":"https://pytest-pep723.rgoswami.me/","description":"Python testing documentation"},
+  {"name":"Rohit Goswami’s blog","url":"https://rgoswami.me/","description":"Essays on scientific software"},
+  {"name":"Rohit Goswami’s research","url":"https://research.rgoswami.me/","description":"Papers and talks"},
+  {"name":"Tardigrade","url":"https://tardigrade.turtletech.us/","description":"Data storage"},
+  {"name":"TurtleTech","url":"https://turtletech.us/","description":"Software and services"},
+  {"name":"vissue","url":"https://vissue.rgoswami.me/","description":"Issue tracker documentation"}
+]
