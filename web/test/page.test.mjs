@@ -20,7 +20,8 @@ test("the built page carries the content security policy", () => {
   assert.match(html, /Your text stays in this browser\. It is not uploaded\./);
   assert.match(html, /<script defer src="https:\/\/antics-api\.turtletech\.us\/antics\.js"><\/script>/);
   assert.match(html, /<script type="module" src="app\.js"><\/script>/);
-  assert.equal((html.match(/<script/g) || []).length, 2);
+  assert.match(html, /<script type="application\/ld\+json">/);
+  assert.equal((html.match(/<script/g) || []).length, 3);
   assert.equal(html.includes("onclick="), false);
   assert.equal(html.includes("style="), false);
   assert.equal(html.includes("<style"), false);
@@ -78,6 +79,9 @@ test("dist assets stay same-origin and index only links to Snapper/TurtleTech", 
   assert.equal(/https?:\/\//.test(svg), false, "favicon.svg");
 
   const html = read("index.html");
+  assert.ok(html.includes('rel="canonical" href="https://app.snapper.turtletech.us/"'), "canonical missing");
+  assert.ok(html.includes('property="og:image" content="https://app.snapper.turtletech.us/og-card.png"'), "og:image missing");
+  assert.ok(html.includes('name="twitter:card" content="summary_large_image"'), "twitter:card missing");
   assert.ok(html.includes('href="https://snapper.turtletech.us/"'), "Snapper backlink missing");
   assert.ok(html.includes('src="snapper_logo.png"'), "Snapper logo missing");
   assert.ok(html.includes('href="https://turtletech.us/"'), "TurtleTech backlink missing");
@@ -85,16 +89,35 @@ test("dist assets stay same-origin and index only links to Snapper/TurtleTech", 
     html.includes('<script defer src="https://antics-api.turtletech.us/antics.js"></script>'),
     "Antics script missing",
   );
-  const allowed = new Set([
+  const allowedHrefs = new Set([
+    "https://app.snapper.turtletech.us/",
     "https://snapper.turtletech.us/",
     "https://snapper.turtletech.us/docs/",
     "https://turtletech.us/",
     "https://github.com/TurtleTech-ehf/snapper",
   ]);
+  const allowedMeta = new Set([
+    "https://app.snapper.turtletech.us/",
+    "https://app.snapper.turtletech.us/og-card.png",
+  ]);
+  const allowedJsonLd = new Set([
+    "https://schema.org",
+    "https://app.snapper.turtletech.us/",
+    "https://app.snapper.turtletech.us/og-card.png",
+    "https://snapper.turtletech.us/",
+    "https://turtletech.us/",
+  ]);
+  const jsonLdMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(jsonLdMatch, "JSON-LD script missing");
+  const jsonLdStart = jsonLdMatch.index ?? -1;
+  const jsonLdEnd = jsonLdStart + jsonLdMatch[0].length;
   for (const match of html.matchAll(/https?:\/\/[^\s"'<>;]+/g)) {
     const url = match[0];
     const start = match.index ?? 0;
-    const prefix = html.slice(Math.max(0, start - 6), start);
+    const prefix = html.slice(Math.max(0, start - 9), start);
+    if (start >= jsonLdStart && start < jsonLdEnd && allowedJsonLd.has(url)) {
+      continue;
+    }
     if (url === "https://antics-api.turtletech.us/antics.js") {
       assert.ok(prefix.endsWith('src="'), `non-src Antics script URL in index.html: ${url}`);
       continue;
@@ -102,11 +125,18 @@ test("dist assets stay same-origin and index only links to Snapper/TurtleTech", 
     if (url === "https://antics-api.turtletech.us") {
       continue;
     }
-    assert.ok(allowed.has(url), `unexpected URL in index.html: ${url}`);
+    if (allowedMeta.has(url) && prefix.endsWith('content="')) {
+      continue;
+    }
+    assert.ok(allowedHrefs.has(url), `unexpected URL in index.html: ${url}`);
     assert.ok(prefix.endsWith('href="'), `non-href URL in index.html: ${url}`);
   }
   assert.ok(fs.statSync(path.join(dist, "snapper_logo.png")).size > 0);
   assert.ok(fs.statSync(path.join(dist, "favicon.ico")).size > 0);
+  assert.ok(fs.statSync(path.join(dist, "og-card.png")).size > 0);
+  assert.ok(read("robots.txt").includes("Sitemap: https://app.snapper.turtletech.us/sitemap.xml"));
+  assert.ok(read("sitemap.xml").includes("<loc>https://app.snapper.turtletech.us/</loc>"));
+  assert.ok(read("llms.txt").includes("# Snapper Web"));
 });
 
 test("the built site names the pages hostname and the pinned models", () => {
