@@ -170,7 +170,7 @@
   .track { display: inline-flex; width: 2.9rem; height: 1.65rem; border: 2px solid currentColor; padding: .17rem; border-radius: 2rem; align-items: center; }
   .track::after { content: ''; width: 1.08rem; height: 1.08rem; border-radius: 50%; background: currentColor; }
   [aria-pressed=true] .track { justify-content: flex-end; color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
-  section { border-top: 1px solid var(--text-muted); padding: 2.2rem 0; }
+  section { scroll-margin-top: 1rem; border-top: 1px solid var(--text-muted); padding: 2.2rem 0; }
   .pair { justify-content: space-between; }
   ul { margin: 1.4rem 0 .45rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 2rem; list-style: none; }
   li { border-top: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }

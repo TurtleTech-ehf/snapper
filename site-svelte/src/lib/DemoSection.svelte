@@ -73,7 +73,7 @@ We present a method for formatting prose documents with semantic line breaks, wh
 </div>
 
 <style>
-  .demo-tabs { display: flex; }
+  .demo-tabs { display: flex; flex-wrap: wrap; }
 
   .demo-tab {
     flex: 1;
@@ -82,20 +82,20 @@ We present a method for formatting prose documents with semantic line breaks, wh
     font-size: 0.85rem;
     font-weight: 600;
     background: transparent;
-    border: 2px solid var(--green-dark);
+    border: 2px solid var(--primary);
     border-right: none;
-    color: var(--green-dark);
+    color: var(--primary);
     cursor: pointer;
     transition: background 0.2s, color 0.2s;
   }
   .demo-tab.first { border-radius: 8px 0 0 0; }
-  .demo-tab.last { border-right: 2px solid var(--green-dark); border-radius: 0 8px 0 0; }
-  .demo-tab.active { background: var(--green-dark); color: white; }
+  .demo-tab.last { border-right: 2px solid var(--primary); border-radius: 0 8px 0 0; }
+  .demo-tab.active { background: var(--primary); color: var(--on-primary); }
   .demo-tab:not(.active):hover { background: rgba(45,90,61,0.08); }
 
   .demo-panel {
     display: none;
-    border: 2px solid var(--green-dark);
+    border: 2px solid var(--primary);
     border-top: none;
     border-radius: 0 0 12px 12px;
     overflow: hidden;
@@ -108,14 +108,15 @@ We present a method for formatting prose documents with semantic line breaks, wh
     font-size: 0.9rem;
     line-height: 1.7;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
     font-family: var(--mono);
   }
   .pane-before {
-    background: white;
-    border-right: 2px solid var(--green-dark);
+    background: var(--bg);
+    border-right: 2px solid var(--primary);
     color: var(--text);
   }
-  .pane-after { background: var(--cream-light); }
+  .pane-after { background: var(--surface-warm-light); }
   .split-pane-label {
     display: block;
     font-family: var(--sans);
@@ -172,13 +173,13 @@ We present a method for formatting prose documents with semantic line breaks, wh
   .diff-highlight { background: rgba(255,101,93,0.25); padding: 0.1rem 0.2rem; border-radius: 2px; }
 
   :global([data-theme="dark"]) .pane-before { background: #152218; }
-  :global([data-theme="dark"]) .demo-tab { border-color: var(--green-dark); color: var(--green-dark); }
-  :global([data-theme="dark"]) .demo-tab.active { background: var(--green-dark); color: var(--bg); }
-  :global([data-theme="dark"]) .demo-panel { border-color: var(--green-dark); }
-  :global([data-theme="dark"]) .pane-before { border-right-color: var(--green-dark); }
+  :global([data-theme="dark"]) .demo-tab { border-color: var(--primary); color: var(--primary); }
+  :global([data-theme="dark"]) .demo-tab.active { background: var(--primary); color: var(--bg); }
+  :global([data-theme="dark"]) .demo-panel { border-color: var(--primary); }
+  :global([data-theme="dark"]) .pane-before { border-right-color: var(--primary); }
 
   @media (max-width: 768px) {
     .split-view { grid-template-columns: 1fr; }
-    .pane-before { border-right: none; border-bottom: 2px solid var(--green-dark); }
+    .pane-before { border-right: none; border-bottom: 2px solid var(--primary); }
   }
 </style>

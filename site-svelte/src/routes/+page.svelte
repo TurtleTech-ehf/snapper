@@ -201,10 +201,10 @@
   .reader a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
   .reader .badge { display: inline-flex; padding: .5rem 0; }
   .demo-section {
-    background: linear-gradient(180deg, var(--bg) 0%, var(--cream-light) 100%);
+    background: linear-gradient(180deg, var(--bg) 0%, var(--surface-warm-light) 100%);
   }
   .features-section {
-    background: var(--cream-light);
+    background: var(--surface-warm-light);
     border-top: 1px solid transparent;
     background-clip: padding-box;
     border-image: linear-gradient(90deg, transparent, rgba(0,77,64,0.15), transparent) 1;
@@ -228,7 +228,7 @@
     padding: 1.25rem 1.5rem;
     border: 1px solid rgba(0,77,64,0.15);
     border-radius: 8px;
-    background: var(--cream-light);
+    background: var(--surface-warm-light);
     color: var(--text);
     text-decoration: none;
     transition: border-color 0.18s ease;
@@ -245,6 +245,7 @@
     font-size: 0.9rem;
     color: var(--text-muted);
   }
+  .install-section :global(pre.install-code) { white-space: pre-wrap; overflow-wrap: anywhere; }
   .install-section {
     background: var(--bg);
   }

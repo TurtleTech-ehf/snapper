@@ -40,7 +40,7 @@
   .settings :global(:is(.lang-selector, .theme-toggle)) { position: static; }
   .settings :global(.theme-toggle) { width: 44px; height: 44px; }
   .settings :global(.theme-toggle:hover) { color: var(--on-primary); }
-  .settings :global(.lang-btn.active) { color: var(--on-primary); }
+  .settings :global(.lang-btn.active) { background: var(--primary); color: var(--on-primary); }
   .settings :global(.lang-btn:focus-visible) { outline-offset: -4px; outline: 2px solid currentColor; }
   a { color: var(--text); font-weight: 600; min-height: 44px; }
   .brand { font-size: 1.36rem; letter-spacing: -.04em; font-weight: 800; gap: .55rem; color: var(--primary); }

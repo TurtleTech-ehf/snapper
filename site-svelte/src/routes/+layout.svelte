@@ -6,3 +6,7 @@
 </script>
 
 {@render children()}
+
+<style>
+  :global(footer .footer-sembr button.sembr-toggle) { color: var(--primary); opacity: 1; }
+</style>

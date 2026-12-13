@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/state';
-  import { replaceState } from '$app/navigation';
+  import { goto } from '$app/navigation';
   import ProductFooter from '@turtletech/ui/src/lib/components/ProductFooter/ProductFooter.svelte';
   import SiteNav from '$lib/SiteNav.svelte';
   import sites from '$lib/community.json';
@@ -34,7 +34,7 @@
   }
 
   function search(value: string) {
-    replaceState(locationFor(value, 1), page.state);
+    void goto(locationFor(value, 1), { replaceState: true, noScroll: true, keepFocus: true });
   }
 </script>
 
@@ -65,7 +65,7 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
       </svg>
-      <input bind:this={input} type="search" aria-label="Search sites" placeholder="Search by name, topic or domain"
+      <input bind:this={input} type="search" aria-label="Search sites" placeholder="Name, topic or domain"
         value={query} oninput={event => search(event.currentTarget.value)} />
       {#if query}
         <button type="button" onclick={() => { search(''); input.focus(); }}>Clear</button>
@@ -132,7 +132,7 @@
   input { flex: 1; min-width: 0; min-height: 44px; color: var(--text); outline: none; }
   input::placeholder { color: var(--text-muted); opacity: 1; }
   button { cursor: pointer; }
-  #results { outline: none; scroll-margin-top: 1rem; }
+  #results { padding: 0; outline: none; scroll-margin-top: 1rem; }
   #results p { color: var(--text-muted); margin: 1.2rem 0 .6rem; font-size: 1rem; }
   ul { list-style: none; }
   li { border-top: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }
