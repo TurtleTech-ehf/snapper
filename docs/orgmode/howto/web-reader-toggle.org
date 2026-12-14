@@ -7,13 +7,16 @@
 :END:
 
 Semantic line breaks make source diffs clean, yet browsers normally collapse single newlines into spaces.
-Snapper's =sembr.js= starts with one sentence per line. A footer button returns the text to flowing paragraphs.
+Snapper's =sembr.js= starts with one sentence per line.
+A footer button returns the text to flowing paragraphs.
 Set =data-sembr-default="off"= on the script or the page's =<html>= element to start with flowing prose instead.
 
 The reader preference persists in =localStorage= under the =sembr= key.
-A saved choice takes precedence over the site default. The standard script works offline once loaded.
+A saved choice takes precedence over the site default.
+The standard script works offline once loaded.
 To use the Rust formatter from the Snapper app, set =data-sembr-engine="wasm"= on the script.
-The first activation loads the formatter from =app.snapper.turtletech.us=. Text stays in the browser.
+The first activation loads the formatter from =app.snapper.turtletech.us=.
+Text stays in the browser.
 If the download fails or takes over three seconds, the JavaScript reader handles the page.
 
 [[https://snapper.turtletech.us/community/][Try the switch on a sample paragraph]] or [[https://snapper.turtletech.us/community/sites/][browse sites using Snapper]].
@@ -64,8 +67,11 @@ When the script initializes, it binds click delegation to every =.sembr-toggle= 
 :END:
 
 1. Open a page with several sentences in a paragraph.
-2. Tab to the footer button and press Space. The text should switch between flowing prose and one sentence per line.
-3. Reload the page. The setting should persist. Press Enter to restore the initial layout.
+2. Tab to the footer button and press Space.
+   The text should switch between flowing prose and one sentence per line.
+3. Reload the page.
+   The setting should persist.
+   Press Enter to restore the initial layout.
 
 The [[https://snapper.turtletech.us/community/#badge][Read with Snapper badge]] is optional.
 Choose HTML for a footer or Markdown for a README, then copy the snippet.
@@ -103,7 +109,8 @@ When =data-sembr="on"=, a single CSS rule turns it into a zero-height break:
 [data-sembr="on"] .snapper-br > span { display: none; }
 #+end_src
 
-The inner span stores the original whitespace, including nonbreaking spaces. Switching off restores it.
+The inner span stores the original whitespace, including nonbreaking spaces.
+Switching off restores it.
 Inline links (=<a>=), emphasis (=<em>=, =<strong>=), inline code (=<code>=), and rendered math (=.katex=, =.MathJax=) remain intact.
 
 ** Guards and exclusions
