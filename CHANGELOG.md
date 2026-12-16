@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## Unreleased
+
+#### Features
+- (**site**) the landing-page footer links to localized Snapper product feedback
+#### Maintenance
+- Refresh the public adoption statistics page
+- Bring `develop` onto `main` and keep both
+
 ## v0.12.0 - 2026-12-08
 #### Features
 - (**cli** / **check**) `--changed` limits check, diff, and reflow to paragraphs that contain a line added or modified since a git ref
