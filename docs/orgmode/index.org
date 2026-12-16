@@ -54,4 +54,5 @@ For websites, [[https://snapper.turtletech.us/community/][try the reading switch
    contributing/index
    faq/index
    changelog
+   stats
 #+end_export
