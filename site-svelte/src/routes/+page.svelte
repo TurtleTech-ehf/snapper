@@ -190,6 +190,8 @@
 
 <ProductFooter analyticsBadge sembr="external"
   links={[{ text: tr('reader_nav'), href: '/community/' }]}
+  feedbackProduct="snapper"
+  feedbackLabel={tr('footer_feedback')}
   license="MIT License"
   repoUrl="https://github.com/TurtleTech-ehf/snapper"
 />

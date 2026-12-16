@@ -56,6 +56,7 @@ export const I18N: Record<string, Record<string, string>> = {
     install_label: 'Get started',
     install_title: 'Install in seconds',
     footer_provided: 'provided by',
+    footer_feedback: 'Feedback',
   },
   is: {
     reader_directory: 'Vefskrá',
@@ -114,6 +115,7 @@ export const I18N: Record<string, Record<string, string>> = {
     install_label: 'Byrjadu',
     install_title: 'Uppsetning a nokkrum sekundum',
     footer_provided: 'gert af',
+    footer_feedback: 'Senda abendingu',
   },
   pl: {
     reader_directory: 'Katalog',
@@ -172,5 +174,6 @@ export const I18N: Record<string, Record<string, string>> = {
     install_label: 'Rozpocznij',
     install_title: 'Instalacja w kilka sekund',
     footer_provided: 'dostarczone przez',
+    footer_feedback: 'Przeslij opinie',
   },
 };
