@@ -2,6 +2,11 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.13.1 - 2026-12-17
+#### Bug Fixes
+- (**release**) align the Word add-in, WASM and editor lockfiles, conda recipe, and public version pins with crate `0.13.1`
+
+- - -
 ## v0.13.0 - 2026-12-17
 #### Features
 - (**web**) publish the static in-browser Snapper formatter (`app.snapper.turtletech.us`) with neural sentence splitting, self-hosted fonts, TurtleTech workbench UI, and Cloudflare Pages deployment
