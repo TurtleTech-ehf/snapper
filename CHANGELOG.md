@@ -2,14 +2,29 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
-## Unreleased
-
+## v0.13.0 - 2026-12-17
 #### Features
-- (**site**) the landing-page footer links to localized Snapper product feedback
-#### Maintenance
-- Refresh the public adoption statistics page
-- Bring `develop` onto `main` and keep both
+- (**web**) publish the static in-browser Snapper formatter (`app.snapper.turtletech.us`) with neural sentence splitting, self-hosted fonts, TurtleTech workbench UI, and Cloudflare Pages deployment
+- (**wasm**) forward clause and lowercase options to the WebAssembly package and optimize bundle size with edge cache and MIME headers
+- (**site**) host canonical `sembr.js` drop-in reader script with CORS headers, link the localized footer to product feedback, and add community site directory, submission template, and reader badge showcase
+- (**reader**) package the hosted reading switch for npm with verified downloadable archive, OIDC publishing, and paired Snapper/Antics/Ridley badges
+- (**stats**) add Meerkat adoption statistics page and weekly automated stats refresh workflow (#553, #554)
+- (**web**) wire Antics analytics on `app.snapper.turtletech.us` (#552)
+#### Bug Fixes
+- (**cli**) write every input into `--output`, name the stdin path in check and diff output, and name unreadable config files
+- (**detect**) score Org and Markdown ahead of embedded LaTeX, keep Org notes with LaTeX environments as Org, preserve leading BOMs, and keep star lists, thematic breaks, emails, and Typst refs out of Org/Markdown detection
+- (**init**) skip build and lockfile `.txt` names in pre-commit hooks and guard hook paths
+- (**lsp**) keep column-zero range ends off the next line
+- (**neural**) fall back to the rules splitter when neural inference fails
+- (**output**) write RFC 8089 file URIs for Windows drive and UNC paths
+- (**reader** / **sembr**) hide nonbreaking spaces inside active line breaks, split inline questions, honor saved choices with optional WASM, and reset bare button styles against host CSS frameworks
+- (**web** / **site**) guard blocked storage, fix neural WASM feature gating and build-digest cache naming, drop incompatible `wasm-opt` pass, publish directory index at canonical URL, improve live search and contrast, and link directly to assembled npm archive
+#### Documentation & Maintenance
+- (**docs**) add MCP desktop client configs, `sembr.js` toggle guide, reader installation docs, and SEO metadata (OG card, JSON-LD, `robots.txt`, `sitemap.xml`, `llms.txt`)
+- (**ci**) build `aarch64-apple-darwin` on `macos-15`, refresh conda source checksum, and add installer, action glob, and pre-commit hook regression tests
+- (**release**) synchronize version `0.13.0` across workspace crate, npm/WASM/editor packages, docs, and lockfile
 
+- - -
 ## v0.12.0 - 2026-12-08
 #### Features
 - (**cli** / **check**) `--changed` limits check, diff, and reflow to paragraphs that contain a line added or modified since a git ref
