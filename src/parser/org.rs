@@ -99,43 +99,27 @@ pub(crate) fn org_footnote_definition_marker_len(line: &str) -> Option<usize> {
     FOOTNOTE_DEFINITION_RE.find(line).map(|m| m.end())
 }
 
-/// org-element-keyword-re / org-element--affiliated-re (case-fold):
-/// `^[ \t]*#\+CAPTION(?:\[(.*)\])?\+?:[ \t]*`.
+/// A trimmed line that is only `[[target]]` or `[[target][desc]]`.
 ///
-/// `org-element-parsed-keywords` is CAPTION only, so only this opener
-/// splits: the keyword plus optional `[short]` (dual form) and trailing
-/// spaces after `:` are Structure; the value hangs as Prose.
-/// `#+NAME:` / `#+ATTR_*` stay whole-line Structure.
-pub(crate) fn org_caption_marker_len(line: &str) -> Option<usize> {
-    let lead = line.len() - line.trim_start_matches([' ', '\t']).len();
-    let rest = &line[lead..];
-    const KEY: &str = "#+CAPTION";
-    // `get` not `[..KEY.len()]`: KEY is 9 ASCII bytes. A prose line
-    // whose byte 9 sits inside U+2014 / U+2192 is not a caption;
-    // slicing panics (GitHub #459).
-    if !rest
-        .get(..KEY.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(KEY))
-    {
-        return None;
+/// The org parser treats that line as structure. Width wrapping must not
+/// emit it from the middle of a paragraph.
+pub(crate) fn org_standalone_bracket_link(line: &str) -> bool {
+    let t = line.trim();
+    let Some(inner) = t.strip_prefix("[[").and_then(|s| s.strip_suffix("]]")) else {
+        return false;
+    };
+    if inner.is_empty() {
+        return false;
     }
-    let mut i = KEY.len();
-    let bytes = rest.as_bytes();
-    if i < bytes.len() && bytes[i] == b'[' {
-        let close = rest[i + 1..].find(']')?;
-        i = i + 1 + close + 1;
+    match inner.split_once("][") {
+        None => !inner.contains(['[', ']']),
+        Some((link, desc)) => {
+            !link.is_empty()
+                && !desc.is_empty()
+                && !link.contains(['[', ']'])
+                && !desc.contains(['[', ']'])
+        }
     }
-    if i < bytes.len() && bytes[i] == b'+' {
-        i += 1;
-    }
-    if i >= bytes.len() || bytes[i] != b':' {
-        return None;
-    }
-    i += 1;
-    while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
-        i += 1;
-    }
-    Some(lead + i)
 }
 
 /// org-element-line-break-parser `\\\\[ \t]*$`.
@@ -547,7 +531,10 @@ impl OrgParser {
         rest.trim_matches([' ', '\t']).is_empty()
     }
 
-    /// org-element-keyword-re: `#+KEY` optional `[dual]` then `:`.
+    /// org-element-keyword-re: `#+KEY` optional `[dual]`, optional
+    /// append `+`, then `:`.
+    /// `#+CAPTION[short]+:` is the affiliated append form. The base
+    /// caption helper skipped that one plus.
     /// `#+notakeyword Hello` and `#+ TITLE:` (space after `#+`) are
     /// paragraphs, not keywords.
     fn is_keyword(line: &str) -> bool {
@@ -577,7 +564,10 @@ impl OrgParser {
         } else {
             after_key
         };
-        after_dual.starts_with(':')
+        // One optional plus, then the colon. `#+CAPTION+:` already
+        // keeps the plus inside the key because the scan stops at `[`.
+        let after_plus = after_dual.strip_prefix('+').unwrap_or(after_dual);
+        after_plus.starts_with(':')
     }
 
     /// org.el `org-comment-regexp`: `^[ \t]*#(?: |$)`.
@@ -595,22 +585,7 @@ impl OrgParser {
     /// A line that is only an org bracket link (`[[file:plot.png]]`).
     /// Figure payloads stay Structure so following prose does not join.
     fn is_standalone_org_link(line: &str) -> bool {
-        let t = line.trim();
-        let Some(inner) = t.strip_prefix("[[").and_then(|s| s.strip_suffix("]]")) else {
-            return false;
-        };
-        if inner.is_empty() {
-            return false;
-        }
-        match inner.split_once("][") {
-            None => !inner.contains(['[', ']']),
-            Some((link, desc)) => {
-                !link.is_empty()
-                    && !desc.is_empty()
-                    && !link.contains(['[', ']'])
-                    && !desc.contains(['[', ']'])
-            }
-        }
+        org_standalone_bracket_link(line)
     }
 
     /// org-element latex-environment begin: `^[ \t]*\\begin{[A-Za-z0-9*]+}`
@@ -1275,21 +1250,9 @@ impl FormatParser for OrgParser {
                 continue;
             }
 
-            // Affiliated CAPTION: org-element-parsed-keywords is CAPTION
-            // only. Opener (optional [short] / append `+`) is Structure;
-            // value hangs. `#+NAME:` / `#+ATTR_*` stay whole-line.
-            if let Some(marker_len) = org_caption_marker_len(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                list_stack.clear();
-                list_item_indent = Some(marker_len);
-                list_saw_blank = false;
-                let marker_span = ByteSpan::new(line.start, line.start + marker_len);
-                regions.push(SpannedRegion::structure(input, marker_span));
-                Self::emit_hung_text(input, &line, marker_len, &mut regions);
-                continue;
-            }
-
-            // Keyword/directive (`#+NAME:`, `#+ATTR_*`, `#+TITLE:`, …)
+            // Keyword/directive (`#+CAPTION:`, `#+NAME:`, `#+ATTR_*`,
+            // `#+TITLE:`, …). Any case. The whole line stays structure,
+            // including `#+CAPTION[short]:` and `#+CAPTION[short]+:`.
             if Self::is_keyword(line_text) {
                 flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
                 regions.push(SpannedRegion::structure(input, line.span()));
@@ -4785,64 +4748,13 @@ mod tests {
         assert_eq!(format_text(&out, &org_cfg()).unwrap(), out);
     }
 
-    /// Ticket fixture (Format::Org / GitHub #204): org-element-parsed-keywords
-    /// is CAPTION only. Opener is Structure; value hangs and splits.
+    /// Keyword line, figure link, following prose. The caption stays one line.
     fn caption_fixture() -> &'static str {
         concat!(
             "#+CAPTION: This is a long figure caption that must reflow as prose. Second sentence.\n",
             "[[file:plot.png]]\n",
             "After the figure. More.\n",
         )
-    }
-
-    #[test]
-    fn caption_marker_follows_org_element_keyword_re() {
-        assert_eq!(org_caption_marker_len("#+CAPTION: "), Some(11));
-        assert_eq!(org_caption_marker_len("#+CAPTION:"), Some(10));
-        assert_eq!(org_caption_marker_len("#+caption: text"), Some(11));
-        assert_eq!(
-            org_caption_marker_len("#+CAPTION[Short. Title.]: "),
-            Some("#+CAPTION[Short. Title.]: ".len())
-        );
-        assert_eq!(
-            org_caption_marker_len(
-                "#+CAPTION: This is a long figure caption that must reflow as prose."
-            ),
-            Some(11)
-        );
-        assert_eq!(org_caption_marker_len("  #+CAPTION: x"), Some(13));
-        assert_eq!(org_caption_marker_len("#+CAPTION+: x"), Some(12));
-        assert_eq!(org_caption_marker_len("#+CAPTION[s]+: x"), Some(15));
-        assert_eq!(org_caption_marker_len("#+NAME: fig"), None);
-        assert_eq!(org_caption_marker_len("#+ATTR_HTML: :alt x"), None);
-        assert_eq!(org_caption_marker_len("#+ATTR_LATEX: :width 1"), None);
-        assert_eq!(org_caption_marker_len("#+TITLE: x"), None);
-        assert_eq!(org_caption_marker_len("#+CAPTIONS: x"), None);
-        assert_eq!(org_caption_marker_len("#+BEGIN_SRC rust"), None);
-        assert_eq!(org_caption_marker_len("See #+CAPTION: x"), None);
-        assert_eq!(org_caption_marker_len("#+CAPTION : x"), None);
-        // Byte 9 inside U+2014 (bytes 7..10) or U+2192 (bytes 8..11).
-        assert_eq!(org_caption_marker_len("1234567—x"), None);
-        assert_eq!(org_caption_marker_len("12345678→x"), None);
-        // rgpot wrap lines that start with em-dash / arrow.
-        assert_eq!(
-            org_caption_marker_len("— not dependency pins such as nickel)."),
-            None
-        );
-        assert_eq!(
-            org_caption_marker_len("Hartree → eV and Hartree/bohr"),
-            None
-        );
-        assert_eq!(
-            org_caption_marker_len("itself — the tag workflow does):"),
-            None
-        );
-        assert_eq!(
-            org_caption_marker_len("Hartree → eV and Hartree/bohr → eV/Å"),
-            None
-        );
-        assert_eq!(org_caption_marker_len("#+CAPTION: α β"), Some(11));
-        assert_eq!(org_caption_marker_len("#+caption: α β"), Some(11));
     }
 
     #[test]
@@ -4892,30 +4804,68 @@ mod tests {
         );
     }
 
+    /// Affiliated caption append: optional `[short]`, one `+`, then `:`.
+    /// The base helper `org_caption_marker_len` accepted `#+CAPTION[s]+:`.
     #[test]
-    fn caption_opener_is_structure_value_is_hung_prose() {
-        let regions = OrgParser.parse(caption_fixture());
-        assert!(
-            regions
-                .iter()
-                .any(|r| matches!(r, Region::Structure(s) if s == "#+CAPTION: ")),
-            "#+CAPTION: must be Structure, got {regions:?}"
-        );
+    fn caption_marker_follows_org_element_keyword_re() {
+        assert!(OrgParser::is_keyword("#+CAPTION: "));
+        assert!(OrgParser::is_keyword("#+CAPTION:"));
+        assert!(OrgParser::is_keyword("#+caption: text"));
+        assert!(OrgParser::is_keyword("#+CAPTION[Short. Title.]: "));
+        assert!(OrgParser::is_keyword(
+            "#+CAPTION: This is a long figure caption that must reflow as prose."
+        ));
+        assert!(OrgParser::is_keyword("  #+CAPTION: x"));
+        assert!(OrgParser::is_keyword("#+CAPTION+: x"));
+        assert!(OrgParser::is_keyword("#+CAPTION[s]+: x"));
+        assert!(OrgParser::is_keyword("#+CAPTION[s]+:"));
+        assert!(OrgParser::is_keyword(
+            "#+caption[short]+: Long caption. Second."
+        ));
+        assert!(OrgParser::is_keyword("#+CAPTION: α β"));
+        assert!(OrgParser::is_keyword("#+caption: α β"));
+        assert!(!OrgParser::is_keyword("#+BEGIN_SRC rust"));
+        assert!(!OrgParser::is_keyword("See #+CAPTION: x"));
+        assert!(!OrgParser::is_keyword("#+CAPTION : x"));
+        assert!(!OrgParser::is_keyword("#+CAPTION[s]++: x"));
+        assert!(!OrgParser::is_keyword("#+CAPTION[s]"));
+        assert!(!OrgParser::is_keyword("1234567—x"));
+        assert!(!OrgParser::is_keyword("12345678→x"));
+        assert!(!OrgParser::is_keyword(
+            "— not dependency pins such as nickel)."
+        ));
+        let input = "#+CAPTION[s]+: Long caption. Second.\n";
+        let regions = OrgParser.parse(input);
         assert!(
             regions.iter().any(|r| matches!(
                 r,
-                Region::Prose(s)
-                    if s.contains("This is a long figure caption that must reflow as prose.")
-                        && s.contains("Second sentence.")
+                Region::Structure(s) if s.trim_end() == input.trim_end()
             )),
-            "CAPTION value must be Prose, got {regions:?}"
+            "append caption must be one structure line, got {regions:?}"
+        );
+        assert!(
+            !regions.iter().any(|r| matches!(r, Region::Prose(_))),
+            "append caption value must not be Prose, got {regions:?}"
+        );
+    }
+
+    #[test]
+    fn caption_line_is_whole_structure() {
+        let regions = OrgParser.parse(caption_fixture());
+        let caption =
+            "#+CAPTION: This is a long figure caption that must reflow as prose. Second sentence.";
+        assert!(
+            regions
+                .iter()
+                .any(|r| matches!(r, Region::Structure(s) if s.trim_end() == caption)),
+            "#+CAPTION: must stay a whole structure line, got {regions:?}"
         );
         assert!(
             !regions.iter().any(|r| matches!(
                 r,
-                Region::Structure(s) if s.contains("This is a long figure caption")
+                Region::Prose(s) if s.contains("figure caption")
             )),
-            "CAPTION value must not stay Structure, got {regions:?}"
+            "CAPTION value must not be Prose, got {regions:?}"
         );
         assert!(
             regions.iter().any(|r| matches!(
@@ -4934,39 +4884,33 @@ mod tests {
     }
 
     #[test]
-    fn caption_fixture_value_splits_and_hangs() {
+    fn caption_fixture_line_is_unchanged() {
         use crate::format_text;
 
         let input = caption_fixture();
         let out = format_text(input, &org_cfg()).unwrap();
-        assert_eq!(
-            out,
-            concat!(
-                "#+CAPTION: This is a long figure caption that must reflow as prose.\n",
-                "           Second sentence.\n",
-                "[[file:plot.png]]\n",
-                "After the figure.\n",
-                "More.\n",
-            ),
-            "CAPTION opener stays; value hangs and splits, got:\n{out}"
+        assert!(
+            out.lines()
+                .any(|l| l.starts_with("#+CAPTION: This is a long figure caption")),
+            "CAPTION line must pass through, got:\n{out}"
         );
         assert!(
-            !out.lines().any(|l| l == "Second sentence."),
-            "must not emit a column-0 second caption sentence, got:\n{out}"
+            !out.lines().any(|l| l.starts_with("           ")),
+            "CAPTION must not hang, got:\n{out}"
         );
         assert!(
-            !out.contains("[[file:plot.png]] After the figure."),
-            "link line must not join following prose, got:\n{out}"
+            out.contains("[[file:plot.png]]\n"),
+            "link line must stay, got:\n{out}"
         );
-        assert_eq!(
-            format_text(&out, &org_cfg()).unwrap(),
-            out,
-            "hung CAPTION must be identity, got:\n{out}"
+        assert!(
+            out.contains("After the figure.\nMore.\n"),
+            "following prose must still split, got:\n{out}"
         );
+        assert_eq!(format_text(&out, &org_cfg()).unwrap(), out);
     }
 
     #[test]
-    fn caption_dual_short_title_stays_structure() {
+    fn caption_dual_short_title_stays_one_line() {
         use crate::format_text;
 
         let input = "#+CAPTION[Short. Title.]: Long caption. Second.\n";
@@ -4974,38 +4918,16 @@ mod tests {
         assert!(
             regions.iter().any(|r| matches!(
                 r,
-                Region::Structure(s) if s == "#+CAPTION[Short. Title.]: "
+                Region::Structure(s) if s.trim_end() == input.trim_end()
             )),
-            "dual [short] must stay in the Structure opener, got {regions:?}"
+            "dual caption must be one structure line, got {regions:?}"
         );
         assert!(
-            regions.iter().any(|r| matches!(
-                r,
-                Region::Prose(s) if s.contains("Long caption.") && s.contains("Second.")
-            )),
-            "dual long value must be Prose, got {regions:?}"
-        );
-        assert!(
-            !regions.iter().any(|r| matches!(
-                r,
-                Region::Prose(s) if s.contains("Short. Title.")
-            )),
-            "short title must not be Prose, got {regions:?}"
+            !regions.iter().any(|r| matches!(r, Region::Prose(_))),
+            "dual caption value must not be Prose, got {regions:?}"
         );
         let out = format_text(input, &org_cfg()).unwrap();
-        assert_eq!(
-            out,
-            concat!(
-                "#+CAPTION[Short. Title.]: Long caption.\n",
-                "                          Second.\n",
-            ),
-            "dual short stays; long value hangs and splits, got:\n{out}"
-        );
-        assert!(
-            out.contains("#+CAPTION[Short. Title.]:"),
-            "Short. Title. must not split, got:\n{out}"
-        );
-        assert_eq!(format_text(&out, &org_cfg()).unwrap(), out);
+        assert_eq!(out, input, "dual caption must pass through, got:\n{out}");
     }
 
     #[test]
@@ -5025,6 +4947,7 @@ mod tests {
             "#+NAME: First sentence. Second sentence.",
             "#+ATTR_HTML: :alt First sentence. Second.",
             "#+ATTR_LATEX: :width 0.9 :alt First sentence. Second sentence.",
+            "#+CAPTION: Long caption. Second.",
         ] {
             assert!(
                 regions
@@ -5053,8 +4976,8 @@ mod tests {
             "#+ATTR_LATEX: must stay whole-line, got:\n{out}"
         );
         assert!(
-            out.contains("#+CAPTION: Long caption.\n           Second.\n"),
-            "CAPTION value must still hang, got:\n{out}"
+            out.contains("#+CAPTION: Long caption. Second.\n"),
+            "CAPTION must stay one line, got:\n{out}"
         );
         assert!(
             out.contains("After the figure.\nMore."),

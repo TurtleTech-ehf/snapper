@@ -134,6 +134,8 @@ mod msrv;
 mod org_angle_links;
 #[path = "org_brace_subscript.rs"]
 mod org_brace_subscript;
+#[path = "org_bracket_link.rs"]
+mod org_bracket_link;
 #[path = "org_caption.rs"]
 mod org_caption;
 #[path = "org_clock_line.rs"]
@@ -180,6 +182,8 @@ mod org_macros;
 mod org_planning_case;
 #[path = "org_radio_targets.rs"]
 mod org_radio_targets;
+#[path = "org_site_excerpts.rs"]
+mod org_site_excerpts;
 #[path = "org_special_block.rs"]
 mod org_special_block;
 #[path = "org_table_rule.rs"]

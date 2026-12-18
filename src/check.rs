@@ -461,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn org_caption_value_is_fused_name_attr_are_not() {
+    fn org_keyword_lines_are_not_fused() {
         let input = concat!(
             "#+NAME: First sentence. Second sentence.\n",
             "#+ATTR_LATEX: :width 0.9 :alt First sentence. Second sentence.\n",
@@ -475,14 +475,8 @@ mod tests {
         assert_no_kind_on(
             &found,
             DiagnosticKind::Fused,
-            &[1, 2, 4],
-            "org NAME/ATTR/link must not be fused",
-        );
-        assert!(
-            found
-                .iter()
-                .any(|d| d.line == 3 && d.kind == DiagnosticKind::Fused),
-            "org CAPTION value should be fused prose, got {found:?}"
+            &[1, 2, 3, 4],
+            "org NAME/ATTR/CAPTION/link must not be fused",
         );
         assert!(
             found

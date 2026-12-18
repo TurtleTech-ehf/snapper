@@ -1,0 +1,12 @@
+**** Solution
+The four elemental confounds are enumerated in Figure [[fig:fourElem]].
+
+#+name: fig:fourElem
+#+CAPTION: The four elemental confounds
+#+ATTR_LaTeX: scale=0.75
+#+LABEL: fig:fourElem
+[[file:images/6E3/2020-06-13_18-16-22_screenshot.png]]
+
+In symbolic notation, we can express this as:
+
+| *Confound*    | *Symbolic Form*         | *Conditional Independencies* |

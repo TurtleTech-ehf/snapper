@@ -1,0 +1,12 @@
+    facet_wrap(~Variable) +
+    coord_flip()
+#+END_SRC
+
+#+CAPTION: One v/s all for Direction
+[[file:/islr/sol2/unnamed-chunk-11-1.png]]
+
+That didn't really tell us much which we didn't already get from the
+=cor()= function, but we can go the whole hog and do this for every
+variable since we don't have that many in the first place..
+
+#+BEGIN_SRC R

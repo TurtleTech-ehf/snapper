@@ -1,0 +1,12 @@
+#+BEGIN_SRC R
+  autoplot(tskLogiFull)
+#+END_SRC
+
+#+CAPTION: MLR3 Visualizations
+[[file:/islr/sol3/unnamed-chunk-8-1.png]]
+
+We have a pretty imbalanced data-set.
+
+#+BEGIN_SRC R
+  autoplot(tskLogiFull,type="pairs")
+#+END_SRC

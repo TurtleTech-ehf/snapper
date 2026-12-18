@@ -1,0 +1,10 @@
+- It would be nice to have my own thoughts here afterwards
+*** Details
+[[https://isoft.acm.org/seri2021/][SERI or the Software Engineering Research in India]] meeting is the only informal event dedicated to software engineering in the subcontinent, so it was rather gratifying to be accepted, and, to present on *Modern documentation across languages*.
+** Slides
+- [[file:/revealjs/seri21/docuSeri.html][Best viewed here]] using a browser (in a new tab)
+- A ~pdf~ copy of the slides are embedded below
+- The ~orgmode~ source is here on the [[https://github.com/HaoZeke/haozeke.github.io/tree/src/presentations/SERI2021/acmReveal.org][site's GH repo]]
+#+BEGIN_EXPORT html
+<script async class="speakerdeck-embed" data-id="6d2872a798a24c2495e904e59fa898f4" data-ratio="1.37081659973226" src="//speakerdeck.com/assets/embed.js"></script>
+#+END_EXPORT

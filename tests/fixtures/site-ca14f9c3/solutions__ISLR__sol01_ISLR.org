@@ -1,0 +1,12 @@
+  tenColl <- ISLR::College[,1:10] # For getting the first ten columns
+  pairs(tenColl) # Scatterplot
+#+END_SRC
+
+#+CAPTION: Pairs
+[[file:/islr/sol01/unnamed-chunk-3-1.png]]
+
+3. Boxplot creation with =plot()=
+
+#+BEGIN_SRC R
+  plot(ISLR::College$Private,ISLR::College$Outstate,xlab="Private",ylab="Outstate")
+#+END_SRC

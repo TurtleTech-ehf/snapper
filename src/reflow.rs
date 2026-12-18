@@ -1189,6 +1189,27 @@ fn emit_wrapped_line(
     line
 }
 
+/// A width cut that leaves only `[[target]]` or `[[target][desc]]` is an
+/// org structure line. The source word was inside a paragraph, so the
+/// render check fails and salvage reparses the whole file once per prose
+/// region. Keep one following word on that line. The line may exceed
+/// `max_width`; a bracket link is one atomic word and cannot be split.
+fn keep_word_after_org_bracket_link(
+    words: &[&str],
+    start: usize,
+    break_at: usize,
+    format: Format,
+) -> usize {
+    if format != Format::Org || break_at >= words.len() || break_at <= start {
+        return break_at;
+    }
+    let candidate = words[start..break_at].join(" ");
+    if !crate::parser::org::org_standalone_bracket_link(&candidate) {
+        return break_at;
+    }
+    skip_block_opening_cut(words, start, break_at + 1, format)
+}
+
 /// Insert a newline after every independent-clause mark that is already
 /// followed by whitespace. A sentence with no such mark stays one line.
 /// Hang and interrupt handling match the `max_width` wrap path.
@@ -1217,6 +1238,7 @@ fn break_at_clause_punct(text: &str, format: Format, layout: WrapLayout<'_>) -> 
             .map_or(words.len(), |i| start + i + 1);
         break_at = skip_block_opening_cut(&words, start, break_at, format);
         break_at = skip_md_same_line_ol_opener_cut(&words, start, break_at, format, first, &layout);
+        break_at = keep_word_after_org_bracket_link(&words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,
         ));
@@ -1291,6 +1313,7 @@ fn wrap_atomic_words(
         }
         break_at = skip_block_opening_cut(&words, start, break_at, format);
         break_at = skip_md_same_line_ol_opener_cut(&words, start, break_at, format, first, &layout);
+        break_at = keep_word_after_org_bracket_link(&words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,
         ));
@@ -1417,11 +1440,8 @@ fn hanging_indent_width(s: &str) -> usize {
     if crate::parser::org::org_footnote_definition_marker_len(s) == Some(s.len()) {
         return s.chars().count();
     }
-    // Org CAPTION (`#+CAPTION: `, `#+CAPTION[short]: `): hang at
-    // opener width so the value stays a hung paragraph (GitHub #204).
-    if crate::parser::org::org_caption_marker_len(s) == Some(s.len()) {
-        return s.chars().count();
-    }
+    // `#+CAPTION:` is a keyword line, not a hang marker. A whole
+    // keyword stays one structure region (see the org parser).
     // Org item tag (`- tag :: `): hang at the tag so the description
     // stays on the item and a period in the tag does not split it.
     if let Some(width) = crate::parser::org::org_item_tag_hang_width(s) {
@@ -2245,16 +2265,10 @@ They are endowed with reason and conscience and should act towards one another i
         assert_eq!(hanging_indent_width("[fn:note] "), 10);
         assert_eq!(hanging_prefix("[fn:1] "), "       ");
         assert_eq!(hanging_prefix("[fn:note] "), "          ");
-        assert_eq!(hanging_indent_width("#+CAPTION: "), 11);
-        assert_eq!(hanging_prefix("#+CAPTION: "), "           ");
-        assert_eq!(
-            hanging_indent_width("#+CAPTION[Short. Title.]: "),
-            "#+CAPTION[Short. Title.]: ".len()
-        );
-        assert_eq!(
-            hanging_prefix("#+CAPTION[Short. Title.]: "),
-            "                          "
-        );
+        assert_eq!(hanging_indent_width("#+CAPTION: "), 0);
+        assert_eq!(hanging_prefix("#+CAPTION: "), "");
+        assert_eq!(hanging_indent_width("#+CAPTION[Short. Title.]: "), 0);
+        assert_eq!(hanging_prefix("#+CAPTION[Short. Title.]: "), "");
         assert_eq!(hanging_indent_width("#+NAME: "), 0);
         assert_eq!(hanging_indent_width("#+ATTR_HTML: "), 0);
         assert_eq!(hanging_indent_width("#+ATTR_LATEX: "), 0);
@@ -2363,22 +2377,13 @@ They are endowed with reason and conscience and should act towards one another i
     }
 
     #[test]
-    fn org_caption_hangs_second_sentence() {
-        let result = reflow_regions(vec![
-            Region::Structure("#+CAPTION: ".to_string()),
-            Region::Prose(
-                "This is a long figure caption that must reflow as prose. Second sentence."
-                    .to_string(),
-            ),
-            Region::Structure("\n".to_string()),
-        ]);
-        assert_eq!(
-            result,
-            concat!(
-                "#+CAPTION: This is a long figure caption that must reflow as prose.\n",
-                "           Second sentence.\n",
-            )
+    fn org_caption_keyword_is_not_a_hang_marker() {
+        let line = concat!(
+            "#+CAPTION: This is a long figure caption that must reflow as prose. ",
+            "Second sentence.\n",
         );
+        let result = reflow_regions(vec![Region::Structure(line.to_string())]);
+        assert_eq!(result, line);
     }
 
     #[test]

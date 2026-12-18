@@ -1135,8 +1135,7 @@ pub(crate) fn rst_substitution_replace_marker_len(line: &str) -> Option<usize> {
         return None;
     }
     let after_mid = &after_close[mid_ws..];
-    // `get` not `[..len]`: same UTF-8 mid-char slice as
-    // org_caption_marker_len (GitHub #459).
+    // `get` not `[..len]`: a mid-character slice panics (GitHub #459).
     let kind_len = if after_mid
         .get(..9)
         .is_some_and(|h| h.eq_ignore_ascii_case("replace::") || h.eq_ignore_ascii_case("unicode::"))

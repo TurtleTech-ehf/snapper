@@ -1,0 +1,10 @@
+#+end_quote
+** Background
+[[Simple Fortran Derived Types and Python][Derived types and their interoperability]] have been covered
+previously in the context of usage from Python. However, much of the
+focus of the previous approach revolved around the ~iso_c_binding~
+intrinsic module. A closer inspection of the functionality provided therein is the
+first step towards extending beyond the standards to support calling type
+bound procedures. This is an often overlooked aspect of the derived
+type usage pattern, in terms of interoperability.
+** Setup
