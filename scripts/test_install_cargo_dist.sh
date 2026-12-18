@@ -84,6 +84,31 @@ else
     pass "installer finds dist.exe at zip root"
 fi
 
+# --- zip extraction without unzip (Git Bash on Windows runners) ---
+no_unzip_bin="$scratch/nounzippath"
+mkdir -p "$no_unzip_bin"
+for cmd in bash mktemp mkdir install awk printf uname tr cat chmod rm ls find sha256sum shasum openssl python3; do
+    if p=$(command -v "$cmd"); then
+        ln -s "$p" "$no_unzip_bin/$cmd"
+    fi
+done
+home_win_nounzip="$scratch/home-win-nounzip"
+mkdir -p "$home_win_nounzip"
+set +e
+PATH="$no_unzip_bin" SNAPPER_UNAME_S=MINGW64_NT-10.0 SNAPPER_UNAME_M=x86_64 \
+    CARGO_DIST_ARCHIVE="$win_zip" CARGO_DIST_SHA="$win_sha" \
+    HOME="$home_win_nounzip" CARGO_HOME="$home_win_nounzip/.cargo" \
+    bash "$installer" >"$scratch/win-nounzip.out" 2>"$scratch/win-nounzip.err"
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]]; then
+    fail "zip install without unzip exits $rc: $(tr '\n' ' ' <"$scratch/win-nounzip.err")"
+elif [[ ! -f "$home_win_nounzip/.cargo/bin/dist.exe" ]]; then
+    fail "zip install without unzip did not install dist.exe"
+else
+    pass "installer extracts zip without unzip"
+fi
+
 if [[ "$failed" -ne 0 ]]; then
     exit 1
 fi

@@ -84,10 +84,37 @@ if [[ "$got" != "$sha" ]]; then
     exit 1
 fi
 
+extract_zip() {
+    local archive="$1" dest_dir="$2"
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q -o "$archive" -d "$dest_dir"
+    elif command -v powershell.exe >/dev/null 2>&1; then
+        local win_archive="$archive" win_dest="$dest_dir"
+        if command -v cygpath >/dev/null 2>&1; then
+            win_archive="$(cygpath -w "$archive")"
+            win_dest="$(cygpath -w "$dest_dir")"
+        fi
+        powershell.exe -NoProfile -NonInteractive -Command \
+            "Expand-Archive -LiteralPath '$win_archive' -DestinationPath '$win_dest' -Force"
+    elif command -v pwsh >/dev/null 2>&1; then
+        pwsh -NoProfile -NonInteractive -Command \
+            "Expand-Archive -LiteralPath '$archive' -DestinationPath '$dest_dir' -Force"
+    elif command -v 7z >/dev/null 2>&1; then
+        7z x -y "-o${dest_dir}" "$archive" >/dev/null
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -m zipfile -e "$archive" "$dest_dir"
+    elif command -v tar >/dev/null 2>&1; then
+        tar -xf "$archive" -C "$dest_dir"
+    else
+        printf 'no zip extractor (unzip, powershell, pwsh, 7z, python3, tar) on PATH\n' >&2
+        exit 1
+    fi
+}
+
 dest="${CARGO_HOME:-$HOME/.cargo}/bin"
 mkdir -p "$dest"
 if [[ "$ext" == zip ]]; then
-    unzip -q -o "$archive" -d "$work"
+    extract_zip "$archive" "$work"
     bin_name=dist.exe
 else
     tar -xJf "$archive" -C "$work"
