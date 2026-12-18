@@ -370,47 +370,15 @@ pub fn format_text_with_splitter(
         }
     } else {
         let first = native_pass(work_input, config, splitter)?;
-        let mut text = first.text;
-        let mut rejected = first.rejected;
-        // A partial rewrite is not always a fixed point. A region that
-        // passed on its own can reflow again once the kept lines are the
-        // input. Repeat the native pass until the text stays put. A repeat
-        // of an earlier draft means the passes cycle, so the original
-        // comes back.
-        if config.fixpoint_backstop && !rejected.is_empty() && text != work_input {
-            let mut seen = std::collections::HashSet::new();
-            seen.insert(work_input.to_string());
-            seen.insert(text.clone());
-            let mut current = text.clone();
-            let mut settled = false;
-            for _ in 1..MAX_FORMAT_PASSES {
-                let next = native_pass(&current, config, splitter)?;
-                if next.text == current {
-                    settled = true;
-                    break;
-                }
-                if !seen.insert(next.text.clone()) {
-                    text = work_input.to_string();
-                    rejected.clear();
-                    settled = true;
-                    break;
-                }
-                current = next.text;
-                text = current.clone();
-                if next.rejected.is_empty() {
-                    settled = true;
-                    break;
-                }
-            }
-            if !settled {
-                text = work_input.to_string();
-                rejected.clear();
-            }
+        let stabilized = if config.fixpoint_backstop {
+            restabilize_salvage(work_input, first, |cur| native_pass(cur, config, splitter))?
+        } else {
+            first
+        };
+        if !stabilized.rejected.is_empty() {
+            report_rejected(&stabilized.rejected);
         }
-        if !rejected.is_empty() {
-            report_rejected(&rejected);
-        }
-        text
+        stabilized.text
     };
 
     let mut output = candidate;
@@ -440,6 +408,57 @@ struct NativePass {
     text: String,
     /// 1-indexed inclusive ranges whose rewrite failed the render check.
     rejected: Vec<(usize, usize)>,
+    /// True when the whole-document render check failed and regions were spliced.
+    salvaged: bool,
+}
+
+/// Repeat a salvaged native pass until the text stays put.
+///
+/// A repeat of an earlier draft is a cycle, so the original comes back.
+/// A pass that never settles does the same. The step is injectable so a
+/// test can force that cycle without a document that oscillates.
+fn restabilize_salvage<F>(work_input: &str, first: NativePass, mut pass: F) -> Result<NativePass>
+where
+    F: FnMut(&str) -> Result<NativePass>,
+{
+    let first_text = first.text.clone();
+    let mut text = first.text;
+    let mut rejected = first.rejected;
+    if first.salvaged && text != work_input {
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(work_input.to_string());
+        seen.insert(text.clone());
+        let mut current = text.clone();
+        let mut settled = false;
+        for _ in 1..MAX_FORMAT_PASSES {
+            let next = pass(&current)?;
+            if next.text == current {
+                if text != first_text {
+                    rejected = next.rejected;
+                }
+                settled = true;
+                break;
+            }
+            if !seen.insert(next.text.clone()) {
+                text = work_input.to_string();
+                rejected.clear();
+                settled = true;
+                break;
+            }
+            current = next.text;
+            text = current.clone();
+            rejected = next.rejected;
+        }
+        if !settled {
+            text = work_input.to_string();
+            rejected.clear();
+        }
+    }
+    Ok(NativePass {
+        text,
+        rejected,
+        salvaged: first.salvaged,
+    })
 }
 
 /// One native format: planner fixpoint, then a partial rewrite when the
@@ -472,11 +491,16 @@ fn native_pass(
         )
     {
         let (text, rejected) = salvage_regions(work_input, config, splitter)?;
-        Ok(NativePass { text, rejected })
+        Ok(NativePass {
+            text,
+            rejected,
+            salvaged: true,
+        })
     } else {
         Ok(NativePass {
             text: candidate,
             rejected: Vec::new(),
+            salvaged: false,
         })
     }
 }
@@ -1592,6 +1616,35 @@ Delta, epsilon stands here. Zeta follows.\r\n";
             out,
             "**Note.**\nNext sentence here.\nThird one.\n\nThis is done.**\nNext starts here.\n"
         );
+    }
+}
+
+#[cfg(test)]
+mod salvage_cycle_tests {
+    use super::{NativePass, restabilize_salvage};
+
+    fn pass_text(text: &str) -> NativePass {
+        NativePass {
+            text: text.to_string(),
+            rejected: vec![(4, 4)],
+            salvaged: true,
+        }
+    }
+
+    /// A mutant that returns the current draft on a repeated pass fails here.
+    /// `run_fixpoint` has its own cycle test and does not reach this loop.
+    #[test]
+    fn salvage_cycle_returns_the_original() {
+        let mut ticks = 0u8;
+        let out = restabilize_salvage("SEED", pass_text("DRAFT"), |cur| {
+            ticks += 1;
+            let next = if cur == "DRAFT" { "OTHER" } else { "DRAFT" };
+            Ok(pass_text(next))
+        })
+        .unwrap();
+        assert_eq!(out.text, "SEED");
+        assert!(out.rejected.is_empty(), "a cycle drops the draft ranges");
+        assert!(ticks >= 2, "must observe the repeated draft, ticks={ticks}");
     }
 }
 
