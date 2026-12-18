@@ -369,32 +369,48 @@ pub fn format_text_with_splitter(
             written
         }
     } else {
-        let once = format_once(work_input, config, splitter, config.format_code)?;
-        // Later passes prove prose stability. External code formatters
-        // already ran on the first pass; re-invoking them multiplies
-        // timeout budgets and is not part of the planner fixpoint.
-        let candidate = run_fixpoint(work_input, config.fixpoint_backstop, |cur| {
-            if cur == work_input {
-                Ok(once.clone())
-            } else {
-                format_once(cur, config, splitter, false)
+        let first = native_pass(work_input, config, splitter)?;
+        let mut text = first.text;
+        let mut rejected = first.rejected;
+        // A partial rewrite is not always a fixed point. A region that
+        // passed on its own can reflow again once the kept lines are the
+        // input. Repeat the native pass until the text stays put. A repeat
+        // of an earlier draft means the passes cycle, so the original
+        // comes back.
+        if config.fixpoint_backstop && !rejected.is_empty() && text != work_input {
+            let mut seen = std::collections::HashSet::new();
+            seen.insert(work_input.to_string());
+            seen.insert(text.clone());
+            let mut current = text.clone();
+            let mut settled = false;
+            for _ in 1..MAX_FORMAT_PASSES {
+                let next = native_pass(&current, config, splitter)?;
+                if next.text == current {
+                    settled = true;
+                    break;
+                }
+                if !seen.insert(next.text.clone()) {
+                    text = work_input.to_string();
+                    rejected.clear();
+                    settled = true;
+                    break;
+                }
+                current = next.text;
+                text = current.clone();
+                if next.rejected.is_empty() {
+                    settled = true;
+                    break;
+                }
             }
-        })?;
-
-        if config.render_backstop
-            && candidate != work_input
-            && !oracle::matches_ex(
-                config.format,
-                work_input,
-                &candidate,
-                config.format_code,
-                Some(config),
-            )
-        {
-            salvage_regions(work_input, config, splitter)?
-        } else {
-            candidate
+            if !settled {
+                text = work_input.to_string();
+                rejected.clear();
+            }
         }
+        if !rejected.is_empty() {
+            report_rejected(&rejected);
+        }
+        text
     };
 
     let mut output = candidate;
@@ -420,13 +436,70 @@ pub fn format_text_with_splitter(
     Ok(output)
 }
 
+struct NativePass {
+    text: String,
+    /// 1-indexed inclusive ranges whose rewrite failed the render check.
+    rejected: Vec<(usize, usize)>,
+}
+
+/// One native format: planner fixpoint, then a partial rewrite when the
+/// whole document fails the render check.
+fn native_pass(
+    work_input: &str,
+    config: &FormatConfig,
+    splitter: &dyn SentenceSplitter,
+) -> Result<NativePass> {
+    let once = format_once(work_input, config, splitter, config.format_code)?;
+    // Later passes prove prose stability. External code formatters
+    // already ran on the first pass; re-invoking them multiplies
+    // timeout budgets and is not part of the planner fixpoint.
+    let candidate = run_fixpoint(work_input, config.fixpoint_backstop, |cur| {
+        if cur == work_input {
+            Ok(once.clone())
+        } else {
+            format_once(cur, config, splitter, false)
+        }
+    })?;
+
+    if config.render_backstop
+        && candidate != work_input
+        && !oracle::matches_ex(
+            config.format,
+            work_input,
+            &candidate,
+            config.format_code,
+            Some(config),
+        )
+    {
+        let (text, rejected) = salvage_regions(work_input, config, splitter)?;
+        Ok(NativePass { text, rejected })
+    } else {
+        Ok(NativePass {
+            text: candidate,
+            rejected: Vec::new(),
+        })
+    }
+}
+
+fn report_rejected(rejected: &[(usize, usize)]) {
+    if rejected.is_empty() {
+        return;
+    }
+    let ranges = rejected
+        .iter()
+        .map(|(start, end)| format!("{start}-{end}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    eprintln!("snapper: render check failed; left lines {ranges} unchanged");
+}
+
 /// When the whole-document render check fails, keep each region whose
 /// own rewrite still matches and leave the rest as original bytes.
 fn salvage_regions(
     work_input: &str,
     config: &FormatConfig,
     splitter: &dyn SentenceSplitter,
-) -> Result<String> {
+) -> Result<(String, Vec<(usize, usize)>)> {
     use crate::reflow::{ReflowConfig, apply_rewrites, region_rewrites};
 
     let spanned =
@@ -441,9 +514,8 @@ fn salvage_regions(
     let rewrites = match region_rewrites(work_input, &spanned, splitter, &reflow_config) {
         Ok(rewrites) => rewrites,
         Err(_) => {
-            let (start, end) = byte_line_span(work_input, 0, work_input.len());
-            eprintln!("snapper: render check failed; left lines {start}-{end} unchanged");
-            return Ok(work_input.to_string());
+            let span = byte_line_span(work_input, 0, work_input.len());
+            return Ok((work_input.to_string(), vec![span]));
         }
     };
     let mut kept = Vec::new();
@@ -465,15 +537,8 @@ fn salvage_regions(
             rejected.push(byte_line_span(work_input, start, end));
         }
     }
-    if !rejected.is_empty() {
-        let ranges = rejected
-            .iter()
-            .map(|(start, end)| format!("{start}-{end}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        eprintln!("snapper: render check failed; left lines {ranges} unchanged");
-    }
-    apply_rewrites(work_input, &kept).map_err(|e| anyhow::anyhow!("{e}"))
+    let text = apply_rewrites(work_input, &kept).map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok((text, rejected))
 }
 
 /// 1-indexed inclusive line numbers covering `[start, end)`.

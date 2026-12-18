@@ -294,6 +294,8 @@ mod rst_two_space_bullet_marker;
 mod safety_props;
 #[path = "safety_splice.rs"]
 mod safety_splice;
+#[path = "salvage_fixpoint.rs"]
+mod salvage_fixpoint;
 #[path = "same_line_lowercase_proper_noun.rs"]
 mod same_line_lowercase_proper_noun;
 #[path = "sentence_delim_props.rs"]
