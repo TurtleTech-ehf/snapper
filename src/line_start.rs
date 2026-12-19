@@ -337,7 +337,9 @@ fn classify_org(line: &str) -> Option<LineStart> {
     {
         return Some(LineStart::OrgFootnote);
     }
-    if t.starts_with("[[") {
+    // The parser reads a bracket link as structure only when the link
+    // is the whole line. A link with more words is a sentence.
+    if crate::parser::org::org_standalone_bracket_link(t) {
         return Some(LineStart::OrgBracketLink);
     }
     if crate::parser::org::org_plain_link_starts(t) {
@@ -586,6 +588,26 @@ mod tests {
         assert_eq!(
             kind(Format::Org, "[[https://example.com]]"),
             Some("org-bracket-link")
+        );
+        assert_eq!(
+            kind(Format::Org, "[[https://example.com][name]]"),
+            Some("org-bracket-link")
+        );
+        assert_eq!(
+            kind(Format::Org, "  [[https://example.com]]"),
+            Some("org-bracket-link")
+        );
+        assert_eq!(kind(Format::Org, "[[https://example.com]] stays"), None);
+        assert_eq!(
+            kind(Format::Org, "[[https://example.com][name]] stays"),
+            None
+        );
+        assert_eq!(
+            kind(
+                Format::Org,
+                "[[https://example.com]], [[https://a.example]] or [[https://b.example]]"
+            ),
+            None
         );
         assert_eq!(kind(Format::Org, "<<target>>"), None);
         assert_eq!(kind(Format::Org, "12345"), None);

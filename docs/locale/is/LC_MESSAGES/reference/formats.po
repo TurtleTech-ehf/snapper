@@ -239,7 +239,9 @@ msgstr ""
 msgid "Begin commands (``\\begin{``) sit with the words written earlier."
 msgstr ""
 
-msgid "Bracket links (``[[link]]``) remain inside that same paragraph."
+msgid ""
+"A bracket link alone on its line (``[[link]]``) remains inside that "
+"same paragraph."
 msgstr ""
 
 msgid "Display math (``$$``) remains inside one paragraph with the words."

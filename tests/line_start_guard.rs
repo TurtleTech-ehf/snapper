@@ -4,6 +4,8 @@
 //! src, content-org before reflow.
 
 use std::collections::BTreeMap;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 use snapper_fmt::format::Format;
 use snapper_fmt::line_start::line_starts_preserved;
@@ -177,10 +179,119 @@ fn org_ordered_sentence_stays_on_the_previous() {
 
 #[test]
 fn org_bracket_link_sentence_stays_on_the_previous() {
-    let input = "The sentence is done. [[https://example.com][name]] stays here\n";
+    let input = "The sentence is done. [[https://example.com][name]]\n";
     assert_reflow(input, Format::Org, 0);
     let out = format_text(input, &cfg(Format::Org, 0)).unwrap();
     assert!(out.lines().all(|line| !line.starts_with("[[")), "{out}");
+    let bare = "The sentence is done. [[https://example.com]]\n";
+    assert_reflow(bare, Format::Org, 0);
+    let bare_out = format_text(bare, &cfg(Format::Org, 0)).unwrap();
+    assert!(
+        bare_out.lines().all(|line| !line.starts_with("[[")),
+        "{bare_out}"
+    );
+}
+
+/// Two lines from readme_src.org before 621f3dce, copied from that parent.
+const README_LINK_SENTENCE: &str = concat!(
+    "See the [[https://snapper.turtletech.us/docs/howto/web-reader-toggle][Web Reader Toggle guide]] for Hugo, Jekyll, Sphinx, SvelteKit, and strict-CSP recipes.\n",
+    "[[https://snapper.turtletech.us/community/][Try the switch]], [[https://snapper.turtletech.us/community/sites/][browse sites using Snapper]] or [[https://snapper.turtletech.us/community/#badge][get the optional turtle badge]].\n",
+);
+
+fn assert_org_unchanged(input: &str) {
+    let out = format_text(input, &cfg(Format::Org, 0)).unwrap();
+    assert_eq!(out, input, "{out}");
+    assert_eq!(format_text(&out, &cfg(Format::Org, 0)).unwrap(), input);
+    let guarded = FormatConfig {
+        format: Format::Org,
+        max_width: 0,
+        ..Default::default()
+    };
+    assert_eq!(format_text(input, &guarded).unwrap(), input);
+    let check = snapper_org(input, &["--check", "-w", "0", "--format", "org"]);
+    let stderr = String::from_utf8(check.stderr).expect("stderr utf8");
+    assert!(
+        check.status.success(),
+        "check exit {:?}\n{stderr}",
+        check.status.code()
+    );
+    assert!(
+        !stderr.to_ascii_lowercase().contains("warning") && !stderr.contains("would reformat"),
+        "{stderr}"
+    );
+    let again = snapper_org(&out, &["-w", "0", "--format", "org"]);
+    let stdout = String::from_utf8(again.stdout).expect("stdout utf8");
+    let again_err = String::from_utf8(again.stderr).expect("stderr utf8");
+    assert!(again.status.success(), "{again_err}");
+    assert_eq!(stdout, input);
+}
+
+fn snapper_org(input: &str, args: &[&str]) -> std::process::Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_snapper"));
+    cmd.arg("--native");
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().expect("failed to spawn snapper");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input.as_bytes())
+        .expect("write stdin");
+    child.wait_with_output().expect("failed to wait")
+}
+
+#[test]
+fn org_sentence_opening_with_a_bracket_link_keeps_its_line() {
+    let single = concat!(
+        "The sentence is done.\n",
+        "[[https://example.com]] covers the rest of this sentence.\n",
+    );
+    let described = concat!(
+        "The sentence is done.\n",
+        "[[https://example.com][name]] covers the rest of this sentence.\n",
+    );
+    let two = concat!(
+        "The sentence is done.\n",
+        "[[https://example.com/a]] and [[https://example.com/b][bee]] stay on this line.\n",
+    );
+    let plain = concat!(
+        "The sentence is done.\n",
+        "file:README holds the rest of this sentence.\n",
+    );
+    for input in [single, described, two, README_LINK_SENTENCE, plain] {
+        assert_org_unchanged(input);
+    }
+    let fused = "The sentence is done. [[https://example.com][name]] stays here\n";
+    let out = format_text(fused, &cfg(Format::Org, 0)).unwrap();
+    assert_eq!(
+        out,
+        "The sentence is done.\n[[https://example.com][name]] stays here\n"
+    );
+    let fused_plain = "The sentence is done. file:README holds the rest of this sentence.\n";
+    let plain_out = format_text(fused_plain, &cfg(Format::Org, 0)).unwrap();
+    assert!(
+        plain_out.lines().all(|line| !line.starts_with("file:")),
+        "{plain_out}"
+    );
+}
+
+#[test]
+fn org_wrap_keeps_a_word_after_a_lone_bracket_link() {
+    let link = "[[https://example.com]]";
+    let input = format!("alpha beta gamma {link} delta epsilon zeta eta.\n");
+    for width in 12..=48 {
+        assert_reflow(&input, Format::Org, width);
+        let out = format_text(&input, &cfg(Format::Org, width)).unwrap();
+        assert!(
+            out.lines()
+                .filter(|line| line.contains(link))
+                .all(|line| line.split_whitespace().count() > 1),
+            "width {width}\n{out}"
+        );
+    }
 }
 
 #[test]

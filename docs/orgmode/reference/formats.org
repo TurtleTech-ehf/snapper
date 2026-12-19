@@ -79,7 +79,7 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
 - Web links such as =https://= shift upward with the earlier words.
 - Diary sexps (=%%(=) move back before the break.
 - Begin commands (=\begin{=) sit with the words written earlier.
-- Bracket links (=[[link]]=) remain inside that same paragraph.
+- A bracket link alone on its line (=[[link]]=) remains inside that same paragraph.
 - Display math (=$$=) remains inside one paragraph with the words.
 - Export snippets join the clause that sits in front of them.
 - Fixed-width colons join upward with the words before them.
