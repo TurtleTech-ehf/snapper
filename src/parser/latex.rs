@@ -529,7 +529,9 @@ fn display_math_closes(s: &str, delim: DisplayMathDelim, extra_cmds: &[String]) 
         DisplayMathDelim::Bracket => find_unescaped_display_bracket(s, 0, b']', extra_cmds),
         DisplayMathDelim::Dollars => {
             let t = s.trim_end();
-            t.ends_with("$$").then_some(t.len() - 2)
+            // `then_some` evaluates the length subtraction before the
+            // suffix test. A shorter line inside `$$` panics in debug.
+            t.strip_suffix("$$").map(|prefix| prefix.len())
         }
     }
 }
@@ -2789,6 +2791,27 @@ impl FormatParser for LatexParser {
 mod tests {
     use super::*;
     use crate::parser::Region;
+
+    #[test]
+    fn short_line_inside_display_math_does_not_panic() {
+        use crate::format::Format;
+        use crate::{FormatConfig, format_text};
+
+        let input = "$$\n$\n$$\n";
+        let regions = LatexParser::default().parse(input);
+        assert!(
+            regions
+                .iter()
+                .any(|r| matches!(r, Region::Structure(s) if s.contains('$'))),
+            "display math must stay structure, got: {regions:?}"
+        );
+        let cfg = FormatConfig {
+            format: Format::Latex,
+            ..Default::default()
+        };
+        let out = format_text(input, &cfg).expect("short line inside $$ must format");
+        assert!(out.contains('$'), "{out}");
+    }
 
     #[test]
     fn section_command_title_is_structure_not_prose() {
