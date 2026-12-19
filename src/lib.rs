@@ -524,10 +524,23 @@ fn report_rejected(rejected: &[(usize, usize)]) {
 
 /// When the whole-document render check fails, keep each region whose
 /// own rewrite still matches and leave the rest as original bytes.
+///
+/// An isolated paragraph outside a block can match on a window around
+/// the edit. Markdown and any region inside a block still parse the
+/// whole file.
 fn salvage_regions(
     work_input: &str,
     config: &FormatConfig,
     splitter: &dyn SentenceSplitter,
+) -> Result<(String, Vec<(usize, usize)>)> {
+    salvage_regions_mode(work_input, config, splitter, true)
+}
+
+fn salvage_regions_mode(
+    work_input: &str,
+    config: &FormatConfig,
+    splitter: &dyn SentenceSplitter,
+    allow_window: bool,
 ) -> Result<(String, Vec<(usize, usize)>)> {
     use crate::reflow::{ReflowConfig, apply_rewrites, region_rewrites};
 
@@ -547,20 +560,18 @@ fn salvage_regions(
             return Ok((work_input.to_string(), vec![span]));
         }
     };
+    let mask = if allow_window {
+        carry_inside(work_input)
+    } else {
+        Vec::new()
+    };
     let mut kept = Vec::new();
     let mut rejected = Vec::new();
     for (start, end, repl) in rewrites {
-        let mut candidate = String::with_capacity(work_input.len() - (end - start) + repl.len());
-        candidate.push_str(&work_input[..start]);
-        candidate.push_str(&repl);
-        candidate.push_str(&work_input[end..]);
-        if oracle::matches_ex(
-            config.format,
-            work_input,
-            &candidate,
-            config.format_code,
-            Some(config),
-        ) {
+        let keep = (allow_window
+            && window_region_keep(work_input, start, end, &repl, config, &mask))
+            || full_region_keep(work_input, start, end, &repl, config);
+        if keep {
             kept.push((start, end, repl));
         } else {
             rejected.push(byte_line_span(work_input, start, end));
@@ -568,6 +579,196 @@ fn salvage_regions(
     }
     let text = apply_rewrites(work_input, &kept).map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok((text, rejected))
+}
+
+fn full_region_keep(
+    input: &str,
+    start: usize,
+    end: usize,
+    repl: &str,
+    config: &FormatConfig,
+) -> bool {
+    if end < start || end > input.len() || input.get(start..end).is_none() {
+        return false;
+    }
+    let mut candidate = String::with_capacity(input.len() - (end - start) + repl.len());
+    candidate.push_str(&input[..start]);
+    candidate.push_str(repl);
+    candidate.push_str(&input[end..]);
+    oracle::matches_ex(
+        config.format,
+        input,
+        &candidate,
+        config.format_code,
+        Some(config),
+    )
+}
+
+/// Sure accept for one region. False means the caller must parse the
+/// whole file. A true result has to be a case the whole-file check
+/// would also keep.
+fn window_region_keep(
+    input: &str,
+    start: usize,
+    end: usize,
+    repl: &str,
+    config: &FormatConfig,
+    mask: &[u8],
+) -> bool {
+    if config.format == Format::Markdown {
+        return false;
+    }
+    if end < start || end > input.len() || input.get(start..end).is_none() {
+        return false;
+    }
+    if mask.get(start..end).is_some_and(|span| span.contains(&1)) {
+        return false;
+    }
+    if !paragraph_isolated(input, start, end) {
+        return false;
+    }
+    let slice = &input[start..end];
+    if text_may_cross(slice) || text_may_cross(repl) {
+        return false;
+    }
+    let (win_start, win_end) = window_bounds(input, start, end);
+    let original = &input[win_start..win_end];
+    let mut local = String::with_capacity(original.len() - (end - start) + repl.len());
+    local.push_str(&input[win_start..start]);
+    local.push_str(repl);
+    local.push_str(&input[end..win_end]);
+    oracle::matches_ex(
+        config.format,
+        original,
+        &local,
+        config.format_code,
+        Some(config),
+    )
+}
+
+fn paragraph_isolated(input: &str, start: usize, end: usize) -> bool {
+    let bytes = input.as_bytes();
+    let front =
+        start == 0 || (start >= 2 && bytes[start - 1] == b'\n' && bytes[start - 2] == b'\n');
+    let back = end == input.len() || (end < input.len() && bytes[end] == b'\n');
+    front && back
+}
+
+fn window_bounds(input: &str, start: usize, end: usize) -> (usize, usize) {
+    let bytes = input.as_bytes();
+    let win_start = if start > 0 && bytes[start - 1] == b'\n' {
+        start - 1
+    } else {
+        start
+    };
+    let win_end = if end < input.len() && bytes[end] == b'\n' {
+        end + 1
+    } else {
+        end
+    };
+    (win_start, win_end)
+}
+
+fn text_may_cross(text: &str) -> bool {
+    text.lines().any(line_may_cross)
+}
+
+fn line_may_cross(line: &str) -> bool {
+    let t = line.trim_start();
+    if t.is_empty() {
+        return false;
+    }
+    let first = t.as_bytes()[0];
+    if matches!(
+        first,
+        b'#' | b'*' | b'|' | b'>' | b':' | b'-' | b'+' | b'\\' | b'`' | b'~'
+    ) {
+        return true;
+    }
+    if t.starts_with("[[")
+        || t.contains("$$")
+        || t.contains("\\[")
+        || t.contains("\\]")
+        || t.contains("\\begin")
+        || t.contains("\\end")
+    {
+        return true;
+    }
+    let digits = t.bytes().take_while(|c| c.is_ascii_digit()).count();
+    digits > 0 && t[digits..].starts_with('.')
+}
+
+/// Bytes that sit inside a block, display, or fence. A paragraph there
+/// is not compared on a window.
+fn carry_inside(input: &str) -> Vec<u8> {
+    let mut mark = vec![0u8; input.len()];
+    let mut org = 0i32;
+    let mut tex = 0i32;
+    let mut dollar = false;
+    let mut bracket = false;
+    let mut fence = false;
+    let mut i = 0usize;
+    while i < input.len() {
+        let nl = input[i..].find('\n').map(|n| i + n).unwrap_or(input.len());
+        let open = org > 0 || tex > 0 || dollar || bracket || fence;
+        if open {
+            mark[i..nl].fill(1);
+            if nl < input.len() {
+                mark[nl] = 1;
+            }
+        }
+        update_carry(
+            &input[i..nl],
+            &mut org,
+            &mut tex,
+            &mut dollar,
+            &mut bracket,
+            &mut fence,
+        );
+        i = if nl < input.len() {
+            nl + 1
+        } else {
+            input.len()
+        };
+    }
+    mark
+}
+
+fn update_carry(
+    line: &str,
+    org: &mut i32,
+    tex: &mut i32,
+    dollar: &mut bool,
+    bracket: &mut bool,
+    fence: &mut bool,
+) {
+    let t = line.trim();
+    if t.is_empty() {
+        return;
+    }
+    let upper = t.to_ascii_uppercase();
+    if upper.starts_with("#+BEGIN") {
+        *org += 1;
+    } else if upper.starts_with("#+END") {
+        *org = (*org - 1).max(0);
+    }
+    if t.starts_with("\\begin{") {
+        *tex += 1;
+    }
+    if t.starts_with("\\end{") {
+        *tex = (*tex - 1).max(0);
+    }
+    if t == "$$" {
+        *dollar = !*dollar;
+    }
+    if t.contains("\\[") && !t.contains("\\]") {
+        *bracket = true;
+    } else if t.contains("\\]") {
+        *bracket = false;
+    }
+    if t.starts_with("```") || t.starts_with("~~~") {
+        *fence = !*fence;
+    }
 }
 
 /// 1-indexed inclusive line numbers covering `[start, end)`.
@@ -2149,5 +2350,137 @@ mod fixpoint_cap_tests {
         .unwrap();
         assert_eq!(ticks, MAX_FORMAT_PASSES);
         assert_eq!(out, format!("v{}", MAX_FORMAT_PASSES - 1));
+    }
+}
+
+#[cfg(test)]
+mod salvage_window_tests {
+    use super::{
+        build_splitter, carry_inside, full_region_keep, salvage_regions_mode, window_region_keep,
+    };
+    use crate::FormatConfig;
+    use crate::format::Format;
+    use crate::parser::parser_for_format_config;
+    use crate::reflow::{ReflowConfig, region_rewrites};
+
+    fn cfg(format: Format, max_width: usize) -> FormatConfig {
+        FormatConfig {
+            format,
+            max_width,
+            ..Default::default()
+        }
+    }
+
+    fn rewrites(input: &str, config: &FormatConfig) -> Vec<(usize, usize, String)> {
+        let spanned = parser_for_format_config(config.format, Some(config)).parse_full(input);
+        let reflow_config = ReflowConfig {
+            max_width: config.max_width,
+            code: Some(&config.code),
+            format_code: config.format_code,
+            clause_breaks: config.clause_breaks,
+            format: config.format,
+        };
+        let splitter = build_splitter(config).expect("splitter");
+        region_rewrites(input, &spanned, splitter.as_ref(), &reflow_config).expect("rewrites")
+    }
+
+    fn plain_org() -> String {
+        let mut text = String::from("A. a0.A.\n\n");
+        for i in 0..24 {
+            text.push_str(&format!(
+                "Paragraph {i} opens with a short claim about the river. The second sentence adds a detail.\n\n"
+            ));
+        }
+        text
+    }
+
+    #[test]
+    fn salvage_window_agrees_with_the_full_file() {
+        let samples = [
+            (cfg(Format::Org, 72), plain_org()),
+            (
+                cfg(Format::Org, 40),
+                "#+BEGIN_QUOTE\nHello. World is long enough to wrap under a short measure.\n#+END_QUOTE\n".to_string(),
+            ),
+            (
+                cfg(Format::Markdown, 40),
+                "Hello. World is a sentence. Another one follows it.\n\nA. a0.A.\n".to_string(),
+            ),
+            (
+                cfg(Format::Org, 40),
+                "- Item one is a sentence. Item two follows.\n\nNext paragraph here. More text follows it.\n".to_string(),
+            ),
+            (
+                cfg(Format::Org, 40),
+                "$$\nx = 1.\n$$\n\nAfter math. Another sentence here.\n".to_string(),
+            ),
+            (
+                cfg(Format::Latex, 40),
+                "Hello from the river. Another sentence follows it.\n\n$$\n$\n$$\n".to_string(),
+            ),
+        ];
+        for (config, input) in samples {
+            let splitter = build_splitter(&config).expect("splitter");
+            let fast =
+                salvage_regions_mode(&input, &config, splitter.as_ref(), true).expect("fast");
+            let full =
+                salvage_regions_mode(&input, &config, splitter.as_ref(), false).expect("full");
+            assert_eq!(fast.0, full.0, "{:?}", config.format);
+            assert_eq!(fast.1, full.1, "{:?}", config.format);
+            let mask = carry_inside(&input);
+            for (start, end, repl) in rewrites(&input, &config) {
+                if window_region_keep(&input, start, end, &repl, &config, &mask) {
+                    assert!(
+                        full_region_keep(&input, start, end, &repl, &config),
+                        "window kept a region the whole file rejects ({:?})",
+                        config.format
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn salvage_window_covers_plain_paragraphs() {
+        let config = cfg(Format::Org, 72);
+        let input = plain_org();
+        let mask = carry_inside(&input);
+        let hits = rewrites(&input, &config)
+            .into_iter()
+            .filter(|(start, end, repl)| {
+                window_region_keep(&input, *start, *end, repl, &config, &mask)
+            })
+            .count();
+        assert!(
+            hits >= 20,
+            "plain paragraphs should take the window, hits={hits}"
+        );
+    }
+
+    #[test]
+    fn salvage_window_skips_markdown_and_quote_body() {
+        let md = cfg(Format::Markdown, 40);
+        let md_input = "Hello. World is a sentence. Another one follows it.\n";
+        let mask = carry_inside(md_input);
+        let md_hits = rewrites(md_input, &md)
+            .into_iter()
+            .filter(|(start, end, repl)| {
+                window_region_keep(md_input, *start, *end, repl, &md, &mask)
+            })
+            .count();
+        assert_eq!(md_hits, 0);
+
+        let org = cfg(Format::Org, 40);
+        let quote = "#+BEGIN_QUOTE\nHello. World is long enough to wrap under a short measure.\n#+END_QUOTE\n";
+        let qmask = carry_inside(quote);
+        for (start, end, repl) in rewrites(quote, &org) {
+            let slice = &quote[start..end];
+            if slice.contains("Hello") {
+                assert!(
+                    !window_region_keep(quote, start, end, &repl, &org, &qmask),
+                    "quote body must stay on the whole-file path"
+                );
+            }
+        }
     }
 }
