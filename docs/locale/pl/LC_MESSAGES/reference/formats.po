@@ -207,6 +207,57 @@ msgid ""
 "alone would take the paragraph out of the prose region"
 msgstr ""
 
+msgid "Column-0 ``[fn:`` remains beside the words already written there."
+msgstr ""
+
+msgid "Wraps that end on ``\\\\`` pull the following word back up."
+msgstr ""
+
+msgid "Ordered markers such as ``1.`` ride along instead of opening a list."
+msgstr ""
+
+msgid "Bullet markers such as ``-`` stay mid-paragraph after the period."
+msgstr ""
+
+msgid "Heading stars that follow a period stay ahead of the break."
+msgstr ""
+
+msgid "Keyword lines (``#+``) move back onto the prior clause."
+msgstr ""
+
+msgid "Drawer names such as ``:LOGBOOK:`` join the clause above them."
+msgstr ""
+
+msgid "Pipe rows that follow a period move up one clause."
+msgstr ""
+
+msgid "Web links such as ``https://`` shift upward with the earlier words."
+msgstr ""
+
+msgid "Diary sexps (``%%(``) move back before the break."
+msgstr ""
+
+msgid "Begin commands (``\\\\begin{``) sit with the words written earlier."
+msgstr ""
+
+msgid "Bracket links (``[[link]]``) remain inside that same paragraph."
+msgstr ""
+
+msgid "Display math (``$$``) remains inside one paragraph with the words."
+msgstr ""
+
+msgid "Export snippets join the clause that sits in front of them."
+msgstr ""
+
+msgid "Fixed-width colons join upward with the words before them."
+msgstr ""
+
+msgid "Horizontal rules of five hyphens stay in the prior clause."
+msgstr ""
+
+msgid "Planning keywords such as DEADLINE stay with the prior clause."
+msgstr ""
+
 #: ../../source/reference/formats.rst:102
 #: ../../source/reference/formats.rst:332
 #: ../../source/reference/formats.rst:402
@@ -684,6 +735,9 @@ msgid ""
 "curly\\ :sub:`group`\\)"
 msgstr ""
 
+msgid "Item commands (``\\\\item``) stay inside one clause with the words."
+msgstr ""
+
 #: ../../source/reference/formats.rst:256
 msgid "Markdown (``--format markdown``)"
 msgstr "Markdown (``--format markdown``)"
@@ -832,6 +886,9 @@ msgid ""
 "repeat the quote prefix"
 msgstr ""
 
+msgid "Pandoc fences (``:::``) join the clause above the fence."
+msgstr ""
+
 #: ../../source/reference/formats.rst:334
 msgid ""
 "Emphasis: ``\\*em*``, ``\\*\\*strong**`` (CommonMark flanking; a period "
@@ -957,6 +1014,12 @@ msgid ""
 "pull-quote, compound); hang spaces stay structure"
 msgstr ""
 
+msgid "Directive openers (``.. note::``) stay in the paragraph above them."
+msgstr ""
+
+msgid "Wraps that end on ``::`` pull one following word upward."
+msgstr ""
+
 #: ../../source/reference/formats.rst:404
 msgid ""
 "Substitution references: ``|fig. 1|`` / ``|version|`` / ``|name|_`` / ``|"
@@ -1063,6 +1126,9 @@ msgstr ""
 msgid ""
 "A closed content call on a prose line (``#emph[Dr. Smith.]``) stays in the "
 "sentence"
+msgstr ""
+
+msgid "Typst equals headings join the prior clause after a period."
 msgstr ""
 
 #: ../../source/reference/formats.rst:472
@@ -1208,6 +1274,9 @@ msgstr ""
 #: ../../source/reference/formats.rst:568
 msgid ""
 "An indented line that does not continue a list stays a literal paragraph"
+msgstr ""
+
+msgid "Admonition labels such as NOTE stay inside the paragraph above them."
 msgstr ""
 
 #: ../../source/reference/formats.rst:575
