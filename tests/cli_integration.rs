@@ -703,7 +703,7 @@ fn render_check_still_rejects_eof_list_word_change() {
     );
 }
 
-/// The whole-file warning is one line, not a list of ranges.
+/// The whole-file warning is one line that still names the lines.
 #[test]
 fn render_check_unchanged_file_warns_in_one_line() {
     let input = "- A. a0.A.";
@@ -712,7 +712,33 @@ fn render_check_unchanged_file_warns_in_one_line() {
     assert_eq!(String::from_utf8(out.stdout).unwrap(), input);
     let err = String::from_utf8(out.stderr).unwrap();
     let lines: Vec<_> = err.lines().filter(|l| l.contains("render check")).collect();
-    assert_eq!(lines, ["snapper: render check failed; left file unchanged"]);
+    assert_eq!(
+        lines,
+        ["snapper: render check failed; left file unchanged (lines 1-1)"]
+    );
+}
+
+/// One bad paragraph in an already formatted file leaves the file as it
+/// was. The warning must still say where that paragraph is.
+#[test]
+fn render_check_unchanged_file_names_the_bad_lines() {
+    let mut paragraphs: Vec<String> = (0..12)
+        .map(|i| format!("Paragraph {i} is fine.\nIt has two sentences.\n"))
+        .collect();
+    paragraphs[7] = "Bad paragraph here. A. a0.A.\n".to_string();
+    let input = paragraphs.join("\n");
+    for path in ["x.org", "x.md"] {
+        let out = pipe_stdin(&input, &["--stdin-filepath", path]);
+        assert!(out.status.success(), "{path}: {:?}", out.stderr);
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), input, "{path}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        let lines: Vec<_> = err.lines().filter(|l| l.contains("render check")).collect();
+        assert_eq!(
+            lines,
+            ["snapper: render check failed; left file unchanged (lines 22-22)"],
+            "{path}"
+        );
+    }
 }
 
 /// `One sentence here. [[long link]]` used to fail the render check.

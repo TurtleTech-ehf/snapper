@@ -375,13 +375,12 @@ pub fn format_text_with_splitter(
         } else {
             first
         };
-        // `render_backstop` is the switch for this warning. A partial
-        // salvage still names the line ranges. A file that comes back
-        // byte for byte gets one line.
-        if stabilized.text == work_input && stabilized.salvaged {
-            eprintln!("snapper: render check failed; left file unchanged");
-        } else if !stabilized.rejected.is_empty() {
-            report_rejected(&stabilized.rejected);
+        // `render_backstop` is the switch for this warning.
+        if let Some(line) = render_warning(
+            stabilized.text == work_input && stabilized.salvaged,
+            &stabilized.rejected,
+        ) {
+            eprintln!("{line}");
         }
         stabilized.text
     };
@@ -510,16 +509,25 @@ fn native_pass(
     }
 }
 
-fn report_rejected(rejected: &[(usize, usize)]) {
-    if rejected.is_empty() {
-        return;
-    }
+/// One stderr line for a failed render check, or `None` when nothing
+/// was rejected. A file that comes back byte for byte still names the
+/// rejected lines, so a single bad paragraph in a long file can be found.
+fn render_warning(file_unchanged: bool, rejected: &[(usize, usize)]) -> Option<String> {
     let ranges = rejected
         .iter()
         .map(|(start, end)| format!("{start}-{end}"))
         .collect::<Vec<_>>()
         .join(", ");
-    eprintln!("snapper: render check failed; left lines {ranges} unchanged");
+    match (file_unchanged, ranges.is_empty()) {
+        (true, true) => Some("snapper: render check failed; left file unchanged".to_string()),
+        (true, false) => Some(format!(
+            "snapper: render check failed; left file unchanged (lines {ranges})"
+        )),
+        (false, false) => Some(format!(
+            "snapper: render check failed; left lines {ranges} unchanged"
+        )),
+        (false, true) => None,
+    }
 }
 
 /// When the whole-document render check fails, keep each region whose
