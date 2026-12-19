@@ -1048,15 +1048,32 @@ fn leading_ws(line: &str) -> usize {
         .count()
 }
 
+/// Tag for an AsciiDoc line that would open a block at column 0.
+///
+/// Delimiters (`----`, `====`, `....`) win over a heading or a list.
+/// `NOTE:` and the other admonition labels are their own tag.
+pub(crate) fn adoc_line_start_tag(line: &str) -> Option<&'static str> {
+    if line.trim().is_empty() {
+        return None;
+    }
+    if delimiter(line).is_some() {
+        return Some("delim");
+    }
+    if is_structure_line(line) {
+        return Some("structure");
+    }
+    if adoc_list_marker_len(line).is_some() {
+        return Some("list");
+    }
+    if adoc_admonition_marker_len(line).is_some() {
+        return Some("admonition");
+    }
+    None
+}
+
 /// True when a wrapped line would be parsed as a new AsciiDoc block.
 pub(crate) fn adoc_line_opens_block(line: &str) -> bool {
-    if line.trim().is_empty() {
-        return false;
-    }
-    delimiter(line).is_some()
-        || is_structure_line(line)
-        || adoc_list_marker_len(line).is_some()
-        || adoc_admonition_marker_len(line).is_some()
+    adoc_line_start_tag(line).is_some()
 }
 
 /// Content signal for documents with no prose extension.

@@ -1152,26 +1152,44 @@ fn fence_close(line: &str, ticks: usize) -> bool {
     n >= ticks && n == trimmed.len()
 }
 
-/// True when putting `line` at column 0 would start a Typst block.
-pub(crate) fn typst_line_opens_block(line: &str) -> bool {
+/// Tag for a Typst line that would open a block at column 0.
+///
+/// `None` when the line stays prose. Headings are `=`, lists are `-`,
+/// `+`, and `/ Term:`, and a `#` call is included when it stays open.
+pub(crate) fn typst_line_start_tag(line: &str) -> Option<&'static str> {
     let trimmed = line.trim_start();
     if trimmed.is_empty() {
-        return false;
+        return None;
     }
-    if trimmed.starts_with("```") || trimmed.starts_with("//") || trimmed.starts_with("/*") {
-        return true;
+    if trimmed.starts_with("```") {
+        return Some("fence");
     }
-    if is_heading_line(trimmed) || list_marker_bytes(trimmed).is_some() {
-        return true;
+    if trimmed.starts_with("//") || trimmed.starts_with("/*") {
+        return Some("comment");
+    }
+    if is_heading_line(trimmed) {
+        return Some("heading");
+    }
+    if list_marker_bytes(trimmed).is_some() {
+        return Some("list");
     }
     if trimmed == "$" || is_display_math_line(trimmed) {
-        return true;
+        return Some("math");
     }
     // Closed content calls (`#emph[Hi.]`) stay prose. A statement or a
     // call that is still open would be reread as code.
-    trimmed.starts_with('#')
+    if trimmed.starts_with('#')
         && hash_can_start(trimmed)
         && is_opening_code_line(trimmed, &Depth::default())
+    {
+        return Some("hash");
+    }
+    None
+}
+
+/// True when putting `line` at column 0 would start a Typst block.
+pub(crate) fn typst_line_opens_block(line: &str) -> bool {
+    typst_line_start_tag(line).is_some()
 }
 
 /// End of a Typst `#` call, `//` comment, or `/* */` comment starting at `start`.

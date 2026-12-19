@@ -287,6 +287,9 @@ fn reflow_prose(
         // link with the words before it.
         glue_org_trailing_bracket_link(&mut sentences);
     }
+    // A later sentence whose first emitted line would open a block stays
+    // on the previous sentence. Width 0 never calls skip-cut.
+    glue_column0_hazard_sentences(&mut sentences, config.format, &hang);
     let nsent = sentences.len();
     for (i, sentence) in sentences.iter().enumerate() {
         // A Typst comment or hash expression owns its newline. Wrapping
@@ -505,7 +508,7 @@ fn is_ordered_list_marker(word: &str) -> bool {
 
 /// Org ordered item. Emacs `org-item-re` is `[0-9]+`, not CommonMark's
 /// 1–9 digit cap (`md_ordered_list_start`).
-fn ordered_list_start(text: &str) -> bool {
+pub(crate) fn ordered_list_start(text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() && bytes[i].is_ascii_digit() {
@@ -518,7 +521,7 @@ fn ordered_list_start(text: &str) -> bool {
         && matches!(bytes.get(i + 1), Some(b' ') | Some(b'\t') | None)
 }
 
-fn thematic_or_setext_token(text: &str) -> bool {
+pub(crate) fn thematic_or_setext_token(text: &str) -> bool {
     let first = text.split_whitespace().next().unwrap_or("");
     if !first.is_empty() {
         let b = first.as_bytes()[0];
@@ -577,12 +580,12 @@ fn md_thematic_break(line: &str) -> bool {
     count >= 3
 }
 
-fn atx_heading_start(text: &str) -> bool {
+pub(crate) fn atx_heading_start(text: &str) -> bool {
     let n = text.bytes().take_while(|&b| b == b'#').count();
     (1..=6).contains(&n) && (text.len() == n || matches!(text.as_bytes()[n], b' ' | b'\t'))
 }
 
-fn md_list_start(text: &str) -> bool {
+pub(crate) fn md_list_start(text: &str) -> bool {
     // CommonMark 5.2 / GitHub #326 / #337: marker then space, tab, two
     // spaces at EOL, or empty rest. Wrap must not create a column-0 lone
     // `-` / `*` / `+` (setext or list).
@@ -600,7 +603,7 @@ fn md_list_start(text: &str) -> bool {
 
 /// CommonMark 0.31.2 sec 5.2: 1–9 arabic digits, then `.`/`)`.
 /// Ten or more digits is prose, so wrap must not escape it as a marker.
-fn md_ordered_list_start(text: &str) -> bool {
+pub(crate) fn md_ordered_list_start(text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() && bytes[i].is_ascii_digit() {
@@ -613,7 +616,7 @@ fn md_ordered_list_start(text: &str) -> bool {
         && matches!(bytes.get(i + 1), Some(b' ') | Some(b'\t') | None)
 }
 
-fn md_link_ref_def(text: &str) -> bool {
+pub(crate) fn md_link_ref_def(text: &str) -> bool {
     text.starts_with('[') && text.contains("]:")
 }
 
@@ -643,7 +646,7 @@ fn md_autolink_after_lt(rest: &str) -> bool {
     false
 }
 
-fn md_html_opener(text: &str) -> bool {
+pub(crate) fn md_html_opener(text: &str) -> bool {
     let Some(rest) = text.strip_prefix('<') else {
         return false;
     };
@@ -677,117 +680,13 @@ fn escape_would_corrupt_inline(word: &str) -> bool {
 /// Already-escaped Markdown (`\-`, `\[ref]:`) does not match. A leading
 /// `\` is not an escape in LaTeX (`\begin`, `\section`).
 fn line_opens_block(format: Format, line: &str) -> bool {
-    match format {
-        Format::Plaintext => false,
-        Format::Markdown => md_opens_block(line),
-        Format::Org => org_opens_block(line),
-        Format::Latex => latex_opens_block(line),
-        Format::Rst => rst_opens_block(line),
-        Format::Typst => crate::parser::typst::typst_line_opens_block(line),
-        Format::AsciiDoc => crate::parser::asciidoc::adoc_line_opens_block(line),
-    }
-}
-
-fn md_opens_block(line: &str) -> bool {
-    let t = line.trim_start();
-    if t.starts_with("```") || t.starts_with("~~~") {
-        return true;
-    }
-    if thematic_or_setext_token(t) {
-        return true;
-    }
-    if t.starts_with('>') {
-        return true;
-    }
-    if atx_heading_start(t) {
-        return true;
-    }
-    if md_list_start(t) {
-        return true;
-    }
-    // pulldown leftover `:` / `~` definition marker. `~~` is strike
-    // and `~~~` is already a fence above.
-    if crate::parser::markdown::md_definition_list_marker_len(t).is_some() {
-        return true;
-    }
-    if md_link_ref_def(t) {
-        return true;
-    }
-    if md_html_opener(t) {
-        return true;
-    }
-    if t.starts_with("$$") {
-        return true;
-    }
-    // GFM leftover flanking-pipe row (TABLE_ROW_RE).
-    if t.starts_with('|') {
-        return true;
-    }
-    false
-}
-
-fn org_opens_block(line: &str) -> bool {
-    // org-element-paragraph-separate: `%%(` is column-0 only.
-    if line.starts_with("%%(") {
-        return true;
-    }
-    let t = line.trim_start();
-    if t.starts_with('|') {
-        return true;
-    }
-    if crate::parser::org::org_table_rule_line(t) {
-        return true;
-    }
-    if t.starts_with('#') {
-        return true;
-    }
-    let stars = t.bytes().take_while(|&b| b == b'*').count();
-    if stars > 0 {
-        return t.len() == stars || matches!(t.as_bytes()[stars], b' ' | b'\t');
-    }
-    // Emacs org-item-re: `-`/`+` then space or EOL. Lone markers must
-    // not be wrap-created at column 0 (GitHub #320).
-    // Emacs org-item-re: bullet then space, tab, or EOL.
-    if t == "-"
-        || t == "+"
-        || t.starts_with("- ")
-        || t.starts_with("+ ")
-        || t.starts_with("-\t")
-        || t.starts_with("+\t")
-    {
-        return true;
-    }
-    if t.starts_with("$$") {
-        return true;
-    }
-    if crate::parser::org::org_export_snippet_starts(t) {
-        return true;
-    }
-    if crate::parser::org::org_footnote_definition_marker_len(t).is_some() {
-        return true;
-    }
-    if t.starts_with("[[") {
-        return true;
-    }
-    if crate::parser::org::org_plain_link_starts(t) {
-        return true;
-    }
-    if t.starts_with("\\begin{") {
-        return true;
-    }
-    if org_drawer_first_token(t) || org_fixed_width(t) || org_horizontal_rule(t) {
-        return true;
-    }
-    if org_planning_or_clock(t) {
-        return true;
-    }
-    ordered_list_start(t)
+    crate::line_start::classify_line_start(format, line).is_some()
 }
 
 /// First whitespace token is `:NAME:` or `:END:`.
 /// org-element drawer begin is the whole line; wrap leftover after the
 /// name is not a drawer, so skip-cut prefix-matches the token (snapper-8jgg).
-fn org_drawer_first_token(line: &str) -> bool {
+pub(crate) fn org_drawer_first_token(line: &str) -> bool {
     let t = line.trim_start_matches([' ', '\t']);
     let token = t.split([' ', '\t']).next().unwrap_or("");
     crate::parser::org::is_org_drawer_begin(token) || token.eq_ignore_ascii_case(":END:")
@@ -796,7 +695,7 @@ fn org_drawer_first_token(line: &str) -> bool {
 /// org-element planning (`DEADLINE:`/`SCHEDULED:`/`CLOSED:`) or clock (`CLOCK:`).
 /// `org-element--current-element` binds `case-fold-search` t, so prefixes
 /// compare ignore ASCII case (GitHub #319).
-fn org_planning_or_clock(line: &str) -> bool {
+pub(crate) fn org_planning_or_clock(line: &str) -> bool {
     if crate::parser::org::org_planning_line(line) || crate::parser::org::org_clock_line(line) {
         return true;
     }
@@ -812,115 +711,15 @@ fn org_planning_or_clock(line: &str) -> bool {
 }
 
 /// org-element fixed-width: colon then a space, or a lone colon.
-fn org_fixed_width(line: &str) -> bool {
+pub(crate) fn org_fixed_width(line: &str) -> bool {
     let t = line.trim_start_matches([' ', '\t']);
     t == ":" || t.starts_with(": ")
 }
 
 /// org-element horizontal rule: five or more hyphens.
-fn org_horizontal_rule(line: &str) -> bool {
+pub(crate) fn org_horizontal_rule(line: &str) -> bool {
     let t = line.trim();
     t.len() >= 5 && t.bytes().all(|b| b == b'-')
-}
-
-fn latex_opens_block(line: &str) -> bool {
-    let t = line.trim_start();
-    if t.starts_with('%') {
-        return true;
-    }
-    if t.starts_with("\\begin{")
-        || t.starts_with("\\end{")
-        || t.starts_with("\\[")
-        || t.starts_with("$$")
-    {
-        return true;
-    }
-    if let Some(after) = t.strip_prefix("\\item")
-        && !after.starts_with(|c: char| c.is_ascii_alphabetic())
-    {
-        return true;
-    }
-    const CMDS: &[&str] = &[
-        "\\part",
-        "\\chapter",
-        "\\section",
-        "\\subsection",
-        "\\subsubsection",
-        "\\paragraph",
-        "\\subparagraph",
-        "\\addsec",
-        "\\addchap",
-        "\\addpart",
-    ];
-    for cmd in CMDS {
-        if let Some(after) = t.strip_prefix(cmd) {
-            // Optional short title is `[...]` before the brace (KOMA too).
-            if after.is_empty()
-                || after.starts_with('{')
-                || after.starts_with('[')
-                || after.starts_with('*')
-                || after.starts_with(' ')
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn rst_opens_block(line: &str) -> bool {
-    let t = line.trim_start();
-    if crate::parser::rst::is_rst_doctest_opener(t) {
-        return true;
-    }
-    // `| ` is a line block, not wrap-created prose (GitHub #174).
-    if crate::parser::rst::rst_line_block_marker_len(line).is_some() {
-        return true;
-    }
-    if t == ".." || t.starts_with(".. ") || t.starts_with("..\t") {
-        return true;
-    }
-    if crate::parser::rst::rst_list_marker_len(line).is_some() {
-        return true;
-    }
-    if crate::parser::rst::is_rst_field_list_line(t) {
-        return true;
-    }
-    if crate::parser::rst::rst_option_column_len(t).is_some() {
-        return true;
-    }
-    // Docutils Body.line: a solid adornment at column 0 is a section
-    // underline / transition, not wrap-created leftover prose.
-    if crate::parser::rst::is_underline(t) {
-        return true;
-    }
-    // Docutils isolate_simple_table: `===== =====` has interior spaces,
-    // so is_underline is false. Wrap-created leftover must skip-cut.
-    if crate::parser::rst::is_simple_table_border(t) {
-        return true;
-    }
-    // Docutils grid_table_top: `+---+` is not an underline and not a
-    // simple-table border. A wrap cut that parks it at column 0 mints a table.
-    if crate::parser::rst::is_rst_grid_table_top(t) {
-        return true;
-    }
-    // sphinx-jinja / Jinja2 `{% ... %}`. Not an underline. A wrap cut
-    // that parks the statement at column 0 mints a structure line.
-    if crate::parser::rst::is_rst_jinja_statement(t) {
-        return true;
-    }
-    // Docutils anonymous hyperlink target `__` / `__ uri`. A solid `__`
-    // is already an underline; `__ uri` is not.
-    if crate::parser::rst::is_rst_anonymous_target(t) {
-        return true;
-    }
-    // Leftover `+` fragment. A grid-table top is `+---+` and a list
-    // marker is `+ `. Any other column-0 `+` line (`+===+`, `+foo`)
-    // is Structure, including the words after the fragment.
-    if t.starts_with('+') {
-        return true;
-    }
-    false
 }
 
 /// Markdown backslash-escape for the first word of a wrap-created line.
@@ -1195,11 +994,84 @@ fn emit_wrapped_line(
     line
 }
 
-/// A width cut that leaves only `[[target]]` or `[[target][desc]]` is an
-/// org structure line. The source word was inside a paragraph, so the
-/// render check fails and salvage reparses the whole file once per prose
-/// region. Keep one following word on that line. The line may exceed
-/// `max_width`; a bracket link is one atomic word and cannot be split.
+fn sentence_join_kind(kind: crate::line_start::LineStart) -> bool {
+    use crate::line_start::LineStart::{
+        AdocAdmonition, LatexItem, MdDiv, OrgBegin, OrgBracketLink, OrgBullet, OrgDiary, OrgDrawer,
+        OrgExport, OrgFixed, OrgFootnote, OrgHeading, OrgKeyword, OrgLineBreak, OrgMath,
+        OrgOrdered, OrgPlainLink, OrgPlanning, OrgRule, OrgTable, OrgTableRule, RstDirective,
+        TypstHeading,
+    };
+    // Org has no escape for a line-start word, so every org class is
+    // joined. Other formats join only the classes a sentence break can
+    // invent without the hanging marker already owning the line.
+    matches!(
+        kind,
+        OrgDiary
+            | OrgTable
+            | OrgTableRule
+            | OrgKeyword
+            | OrgHeading
+            | OrgBullet
+            | OrgMath
+            | OrgExport
+            | OrgFootnote
+            | OrgBracketLink
+            | OrgPlainLink
+            | OrgBegin
+            | OrgDrawer
+            | OrgFixed
+            | OrgRule
+            | OrgPlanning
+            | OrgLineBreak
+            | OrgOrdered
+            | MdDiv
+            | LatexItem
+            | RstDirective
+            | TypstHeading
+            | AdocAdmonition
+    )
+}
+
+/// Join a later sentence when the line that would be emitted opens a block.
+///
+/// The first sentence of the paragraph stays. `hang` is the continuation
+/// prefix, so an indented line is classified the way it is written.
+/// Width 0 does not call skip-cut, so this join is the sentence-break guard.
+fn glue_column0_hazard_sentences(sentences: &mut Vec<String>, format: Format, hang: &str) {
+    let mut i = 1usize;
+    while i < sentences.len() {
+        let first = sentences[i].lines().next().unwrap_or("");
+        let emitted = if hang.is_empty() {
+            first.to_string()
+        } else {
+            format!("{hang}{first}")
+        };
+        let emitted_kind = crate::line_start::classify_line_start(format, &emitted);
+        let bare_kind = crate::line_start::classify_line_start(format, first);
+        let hang_kind = crate::line_start::classify_line_start(format, hang);
+        // A quote or list continuation wears the hanging marker. That
+        // class is the same block, not a new line start. Wrap skip-cut
+        // covers a width break; this join covers a sentence break.
+        let join = bare_kind.is_some_and(sentence_join_kind)
+            || (emitted_kind.is_some_and(sentence_join_kind) && bare_kind.is_some());
+        if !join || (bare_kind.is_none() && hang_kind.is_some() && emitted_kind == hang_kind) {
+            i += 1;
+            continue;
+        }
+        let extra = sentences.remove(i).trim().to_string();
+        let prev = sentences[i - 1].trim_end().to_string();
+        sentences[i - 1] = if prev.is_empty() {
+            extra
+        } else {
+            format!("{prev} {extra}")
+        };
+    }
+}
+
+/// Join a sentence that is only `[[target]]` or `[[target][desc]]`.
+///
+/// That sentence would be its own org structure line. It stays with the
+/// previous sentence so the link is not emitted alone.
 fn glue_org_trailing_bracket_link(sentences: &mut Vec<String>) {
     let mut i = 1usize;
     while i < sentences.len() {
@@ -1217,6 +1089,11 @@ fn glue_org_trailing_bracket_link(sentences: &mut Vec<String>) {
     }
 }
 
+/// A width cut that leaves only `[[target]]` or `[[target][desc]]` is an
+/// org structure line. The source word was inside a paragraph, so the
+/// render check fails and salvage reparses the whole file once per prose
+/// region. Keep one following word on that line. The line may exceed
+/// `max_width`; a bracket link is one atomic word and cannot be split.
 fn keep_word_after_org_bracket_link(
     words: &[&str],
     start: usize,
@@ -1228,6 +1105,42 @@ fn keep_word_after_org_bracket_link(
     }
     let candidate = words[start..break_at].join(" ");
     if !crate::parser::org::org_standalone_bracket_link(&candidate) {
+        return break_at;
+    }
+    skip_block_opening_cut(words, start, break_at + 1, format)
+}
+
+/// A width cut that ends on `\\` turns that word into an org line break.
+/// Keep the next word on the line so `\\` stays in the middle.
+fn keep_word_after_org_line_break(
+    words: &[&str],
+    start: usize,
+    break_at: usize,
+    format: Format,
+) -> usize {
+    if format != Format::Org || break_at >= words.len() || break_at <= start {
+        return break_at;
+    }
+    let candidate = words[start..break_at].join(" ");
+    if crate::parser::org::org_line_break_at(&candidate).is_none() {
+        return break_at;
+    }
+    skip_block_opening_cut(words, start, break_at + 1, format)
+}
+
+/// A width cut that ends on `::` opens an RST literal block.
+/// Keep the next word on the line so `::` stays in the middle.
+fn keep_word_after_rst_literal(
+    words: &[&str],
+    start: usize,
+    break_at: usize,
+    format: Format,
+) -> usize {
+    if format != Format::Rst || break_at >= words.len() || break_at <= start {
+        return break_at;
+    }
+    let candidate = words[start..break_at].join(" ");
+    if !candidate.trim_end().ends_with("::") {
         return break_at;
     }
     skip_block_opening_cut(words, start, break_at + 1, format)
@@ -1262,6 +1175,8 @@ fn break_at_clause_punct(text: &str, format: Format, layout: WrapLayout<'_>) -> 
         break_at = skip_block_opening_cut(&words, start, break_at, format);
         break_at = skip_md_same_line_ol_opener_cut(&words, start, break_at, format, first, &layout);
         break_at = keep_word_after_org_bracket_link(&words, start, break_at, format);
+        break_at = keep_word_after_org_line_break(&words, start, break_at, format);
+        break_at = keep_word_after_rst_literal(&words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,
         ));
@@ -1337,6 +1252,8 @@ fn wrap_atomic_words(
         break_at = skip_block_opening_cut(&words, start, break_at, format);
         break_at = skip_md_same_line_ol_opener_cut(&words, start, break_at, format, first, &layout);
         break_at = keep_word_after_org_bracket_link(&words, start, break_at, format);
+        break_at = keep_word_after_org_line_break(&words, start, break_at, format);
+        break_at = keep_word_after_rst_literal(&words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,
         ));

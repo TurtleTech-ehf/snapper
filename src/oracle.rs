@@ -13,7 +13,9 @@
 //! inside another structure token (a heading, a section) is not a
 //! terminator, and neither is a blank line. Code headers and footers
 //! must be identical. Code bodies may change only in comment lines.
-//! Prose may only move inter-word whitespace. Markdown also compares
+//! Prose may only move inter-word whitespace. A line-start construct on
+//! an output token must be the construct that token opened in the source.
+//! Markdown also compares
 //! pulldown-cmark HTML (including `<pre>` contents unless the only
 //! delta is a comment reflow already allowed by the code-byte check).
 
@@ -41,6 +43,9 @@ pub fn matches_ex(
         return true;
     }
     if !structure_tree_ok(format, original, output, allow_code_body_rewrite, config) {
+        return false;
+    }
+    if !crate::line_start::line_starts_preserved(format, original, output) {
         return false;
     }
     if format == Format::Markdown {
@@ -137,7 +142,7 @@ fn prose_tokens(format: Format, s: &str) -> Vec<String> {
 
 /// CommonMark: a backslash before ASCII punctuation is an escape.
 /// Wrap-created `\-` / `1\.` must compare equal to the source `-` / `1.`.
-fn md_unescape_ascii_punct(word: &str) -> String {
+pub fn md_unescape_ascii_punct(word: &str) -> String {
     let mut out = String::with_capacity(word.len());
     let bytes = word.as_bytes();
     let mut i = 0;

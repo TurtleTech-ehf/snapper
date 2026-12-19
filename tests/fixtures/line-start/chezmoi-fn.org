@@ -1,0 +1,2 @@
+For systems without ~jq~ or administrative access, augmenting this with ~pixi~
+as the [[https://en.wikipedia.org/wiki/Shebang_(Unix)][shebang]] works well [fn:: now managed by ~chezmoi~ within [[https://rgoswami.me/posts/mig-dots-chezmoi/][my Dotfiles]]]:

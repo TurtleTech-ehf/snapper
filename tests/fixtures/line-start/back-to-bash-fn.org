@@ -1,0 +1,6 @@
+I have been using ~zsh~ for over a decade now. For the most part, this has been
+across machines I largely have administrative control over. HPC systems are
+always a notable exception. Over the past half year, I've found myself working
+on dozens of machines where even ~chezmoi~ and ~pixi~/~micromamba~ workflows
+cannot comfortably bring ~$HOME~ ergonomics [fn:: Also my ~zsh~ startup times
+hovered an intolerable 50ms, which I later found out was mostly due to ~spack~].
