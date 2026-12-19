@@ -18,7 +18,7 @@ test("the built page carries the content security policy", () => {
   assert.ok(html.includes(csp), "meta policy missing");
   assert.equal(html.includes("__CSP__"), false);
   assert.match(html, /Your text stays in this browser\. It is not uploaded\./);
-  assert.match(html, /<script defer src="https:\/\/antics-api\.turtletech\.us\/antics\.js"><\/script>/);
+  assert.match(html, /<script defer src="https:\/\/antics-api\.turtletech\.us\/antics\.js" data-errors="true"><\/script>/);
   assert.match(html, /<script type="module" src="app\.js"><\/script>/);
   assert.match(html, /<script type="application\/ld\+json">/);
   assert.equal((html.match(/<script/g) || []).length, 3);
@@ -86,7 +86,7 @@ test("dist assets stay same-origin and index only links to Snapper/TurtleTech", 
   assert.ok(html.includes('src="snapper_logo.png"'), "Snapper logo missing");
   assert.ok(html.includes('href="https://turtletech.us/"'), "TurtleTech backlink missing");
   assert.ok(
-    html.includes('<script defer src="https://antics-api.turtletech.us/antics.js"></script>'),
+    html.includes('<script defer src="https://antics-api.turtletech.us/antics.js" data-errors="true"></script>'),
     "Antics script missing",
   );
   const allowedHrefs = new Set([
