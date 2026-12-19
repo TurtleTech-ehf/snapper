@@ -715,6 +715,31 @@ fn render_check_unchanged_file_warns_in_one_line() {
     assert_eq!(lines, ["snapper: render check failed; left file unchanged"]);
 }
 
+/// `One sentence here. [[long link]]` used to fail the render check.
+#[test]
+fn trailing_org_bracket_link_does_not_fail_the_render_check() {
+    let link = "[[long link that is wider than the measure by a lot]]";
+    let input = format!("One sentence here. {link}\n");
+    let out = pipe_stdin(&input, &["--format", "org", "-w", "40"]);
+    assert!(out.status.success(), "{:?}", out.stderr);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        !err.contains("render check failed"),
+        "stderr must stay quiet on this input, got: {err}"
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout
+            .lines()
+            .any(|line| line.contains("One sentence here.") && line.contains(link)),
+        "{stdout}"
+    );
+    assert!(!stdout.lines().any(|line| line.trim() == link), "{stdout}");
+    let again = pipe_stdin(&stdout, &["--format", "org", "-w", "40"]);
+    assert!(again.status.success(), "{:?}", again.stderr);
+    assert_eq!(String::from_utf8(again.stdout).unwrap(), stdout);
+}
+
 #[test]
 fn render_mismatch_warns_and_keeps_the_good_paragraph() {
     let input = "**Note.** Next sentence here. Third one.\n\nA. a0.A.\n";

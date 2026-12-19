@@ -281,6 +281,12 @@ fn reflow_prose(
     if config.format == Format::AsciiDoc {
         glue_adoc_attached_lines(&mut sentences);
     }
+    if config.format == Format::Org {
+        // A sentence that is only `[[target]]` becomes its own structure
+        // line. Keep it on the previous sentence so the wrap leaves the
+        // link with the words before it.
+        glue_org_trailing_bracket_link(&mut sentences);
+    }
     let nsent = sentences.len();
     for (i, sentence) in sentences.iter().enumerate() {
         // A Typst comment or hash expression owns its newline. Wrapping
@@ -1194,6 +1200,23 @@ fn emit_wrapped_line(
 /// render check fails and salvage reparses the whole file once per prose
 /// region. Keep one following word on that line. The line may exceed
 /// `max_width`; a bracket link is one atomic word and cannot be split.
+fn glue_org_trailing_bracket_link(sentences: &mut Vec<String>) {
+    let mut i = 1usize;
+    while i < sentences.len() {
+        if !crate::parser::org::org_standalone_bracket_link(sentences[i].trim()) {
+            i += 1;
+            continue;
+        }
+        let link = sentences.remove(i).trim().to_string();
+        let prev = sentences[i - 1].trim_end().to_string();
+        sentences[i - 1] = if prev.is_empty() {
+            link
+        } else {
+            format!("{prev} {link}")
+        };
+    }
+}
+
 fn keep_word_after_org_bracket_link(
     words: &[&str],
     start: usize,

@@ -73,3 +73,34 @@ fn minimal_hang_input_wraps_without_a_bare_link() {
     );
     assert_eq!(format_text(&out, &cfg).unwrap(), out);
 }
+
+const TRAILING_LINK: &str = "[[long link that is wider than the measure by a lot]]";
+
+/// A trailing link is its own sentence. Width wrapping must not emit
+/// that sentence as a structure line. The one-line input stays one line
+/// either way, so this sample has an earlier sentence that must split
+/// while the link stays with the words before it.
+#[test]
+fn trailing_overlong_bracket_link_stays_with_the_sentence() {
+    let input = format!("One sentence here. Another sentence follows it. {TRAILING_LINK}\n");
+    let cfg = FormatConfig {
+        format: Format::Org,
+        max_width: 40,
+        ..Default::default()
+    };
+    let out = format_text(&input, &cfg).unwrap();
+    assert!(
+        out.lines().count() >= 2,
+        "the earlier sentence must split, got:\n{out}"
+    );
+    assert!(
+        out.lines()
+            .any(|line| line.contains(TRAILING_LINK) && line.split_whitespace().count() > 1),
+        "the link must share a line with earlier words, got:\n{out}"
+    );
+    assert!(
+        !out.lines().any(|line| line.trim() == TRAILING_LINK),
+        "the link must not sit on its own line, got:\n{out}"
+    );
+    assert_eq!(format_text(&out, &cfg).unwrap(), out);
+}
