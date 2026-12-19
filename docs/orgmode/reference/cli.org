@@ -277,6 +277,15 @@ Do not print render-check warnings on stderr.
 Without this flag, a failed render check warns in one line and names the lines it left unchanged.
 Stdout, the files written, and the exit code stay the same.
 
+*** =--no-salvage-window=
+:PROPERTIES:
+:CUSTOM_ID: opt-no-salvage-window
+:END:
+
+Check every region against the whole file when the render check fails.
+By default an isolated paragraph outside a block is checked on a window around it, which is faster on large files.
+The output is meant to be the same either way.
+
 *** =--pandoc-backend <auto|ffi|cli>=
 :PROPERTIES:
 :CUSTOM_ID: opt-pandoc-backend

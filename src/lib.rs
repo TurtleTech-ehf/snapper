@@ -126,6 +126,10 @@ pub struct FormatConfig {
     pub render_backstop: bool,
     /// Skip the stderr line a failed render check prints. Default `false`.
     pub quiet: bool,
+    /// When the render check fails, let an isolated paragraph pass on a
+    /// window around it instead of a reparse of the whole file. Default
+    /// `true`; `false` checks every region against the whole file.
+    pub salvage_window: bool,
     /// Extra LaTeX environments treated as code (no reflow), added to
     /// minted/minted*/lstlisting/lstlisting*/verbatim/comment,
     /// filecontents/filecontents*/filecontentsdef plus leftover
@@ -186,6 +190,7 @@ impl Default for FormatConfig {
             fixpoint_backstop: true,
             render_backstop: true,
             quiet: false,
+            salvage_window: true,
             latex_verbatim_envs: vec![],
             latex_structure_envs: vec![],
             latex_verbatim_commands: vec![],
@@ -543,14 +548,19 @@ fn render_warning(file_unchanged: bool, rejected: &[(usize, usize)]) -> Option<S
 /// own rewrite still matches and leave the rest as original bytes.
 ///
 /// An isolated paragraph outside a block can match on a window around
-/// the edit. Markdown and any region inside a block still parse the
-/// whole file.
+/// the edit when `config.salvage_window` is set. Markdown and any region
+/// inside a block still parse the whole file.
 fn salvage_regions(
     work_input: &str,
     config: &FormatConfig,
     splitter: &dyn SentenceSplitter,
 ) -> Result<(String, Vec<(usize, usize)>)> {
-    salvage_regions_mode(work_input, config, splitter, true)
+    salvage_regions_mode(work_input, config, splitter, config.salvage_window)
+}
+
+#[cfg(test)]
+thread_local! {
+    static WINDOW_KEEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn salvage_regions_mode(
@@ -585,9 +595,13 @@ fn salvage_regions_mode(
     let mut kept = Vec::new();
     let mut rejected = Vec::new();
     for (start, end, repl) in rewrites {
-        let keep = (allow_window
-            && window_region_keep(work_input, start, end, &repl, config, &mask))
-            || full_region_keep(work_input, start, end, &repl, config);
+        let window =
+            allow_window && window_region_keep(work_input, start, end, &repl, config, &mask);
+        #[cfg(test)]
+        if window {
+            WINDOW_KEEPS.with(|n| n.set(n.get() + 1));
+        }
+        let keep = window || full_region_keep(work_input, start, end, &repl, config);
         if keep {
             kept.push((start, end, repl));
         } else {
@@ -2455,6 +2469,31 @@ mod salvage_window_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn salvage_window_follows_the_config_switch() {
+        use super::{WINDOW_KEEPS, format_text};
+        let input = plain_org();
+        let on = cfg(Format::Org, 72);
+        let off = FormatConfig {
+            salvage_window: false,
+            ..cfg(Format::Org, 72)
+        };
+        WINDOW_KEEPS.with(|n| n.set(0));
+        let fast = format_text(&input, &on).expect("window on");
+        let hits_on = WINDOW_KEEPS.with(|n| n.replace(0));
+        let full = format_text(&input, &off).expect("window off");
+        let hits_off = WINDOW_KEEPS.with(|n| n.get());
+        assert!(
+            hits_on >= 20,
+            "the default must take the window, hits={hits_on}"
+        );
+        assert_eq!(
+            hits_off, 0,
+            "salvage_window = false must not take the window"
+        );
+        assert_eq!(fast, full);
     }
 
     #[test]

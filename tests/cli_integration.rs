@@ -767,6 +767,28 @@ fn quiet_flag_silences_the_render_check_warning() {
     }
 }
 
+/// `--no-salvage-window` is accepted and keeps the same output.
+#[test]
+fn no_salvage_window_flag_keeps_the_output() {
+    let mut input = String::from("A. a0.A.\n\n");
+    for i in 0..6 {
+        input.push_str(&format!(
+            "Paragraph {i} opens with a claim. The second sentence adds a detail.\n\n"
+        ));
+    }
+    let window = pipe_stdin(&input, &["--format", "org"]);
+    let full = pipe_stdin(&input, &["--format", "org", "--no-salvage-window"]);
+    assert!(full.status.success(), "{:?}", full.stderr);
+    assert_eq!(full.stdout, window.stdout);
+    assert_eq!(full.stderr, window.stderr);
+    assert!(
+        String::from_utf8(full.stdout)
+            .unwrap()
+            .contains("Paragraph 3 opens with a claim.\nThe second sentence"),
+        "the good paragraphs must still be formatted"
+    );
+}
+
 /// `One sentence here. [[long link]]` used to fail the render check.
 #[test]
 fn trailing_org_bracket_link_does_not_fail_the_render_check() {

@@ -659,6 +659,7 @@ fn build_format_config(
         clause_breaks,
         lowercase_starts,
         quiet: cli.quiet,
+        salvage_window: !cli.no_salvage_window,
         ..Default::default()
     })
 }
