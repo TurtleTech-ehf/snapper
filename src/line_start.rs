@@ -9,7 +9,93 @@ use crate::format::Format;
 /// A block opener a reflow must not create.
 ///
 /// Variants name the construct the format parser would read.
+/// A caller outside this crate must end its match with a wildcard arm.
+/// A later variant then compiles without a change to that caller.
+///
+/// ```
+/// use snapper_fmt::line_start::LineStart;
+///
+/// fn opens_org_link(kind: LineStart) -> bool {
+///     match kind {
+///         LineStart::OrgBracketLink => true,
+///         _ => false,
+///     }
+/// }
+///
+/// assert!(!opens_org_link(LineStart::OrgHeading));
+/// ```
+///
+/// ```compile_fail
+/// use snapper_fmt::line_start::LineStart;
+///
+/// fn label(kind: LineStart) -> &'static str {
+///     match kind {
+///         LineStart::OrgDiary => "org-diary",
+///         LineStart::OrgTable => "org-table",
+///         LineStart::OrgTableRule => "org-table-rule",
+///         LineStart::OrgKeyword => "org-keyword",
+///         LineStart::OrgHeading => "org-heading",
+///         LineStart::OrgBullet => "org-bullet",
+///         LineStart::OrgMath => "org-math",
+///         LineStart::OrgExport => "org-export",
+///         LineStart::OrgFootnote => "org-footnote",
+///         LineStart::OrgBracketLink => "org-bracket-link",
+///         LineStart::OrgPlainLink => "org-plain-link",
+///         LineStart::OrgBegin => "org-begin",
+///         LineStart::OrgDrawer => "org-drawer",
+///         LineStart::OrgFixed => "org-fixed",
+///         LineStart::OrgRule => "org-rule",
+///         LineStart::OrgPlanning => "org-planning",
+///         LineStart::OrgLineBreak => "org-line-break",
+///         LineStart::OrgOrdered => "org-ordered",
+///         LineStart::MdFence => "md-fence",
+///         LineStart::MdRule => "md-rule",
+///         LineStart::MdQuote => "md-quote",
+///         LineStart::MdHeading => "md-heading",
+///         LineStart::MdTask => "md-task",
+///         LineStart::MdBullet => "md-bullet",
+///         LineStart::MdOrdered => "md-ordered",
+///         LineStart::MdDefinition => "md-definition",
+///         LineStart::MdFootnoteDef => "md-footnote-def",
+///         LineStart::MdLinkRef => "md-link-ref",
+///         LineStart::MdHtml => "md-html",
+///         LineStart::MdMath => "md-math",
+///         LineStart::MdTable => "md-table",
+///         LineStart::MdDiv => "md-div",
+///         LineStart::LatexComment => "latex-comment",
+///         LineStart::LatexEnv => "latex-env",
+///         LineStart::LatexDisplay => "latex-display",
+///         LineStart::LatexItem => "latex-item",
+///         LineStart::LatexSection => "latex-section",
+///         LineStart::RstDoctest => "rst-doctest",
+///         LineStart::RstLineBlock => "rst-line-block",
+///         LineStart::RstDirective => "rst-directive",
+///         LineStart::RstList => "rst-list",
+///         LineStart::RstField => "rst-field",
+///         LineStart::RstOption => "rst-option",
+///         LineStart::RstUnderline => "rst-underline",
+///         LineStart::RstSimpleTable => "rst-simple-table",
+///         LineStart::RstGrid => "rst-grid",
+///         LineStart::RstJinja => "rst-jinja",
+///         LineStart::RstAnon => "rst-anon",
+///         LineStart::RstPlus => "rst-plus",
+///         LineStart::TypstFence => "typst-fence",
+///         LineStart::TypstComment => "typst-comment",
+///         LineStart::TypstHeading => "typst-heading",
+///         LineStart::TypstList => "typst-list",
+///         LineStart::TypstMath => "typst-math",
+///         LineStart::TypstHash => "typst-hash",
+///         LineStart::AdocDelim => "adoc-delim",
+///         LineStart::AdocStructure => "adoc-structure",
+///         LineStart::AdocList => "adoc-list",
+///         LineStart::AdocAdmonition => "adoc-admonition",
+///     }
+/// }
+///
+/// let _ = label(LineStart::OrgDiary);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LineStart {
     OrgDiary,
     OrgTable,
@@ -693,5 +779,34 @@ mod tests {
         let source = "A line with - a bullet word inside it.\n";
         let escaped = "A line with\n\\- a bullet word inside it.\n";
         assert!(line_starts_preserved(Format::Markdown, source, escaped));
+    }
+
+    #[test]
+    fn compile_fail_doctest_names_every_variant() {
+        let src = include_str!("line_start.rs");
+        let enum_at = src.find("pub enum LineStart {").expect("enum");
+        let enum_end = src[enum_at..].find("\n}").expect("enum end");
+        let mut variants = Vec::new();
+        for line in src[enum_at..enum_at + enum_end].lines() {
+            let t = line.trim();
+            let Some(name) = t.strip_suffix(',') else {
+                continue;
+            };
+            if name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && !name.contains(' ') {
+                variants.push(name.to_string());
+            }
+        }
+        let doc_at = src.find("```compile_fail").expect("compile_fail");
+        let doc_end = src[doc_at..].find("\n/// ```").expect("compile_fail end");
+        let doc = &src[doc_at..doc_at + doc_end];
+        assert!(
+            !doc.contains("_ =>"),
+            "wildcard would hide a removed attribute"
+        );
+        assert!(!variants.is_empty(), "enum has variants");
+        for name in &variants {
+            let arm = format!("LineStart::{name} =>");
+            assert!(doc.contains(&arm), "doctest missing {name}");
+        }
     }
 }
