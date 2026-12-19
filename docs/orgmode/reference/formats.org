@@ -27,7 +27,8 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
 - Special-block interiors (NOTE, ABSTRACT, WARNING, ...) reflow as prose
 - =:PROPERTIES:= ...
 =:END:= drawers
-- =#+KEYWORD:= directives (TITLE, AUTHOR, DATE, OPTIONS, NAME, ATTR_*, CAPTION, etc.), any case, including =#+CAPTION[short]:= and =#+CAPTION[short]+:=. The whole line stays unchanged
+- =#+KEYWORD:= directives (TITLE, AUTHOR, DATE, OPTIONS, NAME, ATTR_*, CAPTION, etc.), any case, including =#+CAPTION[short]:= and =#+CAPTION[short]+:=.
+  The whole line stays unchanged
 - Standalone bracket-link lines (=[[file:plot.png]]=)
 - Table rows (lines starting with =|=)
 - Comment lines (starting with =#= but not =#+= )
@@ -65,7 +66,8 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
 - Paragraph text
 - List item text (after the marker); continuation sentences hang at the marker width so Org rejoins the item
 - Quote, center, and special-block inner text
-- An overlong bracket link that opens a paragraph keeps the next word on its line. A line that is only the link is structure, and emitting it alone would take the paragraph out of the prose region
+- An overlong bracket link that opens a paragraph keeps the next word on its line.
+  A line that is only the link is structure, and emitting it alone would take the paragraph out of the prose region
 
 *** Inline tokens (kept atomic)
 :PROPERTIES:
