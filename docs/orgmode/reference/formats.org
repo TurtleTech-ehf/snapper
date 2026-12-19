@@ -78,7 +78,7 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
 - Pipe rows that follow a period move up one clause.
 - Web links such as =https://= shift upward with the earlier words.
 - Diary sexps (=%%(=) move back before the break.
-- Begin commands (=\\begin{=) sit with the words written earlier.
+- Begin commands (=\begin{=) sit with the words written earlier.
 - Bracket links (=[[link]]=) remain inside that same paragraph.
 - Display math (=$$=) remains inside one paragraph with the words.
 - Export snippets join the clause that sits in front of them.
@@ -179,7 +179,7 @@ These tokens within prose are not split across lines:
 :END:
 - Body text between structural elements
 - =\caption{...}= long argument inside figure/table (tree-sitter caption curly_group)
-- Item commands (=\\item=) stay inside one clause with the words.
+- Item commands (=\item=) stay inside one clause with the words.
 
 ** Markdown (=--format markdown=)
 :PROPERTIES:

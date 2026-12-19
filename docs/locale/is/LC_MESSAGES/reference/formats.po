@@ -236,7 +236,7 @@ msgstr ""
 msgid "Diary sexps (``%%(``) move back before the break."
 msgstr ""
 
-msgid "Begin commands (``\\\\begin{``) sit with the words written earlier."
+msgid "Begin commands (``\\begin{``) sit with the words written earlier."
 msgstr ""
 
 msgid "Bracket links (``[[link]]``) remain inside that same paragraph."
@@ -734,7 +734,7 @@ msgid ""
 "curly\\ :sub:`group`\\)"
 msgstr ""
 
-msgid "Item commands (``\\\\item``) stay inside one clause with the words."
+msgid "Item commands (``\\item``) stay inside one clause with the words."
 msgstr ""
 
 #: ../../source/reference/formats.rst:256
