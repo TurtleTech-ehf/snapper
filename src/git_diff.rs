@@ -57,25 +57,43 @@ fn repo_relative_path(top: &Path, cwd: &Path, path: &Path) -> Result<String> {
     Ok(rel.to_string_lossy().replace('\\', "/"))
 }
 
+/// Split `git diff -z --name-only` records. Paths stay raw bytes, so a name
+/// such as `docs/café.md` is not octal-quoted.
+fn diff_name_records(stdout: &[u8]) -> Vec<String> {
+    stdout
+        .split(|byte| *byte == 0)
+        .filter(|chunk| !chunk.is_empty())
+        .map(|chunk| String::from_utf8_lossy(chunk).into_owned())
+        .collect()
+}
+
 /// Get the list of changed files (repo-relative) between a git ref and the working tree.
 fn changed_files(top: &Path, git_ref: &str) -> Result<Vec<String>> {
     validate_git_ref(git_ref)?;
     let output = Command::new("git")
         .arg("-C")
         .arg(top)
-        .args(["diff", "--name-only", git_ref, "--"])
+        .args([
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "-z",
+            "--name-only",
+            "--no-ext-diff",
+            git_ref,
+            "--",
+        ])
         .output()
-        .context("failed to run git diff --name-only")?;
+        .context("failed to run git diff --name-only -z")?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         anyhow::bail!("git diff failed: {stderr}");
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(stdout
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(ToOwned::to_owned)
-        .collect())
+    Ok(diff_name_records(&output.stdout))
+}
+
+fn git_show_missing_path(stderr: &str) -> bool {
+    stderr.contains("does not exist in") || stderr.contains("exists on disk, but not in")
 }
 
 /// Get the contents of a file at a specific git ref.
@@ -154,11 +172,9 @@ fn run_git_diff_in(
     for (disk_path, repo_rel, label) in &targets {
         // Get the old version from git
         let old_content = match file_at_ref(&top, git_ref, repo_rel) {
-            Ok(c) => c,
-            Err(_) => {
-                // File didn't exist at that ref (new file), skip
-                continue;
-            }
+            Ok(content) => content,
+            Err(err) if git_show_missing_path(&err.to_string()) => continue,
+            Err(err) => return Err(err),
         };
 
         // Write old content to a temp file for sdiff
@@ -238,5 +254,64 @@ mod tests {
             run_git_diff_in(&sub, "HEAD", &[PathBuf::from("guide.md")], None, false).unwrap(),
             "explicit relative path from subdirectory must report a diff"
         );
+    }
+
+    #[test]
+    fn nul_delimited_diff_names_keep_raw_bytes() {
+        let raw = b"docs/a\"b.md\0docs/caf\xc3\xa9.md\0";
+        let names = diff_name_records(raw);
+        assert_eq!(
+            names,
+            vec!["docs/a\"b.md".to_string(), "docs/café.md".to_string(),]
+        );
+    }
+
+    fn git_ok(root: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .env("GIT_AUTHOR_NAME", "test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed");
+    }
+
+    #[test]
+    fn non_ascii_and_quoted_paths_are_not_reported_clean() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git_ok(root, &["init", "-q"]);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        let cafe = "docs/café.md";
+        let quoted = "docs/a\"b.md";
+        std::fs::write(root.join(cafe), "First sentence.\n").unwrap();
+        std::fs::write(root.join(quoted), "First sentence.\n").unwrap();
+        git_ok(root, &["add", cafe, quoted]);
+        git_ok(root, &["commit", "-q", "-m", "initial"]);
+        std::fs::write(root.join(cafe), "First sentence.\nSecond sentence.\n").unwrap();
+        std::fs::write(root.join(quoted), "First sentence.\nSecond sentence.\n").unwrap();
+        assert!(
+            run_git_diff_in(root, "HEAD", &[], None, false).unwrap(),
+            "quoted and non-ascii prose paths must be diffed"
+        );
+    }
+
+    #[test]
+    fn added_file_absent_from_head_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git_ok(root, &["init", "-q"]);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/guide.md"), "First sentence.\n").unwrap();
+        git_ok(root, &["add", "docs/guide.md"]);
+        git_ok(root, &["commit", "-q", "-m", "initial"]);
+        std::fs::write(root.join("docs/new.md"), "Brand new sentence.\n").unwrap();
+        git_ok(root, &["add", "docs/new.md"]);
+        let result = run_git_diff_in(root, "HEAD", &[], None, false);
+        assert!(result.is_ok(), "{result:?}");
+        assert!(!result.unwrap());
     }
 }
