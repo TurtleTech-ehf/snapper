@@ -42,6 +42,8 @@ mod latex_section_short_title;
 mod latex_tikz_pgf_envs;
 #[path = "latex_verbatim_envs.rs"]
 mod latex_verbatim_envs;
+#[path = "locale_caption.rs"]
+mod locale_caption;
 #[path = "md_atx_heading_indent.rs"]
 mod md_atx_heading_indent;
 #[path = "md_compact_dl_markers.rs"]
