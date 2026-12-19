@@ -2111,3 +2111,38 @@ mod eof_newline_render_check_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod fixpoint_cap_tests {
+    use super::{MAX_FORMAT_PASSES, run_fixpoint};
+
+    /// Every step yields a new string, so the cap returns the original.
+    #[test]
+    fn fixpoint_at_cap_returns_original_when_the_step_never_settles() {
+        let mut ticks = 0usize;
+        let out = run_fixpoint("S", true, |cur| {
+            ticks += 1;
+            Ok(format!("v{ticks}:{cur}"))
+        })
+        .unwrap();
+        assert_eq!(ticks, MAX_FORMAT_PASSES);
+        assert_eq!(out, "S");
+    }
+
+    /// The last allowed call repeats the previous draft, so that draft stays.
+    #[test]
+    fn fixpoint_settles_on_the_last_allowed_pass() {
+        let mut ticks = 0usize;
+        let out = run_fixpoint("S", true, |cur| {
+            ticks += 1;
+            if ticks == MAX_FORMAT_PASSES {
+                Ok(cur.to_string())
+            } else {
+                Ok(format!("v{ticks}"))
+            }
+        })
+        .unwrap();
+        assert_eq!(ticks, MAX_FORMAT_PASSES);
+        assert_eq!(out, format!("v{}", MAX_FORMAT_PASSES - 1));
+    }
+}
