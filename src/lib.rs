@@ -1644,7 +1644,93 @@ mod salvage_cycle_tests {
         .unwrap();
         assert_eq!(out.text, "SEED");
         assert!(out.rejected.is_empty(), "a cycle drops the draft ranges");
-        assert!(ticks >= 2, "must observe the repeated draft, ticks={ticks}");
+        assert_eq!(ticks, 2, "the seen set stops on the second call");
+    }
+
+    /// Three extra calls, and the third repeats the current draft.
+    /// The cap of four includes the first pass, so this third call is
+    /// the last one the loop makes. The settled draft stays.
+    #[test]
+    fn salvage_third_pass_keeps_the_settled_draft() {
+        let mut ticks = 0u8;
+        let out = restabilize_salvage("SEED", pass_text("A"), |cur| {
+            ticks += 1;
+            let next = match ticks {
+                1 => {
+                    assert_eq!(cur, "A");
+                    "B"
+                }
+                2 => {
+                    assert_eq!(cur, "B");
+                    "C"
+                }
+                3 => {
+                    assert_eq!(cur, "C");
+                    "C"
+                }
+                _ => panic!("step past the settle, ticks={ticks}"),
+            };
+            Ok(pass_text(next))
+        })
+        .unwrap();
+        assert_eq!(out.text, "C");
+        assert_eq!(ticks, 3);
+    }
+
+    /// Four extra calls would be needed to see the draft repeat.
+    /// The loop stops after three, so the original text returns.
+    #[test]
+    fn salvage_fourth_pass_returns_the_original() {
+        let mut ticks = 0u8;
+        let out = restabilize_salvage("SEED", pass_text("A"), |cur| {
+            ticks += 1;
+            let next = match ticks {
+                1 => {
+                    assert_eq!(cur, "A");
+                    "B"
+                }
+                2 => {
+                    assert_eq!(cur, "B");
+                    "C"
+                }
+                3 => {
+                    assert_eq!(cur, "C");
+                    "D"
+                }
+                4 => {
+                    assert_eq!(cur, "D");
+                    "D"
+                }
+                _ => panic!("step past the cap, ticks={ticks}"),
+            };
+            Ok(pass_text(next))
+        })
+        .unwrap();
+        assert_eq!(out.text, "SEED");
+        assert!(out.rejected.is_empty());
+        assert_eq!(ticks, 3, "the cap stops before a fourth call");
+    }
+
+    /// Draft A becomes B, then B becomes A. A is already in the seen set,
+    /// so the loop returns the original. A later call that repeats A
+    /// would keep A if the seen-set check were gone.
+    #[test]
+    fn salvage_seen_repeat_returns_the_original() {
+        let mut ticks = 0u8;
+        let out = restabilize_salvage("SEED", pass_text("A"), |cur| {
+            ticks += 1;
+            let next = match (ticks, cur) {
+                (1, "A") => "B",
+                (2, "B") => "A",
+                (3, "A") => "A",
+                _ => panic!("unexpected step {ticks} on {cur}"),
+            };
+            Ok(pass_text(next))
+        })
+        .unwrap();
+        assert_eq!(out.text, "SEED");
+        assert!(out.rejected.is_empty(), "a repeat drops the draft ranges");
+        assert_eq!(ticks, 2);
     }
 }
 

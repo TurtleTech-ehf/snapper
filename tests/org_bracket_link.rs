@@ -37,9 +37,14 @@ fn overlong_bracket_link_keeps_the_next_word() {
     let input = format!("{LINK} have been covered previously.\n");
     let cfg = width_cfg();
     let out = format_text(&input, &cfg).unwrap();
+    let first = out.lines().next().unwrap_or("");
     assert!(
-        out.lines().any(|l| l.contains(LINK) && l.contains("have")),
+        first.contains(LINK) && first.contains("have"),
         "the link must keep the next word, got:\n{out}"
+    );
+    assert!(
+        !first.contains("previously"),
+        "the paragraph must wrap past the link line, got:\n{first}"
     );
     assert!(
         !out.lines().any(|l| l.trim() == LINK),
