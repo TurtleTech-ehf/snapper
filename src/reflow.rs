@@ -1128,6 +1128,23 @@ fn keep_word_after_org_line_break(
     skip_block_opening_cut(words, start, break_at + 1, format)
 }
 
+/// A width cut that leaves only a run of five or more dashes on a line
+/// makes an org horizontal rule. Keep a neighbouring word on that line:
+/// the next one, or, when the run is the last word, keep the run here.
+fn keep_word_with_org_rule(words: &[&str], start: usize, break_at: usize, format: Format) -> usize {
+    if format != Format::Org || break_at >= words.len() || break_at <= start {
+        return break_at;
+    }
+    if break_at + 1 == words.len() && org_horizontal_rule(words[break_at]) {
+        return words.len();
+    }
+    let candidate = words[start..break_at].join(" ");
+    if !org_horizontal_rule(&candidate) {
+        return break_at;
+    }
+    skip_block_opening_cut(words, start, break_at + 1, format)
+}
+
 /// A width cut that ends on `::` opens an RST literal block.
 /// Keep the next word on the line so `::` stays in the middle.
 fn keep_word_after_rst_literal(
@@ -1176,6 +1193,7 @@ fn break_at_clause_punct(text: &str, format: Format, layout: WrapLayout<'_>) -> 
         break_at = skip_md_same_line_ol_opener_cut(&words, start, break_at, format, first, &layout);
         break_at = keep_word_after_org_bracket_link(&words, start, break_at, format);
         break_at = keep_word_after_org_line_break(&words, start, break_at, format);
+        break_at = keep_word_with_org_rule(&words, start, break_at, format);
         break_at = keep_word_after_rst_literal(&words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,
@@ -1253,6 +1271,7 @@ fn wrap_atomic_words(
         break_at = skip_md_same_line_ol_opener_cut(&words, start, break_at, format, first, &layout);
         break_at = keep_word_after_org_bracket_link(&words, start, break_at, format);
         break_at = keep_word_after_org_line_break(&words, start, break_at, format);
+        break_at = keep_word_with_org_rule(&words, start, break_at, format);
         break_at = keep_word_after_rst_literal(&words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,

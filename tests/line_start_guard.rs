@@ -222,6 +222,26 @@ fn rst_wrap_does_not_end_a_line_on_a_literal_marker() {
 }
 
 #[test]
+fn org_wrap_does_not_leave_a_dash_run_alone() {
+    for input in [
+        "[fn:label] delta. ----- <<target>>\n",
+        "[fn:label] [fn:label] ----- <<target>>\n",
+        "alpha beta ----- gamma delta epsilon\n",
+        "alpha beta gamma delta -----\n",
+    ] {
+        for width in 8..=40 {
+            assert_reflow(input, Format::Org, width);
+            let out = format_text(input, &cfg(Format::Org, width)).unwrap();
+            assert!(
+                out.lines()
+                    .all(|line| line.trim().len() < 5 || line.trim().bytes().any(|b| b != b'-')),
+                "width {width}\n{out}"
+            );
+        }
+    }
+}
+
+#[test]
 fn markdown_div_sentence_stays_with_the_previous() {
     let input = "The sentence is done. ::: {#box}\n";
     assert_reflow(input, Format::Markdown, 0);
