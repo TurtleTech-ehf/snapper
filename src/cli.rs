@@ -143,6 +143,7 @@ pub struct Cli {
     /// The default is already the native line parsers
     /// (markdown/org/rst/latex/typst/asciidoc/plaintext).
     /// Editors, wasm, and LSP stay native.
+    /// A native render check that leaves the file as it was warns in one line.
     /// Conflicts with `--use-pandoc`.
     #[arg(long, conflicts_with = "use_pandoc")]
     pub native: bool,

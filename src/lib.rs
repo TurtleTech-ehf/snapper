@@ -375,7 +375,12 @@ pub fn format_text_with_splitter(
         } else {
             first
         };
-        if !stabilized.rejected.is_empty() {
+        // `render_backstop` is the switch for this warning. A partial
+        // salvage still names the line ranges. A file that comes back
+        // byte for byte gets one line.
+        if stabilized.text == work_input && stabilized.salvaged {
+            eprintln!("snapper: render check failed; left file unchanged");
+        } else if !stabilized.rejected.is_empty() {
             report_rejected(&stabilized.rejected);
         }
         stabilized.text

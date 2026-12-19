@@ -693,9 +693,26 @@ fn render_check_still_rejects_eof_list_word_change() {
     assert_eq!(String::from_utf8(out.stdout).unwrap(), input);
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(
-        err.contains("render check failed") && err.contains("left lines"),
-        "stderr must name the unchanged lines, got: {err}"
+        err.contains("render check failed") && err.contains("left file unchanged"),
+        "stderr must say the file stayed, got: {err}"
     );
+    assert_eq!(
+        err.lines().filter(|l| l.contains("render check")).count(),
+        1,
+        "{err}"
+    );
+}
+
+/// The whole-file warning is one line, not a list of ranges.
+#[test]
+fn render_check_unchanged_file_warns_in_one_line() {
+    let input = "- A. a0.A.";
+    let out = pipe_stdin(input, &["--stdin-filepath", "x.md"]);
+    assert!(out.status.success(), "{:?}", out.stderr);
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), input);
+    let err = String::from_utf8(out.stderr).unwrap();
+    let lines: Vec<_> = err.lines().filter(|l| l.contains("render check")).collect();
+    assert_eq!(lines, ["snapper: render check failed; left file unchanged"]);
 }
 
 #[test]
