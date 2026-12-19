@@ -143,10 +143,16 @@ pub struct Cli {
     /// The default is already the native line parsers
     /// (markdown/org/rst/latex/typst/asciidoc/plaintext).
     /// Editors, wasm, and LSP stay native.
-    /// A native render check that leaves the file as it was warns in one line.
     /// Conflicts with `--use-pandoc`.
     #[arg(long, conflicts_with = "use_pandoc")]
     pub native: bool,
+
+    /// Do not print render-check warnings on stderr.
+    /// Without this flag, a failed render check warns in one line and
+    /// names the lines it left unchanged.
+    /// Stdout, the files written, and the exit code stay the same.
+    #[arg(short, long)]
+    pub quiet: bool,
 
     /// Pandoc AST source when the pandoc path is used:
     /// `auto` (prefer in-process FFI, else CLI), `ffi` (`libsnapper_pandoc`),

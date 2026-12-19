@@ -267,7 +267,15 @@ Accepted for compatibility.
 The default is already the native line parsers (markdown / org / rst / latex / typst / asciidoc / plaintext).
 Conflicts with =--use-pandoc=.
 Editors, wasm, and LSP stay native even without this flag.
-A native render check that leaves the file as it was warns in one line.
+
+*** =-q=, =--quiet=
+:PROPERTIES:
+:CUSTOM_ID: opt-quiet
+:END:
+
+Do not print render-check warnings on stderr.
+Without this flag, a failed render check warns in one line and names the lines it left unchanged.
+Stdout, the files written, and the exit code stay the same.
 
 *** =--pandoc-backend <auto|ffi|cli>=
 :PROPERTIES:

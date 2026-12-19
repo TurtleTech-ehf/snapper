@@ -741,6 +741,32 @@ fn render_check_unchanged_file_names_the_bad_lines() {
     }
 }
 
+/// `--quiet` drops the render-check line and nothing else.
+#[test]
+fn quiet_flag_silences_the_render_check_warning() {
+    for input in [
+        "- A. a0.A.",
+        "**Note.** Next sentence here. Third one.\n\nA. a0.A.\n",
+    ] {
+        let loud = pipe_stdin(input, &["--stdin-filepath", "x.md"]);
+        let quiet = pipe_stdin(input, &["--stdin-filepath", "x.md", "--quiet"]);
+        assert!(quiet.status.success(), "{:?}", quiet.stderr);
+        assert_eq!(quiet.status.code(), loud.status.code(), "{input:?}");
+        assert_eq!(quiet.stdout, loud.stdout, "{input:?}");
+        assert!(
+            String::from_utf8(loud.stderr)
+                .unwrap()
+                .contains("render check failed"),
+            "{input:?}"
+        );
+        let err = String::from_utf8(quiet.stderr).unwrap();
+        assert!(!err.contains("render check"), "{input:?}: {err}");
+        let short = pipe_stdin(input, &["--stdin-filepath", "x.md", "-q"]);
+        assert_eq!(short.stdout, loud.stdout, "{input:?}");
+        assert!(short.stderr.is_empty(), "{input:?}");
+    }
+}
+
 /// `One sentence here. [[long link]]` used to fail the render check.
 #[test]
 fn trailing_org_bracket_link_does_not_fail_the_render_check() {

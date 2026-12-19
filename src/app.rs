@@ -658,6 +658,7 @@ fn build_format_config(
         format_code: cli.format_code,
         clause_breaks,
         lowercase_starts,
+        quiet: cli.quiet,
         ..Default::default()
     })
 }

@@ -124,6 +124,8 @@ pub struct FormatConfig {
     /// original document. Production default `true`; tests set `false`
     /// and assert the oracle themselves.
     pub render_backstop: bool,
+    /// Skip the stderr line a failed render check prints. Default `false`.
+    pub quiet: bool,
     /// Extra LaTeX environments treated as code (no reflow), added to
     /// minted/minted*/lstlisting/lstlisting*/verbatim/comment,
     /// filecontents/filecontents*/filecontentsdef plus leftover
@@ -183,6 +185,7 @@ impl Default for FormatConfig {
             lowercase_starts: false,
             fixpoint_backstop: true,
             render_backstop: true,
+            quiet: false,
             latex_verbatim_envs: vec![],
             latex_structure_envs: vec![],
             latex_verbatim_commands: vec![],
@@ -356,14 +359,18 @@ pub fn format_text_with_splitter(
                 Some(config),
             )
         {
-            eprintln!("snapper: pandoc markdown render check failed; left input unchanged");
+            if !config.quiet {
+                eprintln!("snapper: pandoc markdown render check failed; left input unchanged");
+            }
             work_input.to_string()
         } else if pandoc_writes_markdown(config)
             && config.render_backstop
             && written != work_input
             && !oracle::inline_code_kept(work_input, &written)
         {
-            eprintln!("snapper: pandoc changed an inline code span; left input unchanged");
+            if !config.quiet {
+                eprintln!("snapper: pandoc changed an inline code span; left input unchanged");
+            }
             work_input.to_string()
         } else {
             written
@@ -375,11 +382,13 @@ pub fn format_text_with_splitter(
         } else {
             first
         };
-        // `render_backstop` is the switch for this warning.
+        // `render_backstop` turns the check off; `quiet` keeps the check
+        // and drops only this line.
         if let Some(line) = render_warning(
             stabilized.text == work_input && stabilized.salvaged,
             &stabilized.rejected,
-        ) {
+        ) && !config.quiet
+        {
             eprintln!("{line}");
         }
         stabilized.text
