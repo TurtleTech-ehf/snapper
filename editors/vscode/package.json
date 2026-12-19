@@ -77,7 +77,8 @@
         "snapper.path": {
           "type": "string",
           "default": "snapper",
-          "description": "Path to the snapper binary"
+          "scope": "machine",
+          "description": "Machine-local path to the snapper binary. Workspace settings cannot override it."
         },
         "snapper.trace.server": {
           "type": "string",

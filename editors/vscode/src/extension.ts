@@ -20,6 +20,7 @@ import {
     Executable,
     State,
 } from "vscode-languageclient/node";
+import { resolveSnapperPath } from "./snapperPath.mts";
 
 const execFileAsync = promisify(execFile);
 
@@ -27,7 +28,9 @@ let client: LanguageClient | undefined;
 let statusBarItem: StatusBarItem;
 
 function getSnapperPath(): string {
-    return workspace.getConfiguration("snapper").get<string>("path", "snapper");
+    // Workspace and folder values are ignored. A repo must not choose the
+    // executable that `startClient` and Initialize Project run.
+    return resolveSnapperPath(workspace.getConfiguration("snapper").inspect<string>("path"));
 }
 
 function checkBinary(
