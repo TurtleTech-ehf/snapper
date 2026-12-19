@@ -192,6 +192,36 @@ fn org_definition_line_stays_a_definition() {
 }
 
 #[test]
+fn org_wrap_does_not_end_a_line_on_a_line_break() {
+    let input = "aaaa bbbb cccc \\\\ dddd eeee ffff gggg hhhh\n";
+    for width in 17..=20 {
+        assert_reflow(input, Format::Org, width);
+        let out = format_text(input, &cfg(Format::Org, width)).unwrap();
+        assert!(
+            out.lines().all(|line| !line.trim_end().ends_with("\\\\")),
+            "width {width}\n{out}"
+        );
+    }
+}
+
+#[test]
+fn rst_wrap_does_not_end_a_line_on_a_literal_marker() {
+    for input in [
+        "aaaa bbbb cccc:: dddd eeee ffff gggg hhhh\n",
+        "aaaa bbbb cccc :: dddd eeee ffff gggg hhhh\n",
+    ] {
+        for width in 16..=20 {
+            assert_reflow(input, Format::Rst, width);
+            let out = format_text(input, &cfg(Format::Rst, width)).unwrap();
+            assert!(
+                out.lines().all(|line| !line.trim_end().ends_with("::")),
+                "width {width}\n{out}"
+            );
+        }
+    }
+}
+
+#[test]
 fn markdown_div_sentence_stays_with_the_previous() {
     let input = "The sentence is done. ::: {#box}\n";
     assert_reflow(input, Format::Markdown, 0);
