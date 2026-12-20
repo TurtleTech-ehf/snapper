@@ -158,7 +158,7 @@ Do not add another analytics host.
 Relative links and a directory-scoped service worker allow serving `web/dist/` from a subpath.
 
 `.github/workflows/pages.yml` builds and verifies this directory on pull requests and on pushes to `develop` and `main`.
-Only a push to `main` deploys it.
+Only a push to `main` or a manual run on `main` deploys it.
 `main` is the branch the other workflows treat as the release branch.
 A push to `develop` builds and verifies the bundle without deploying.
 So `develop` cannot overwrite a release.
