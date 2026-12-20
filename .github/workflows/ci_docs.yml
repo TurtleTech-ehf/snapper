@@ -71,6 +71,11 @@ jobs:
           TTECH_UI_DIR: ${{ github.workspace }}/ttech-ui
         run: pixi run -e docs site-assemble
 
+      - name: Check Documentation hero href
+        if: steps.ui.outputs.available == 'true'
+        working-directory: site-svelte
+        run: npm run test:hero
+
       - name: Build docs only
         if: steps.ui.outputs.available != 'true'
         run: |
