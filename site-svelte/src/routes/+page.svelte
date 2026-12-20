@@ -117,7 +117,7 @@
   accentWord="diff-friendly"
   tagline={t.hero_tagline}
   primaryCta={{ text: t.cta_github, href: 'https://github.com/TurtleTech-ehf/snapper', icon: githubIcon }}
-  secondaryCta={{ text: t.cta_docs, href: 'docs/', icon: docsIcon }}
+  secondaryCta={{ text: t.cta_docs, href: '/docs/', icon: docsIcon, reload: true }}
 />
 
 <section class="demo-section">
