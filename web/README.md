@@ -117,9 +117,11 @@ The built page already loads the Antics script described above.
 Do not add another analytics host.
 Relative links and a directory-scoped service worker allow serving `web/dist/` from a subpath.
 
-`.github/workflows/pages.yml` builds and verifies this directory on pull requests and deploys it on pushes to `develop` and `main`.
+`.github/workflows/pages.yml` builds and verifies this directory on pull requests and on pushes to `develop` and `main`.
+Only a push to `main` deploys it.
 `main` is the branch the other workflows treat as the release branch.
-`develop` is included because that is where this page is maintained before it is merged.
+A push to `develop` builds and verifies the bundle without deploying.
+So `develop` cannot overwrite a release.
 Deployment uses `cloudflare/wrangler-action` with repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` targeting Cloudflare Pages project `snapper-app` (`--branch=main`).
 For the hostname `app.snapper.turtletech.us`, the custom domain is attached to `snapper-app` with a proxied DNS CNAME pointing at `snapper-app.pages.dev`.
 The build also writes that hostname into `web/dist/CNAME`.
