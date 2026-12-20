@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "declaration": false
   },
-  "include": ["src/types.ts", "src/options.ts", "test"]
+  "include": ["src/types.ts", "src/options.ts", "src/load-state.ts", "test"]
 }

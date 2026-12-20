@@ -10,29 +10,32 @@
 export { Format, type FormatOptions } from "./types.js";
 import { Format, type FormatOptions } from "./types.js";
 import { applyFormatOptions, normalizeDetectedFormat } from "./options.js";
+import { loadOnce, type WasmLoad } from "./load-state.js";
 
 // The wasm-pack output is expected at ../pkg/ relative to the package root.
 // Consumers must ensure the WASM binary is available (bundled or fetched).
 type WasmModule = typeof import("../pkg/snapper_fmt.js");
 
-let wasmModule: WasmModule | null = null;
+const wasmLoad: WasmLoad<WasmModule> = { ready: null, pending: null };
 
 async function loadWasm(
   module?: BufferSource | WebAssembly.Module,
 ): Promise<WasmModule> {
-  if (wasmModule) return wasmModule;
-  // Dynamic import of the wasm-pack generated JS glue.
-  // The path is resolved at bundle time by the consuming build tool.
-  wasmModule = await import("../pkg/snapper_fmt.js");
-  // wasm-pack --target web requires calling the default init function.
-  if ("default" in wasmModule && typeof wasmModule.default === "function") {
-    if (module === undefined) {
-      await (wasmModule as any).default();
-    } else {
-      await (wasmModule as any).default({ module_or_path: module });
+  // Publish the module only after init resolves. Overlapping calls share one
+  // attempt, and a rejected init is cleared inside loadOnce so a retry runs.
+  return loadOnce(wasmLoad, async () => {
+    const loaded = await import("../pkg/snapper_fmt.js");
+    if ("default" in loaded && typeof loaded.default === "function") {
+      if (module === undefined) {
+        await (loaded as { default: (arg?: unknown) => Promise<unknown> }).default();
+      } else {
+        await (loaded as { default: (arg?: unknown) => Promise<unknown> }).default({
+          module_or_path: module,
+        });
+      }
     }
-  }
-  return wasmModule;
+    return loaded;
+  });
 }
 
 /** High-level formatter wrapping the WASM module. */

@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 0.13.3 - 2026-12-20
+
+### Security & Fixed
+
+- Sandbox Pandoc includes and Lua execution, harden AST cache symlink handling, and guard WASM init, Word preservation, and COFF archive parsing (`1e4779de`, `TurtleTech-hete`).
+
 ## v0.13.2 - 2026-12-19
 #### Bug Fixes
 - (**git_diff**) parse `git diff -z` NUL-delimited records safely instead of skipping quoted or renamed paths
