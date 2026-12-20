@@ -11,7 +11,7 @@
   ],
   "scripts": {
     "build": "tsc",
-    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/options.test.js",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/options.test.js dist-test/test/load-state.test.js",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
