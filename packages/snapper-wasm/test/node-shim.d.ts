@@ -1,5 +1,5 @@
 declare module "node:test" {
-  function test(name: string, fn: () => void): void;
+  function test(name: string, fn: () => void | Promise<void>): void;
   export default test;
 }
 
@@ -14,4 +14,5 @@ declare module "node:assert/strict" {
     expected: unknown,
     message?: string,
   ): void;
+  export function rejects(promise: Promise<unknown>): Promise<void>;
 }

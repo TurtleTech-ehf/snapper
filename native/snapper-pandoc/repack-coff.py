@@ -28,23 +28,34 @@ def parse_ar(data: bytes) -> list[tuple[str, bytes]]:
     members: list[tuple[str, bytes]] = []
     while pos + 60 <= len(data):
         header = data[pos : pos + 60]
-        # End of archive padding / zeros
-        if header == b"\x00" * 60:
-            break
         name_field = header[0:16]
         size_field = header[48:58]
         fmag = header[58:60]
-        if fmag != b"`\n":
-            # Corrupt or EOF noise
+        # End of archive padding / zeros. Consume it so the tail is not a
+        # truncated header.
+        if header == b"\x00" * 60:
+            pos += 60
             break
+        if fmag != b"`\n":
+            raise ValueError(f"truncated or corrupt ar header at {pos}")
         try:
-            size = int(size_field.decode("ascii", "replace").strip() or "0")
-        except ValueError as e:
+            raw_size = size_field.decode("ascii").strip()
+        except UnicodeDecodeError as e:
             raise ValueError(f"bad size field at {pos}: {size_field!r}") from e
+        if raw_size == "":
+            size = 0
+        elif not raw_size.isdigit():
+            raise ValueError(f"member size {raw_size!r} out of range at {pos}")
+        else:
+            size = int(raw_size)
+        if size < 0 or size > len(data) - (pos + 60):
+            raise ValueError(f"member size {size} out of range at {pos}")
         pos += 60
         body = data[pos : pos + size]
         pos += size
-        if pos % 2 == 1:
+        if size % 2 == 1:
+            if pos >= len(data):
+                raise ValueError(f"truncated ar padding at {pos}")
             pos += 1
 
         raw_name = name_field.decode("ascii", "replace")
@@ -97,6 +108,8 @@ def parse_ar(data: bytes) -> list[tuple[str, bytes]]:
             name = f"anon_{len(members)}"
 
         members.append((name, body))
+    if pos < len(data) and data[pos:] != b"\n":
+        raise ValueError(f"truncated ar header at {pos}")
     return members
 
 

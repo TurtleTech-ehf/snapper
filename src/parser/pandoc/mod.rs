@@ -130,6 +130,7 @@ pub fn parse_with_backend(
     format: &str,
     backend: PandocBackend,
 ) -> Result<Vec<Region>, PandocError> {
+    cli::ensure_builtin_pandoc_format(format)?;
     if let Some(json) = cache::get_json(format, input) {
         return regions_from_pandoc_json(json.as_ref()).map_err(PandocError::Ast);
     }
@@ -156,6 +157,7 @@ pub fn json_with_backend(
     format: &str,
     backend: PandocBackend,
 ) -> Result<String, PandocError> {
+    cli::ensure_builtin_pandoc_format(format)?;
     if let Some(json) = cache::get_json(format, input) {
         return Ok(json.as_ref().to_string());
     }
