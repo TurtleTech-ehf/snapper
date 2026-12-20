@@ -93,8 +93,8 @@ A dwell event records the same fields.
 Its seconds count the time the page was visible.
 A dwell event sends only while the page is visible.
 The script tests for one every 2 minutes.
-It needs 60 seconds of active time in that window.
-It also needs one scroll, click, keydown, or copy.
+It needs 60 seconds of active time since the last pageview or dwell event.
+It also needs at least one scroll, click, keydown, or copy in that span.
 Pointer movement alone does not count.
 The summary counts visible, active, idle, and hidden seconds.
 It also counts the longest idle stretch.
