@@ -5,16 +5,19 @@ export interface WasmLoad<T> {
 }
 
 /**
- * Share one init attempt. The value is published only after `start` resolves.
- * A rejection clears the attempt so a later call can retry.
+ * Share one init attempt. The first caller runs `start` before `loadOnce`
+ * returns, and later callers get the same promise. The value is published only
+ * after `start` resolves. A rejection, or a synchronous throw from `start`,
+ * clears the attempt so a later call can retry.
  */
 export function loadOnce<T>(state: WasmLoad<T>, start: () => Promise<T>): Promise<T> {
   if (state.ready !== null) {
     return Promise.resolve(state.ready);
   }
   if (state.pending === null) {
-    state.pending = Promise.resolve()
-      .then(start)
+    state.pending = new Promise<T>((resolve) => {
+      resolve(start());
+    })
       .then((loaded) => {
         state.ready = loaded;
         return loaded;
