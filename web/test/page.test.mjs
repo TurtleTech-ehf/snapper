@@ -13,6 +13,19 @@ function read(name) {
   return fs.readFileSync(path.join(dist, name), "utf8");
 }
 
+test("the docs partial and the site shell set data-errors", () => {
+  const repo = path.resolve(web, "..");
+  const tag =
+    '<script defer src="https://antics-api.turtletech.us/antics.js" data-errors="true"></script>';
+  const partial = fs.readFileSync(
+    path.join(repo, "docs/source/_templates/partials/extra-head.html"),
+    "utf8",
+  );
+  const shell = fs.readFileSync(path.join(repo, "site-svelte/src/app.html"), "utf8");
+  assert.ok(partial.includes(tag), "docs partial");
+  assert.ok(shell.includes(tag), "site shell");
+});
+
 test("the built page carries the content security policy", () => {
   const html = read("index.html");
   assert.ok(html.includes(csp), "meta policy missing");
