@@ -7,7 +7,8 @@
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
-    "test:reader": "node --test test/reader.test.mjs"
+    "test:reader": "node --test test/reader.test.mjs",
+    "test:hero": "node --test test/hero-docs-href.test.mjs"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.0",

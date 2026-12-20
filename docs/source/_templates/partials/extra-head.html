@@ -1,13 +1,4 @@
 <!-- Antics analytics -->
-<script defer src="https://antics-api.turtletech.us/antics.js"></script>
-<script>
-  window.antics = window.antics || { event: function () {} };
-  document.addEventListener("click", function (e) {
-    var link = e.target.closest("a");
-    if (link && link.hostname && link.hostname !== location.hostname) {
-      antics.event("Outbound Link", { url: link.href });
-    }
-  });
-</script>
+<script defer src="https://antics-api.turtletech.us/antics.js" data-errors="true"></script>
 <!-- Snapper semantic line breaks reader toggle -->
 <script defer data-sembr-engine="wasm" src="https://snapper.turtletech.us/sembr.js"></script>

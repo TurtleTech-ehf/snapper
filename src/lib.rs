@@ -54,6 +54,7 @@ pub mod format;
 pub mod git_diff;
 #[cfg(feature = "cli")]
 pub mod init;
+pub mod line_start;
 #[cfg(feature = "lsp")]
 pub mod lsp;
 #[cfg(feature = "mcp")]

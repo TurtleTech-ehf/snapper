@@ -1,11 +1,12 @@
 {
   "name": "word-snapper",
-  "version": "0.13.1",
+  "version": "0.13.4",
   "private": true,
   "description": "Microsoft Word add-in for snapper semantic line break formatter",
   "scripts": {
     "build": "webpack --mode production",
-    "dev": "webpack --watch --mode development"
+    "dev": "webpack --watch --mode development",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/plain.test.js"
   },
   "devDependencies": {
     "@types/office-js": "^1.0.0",

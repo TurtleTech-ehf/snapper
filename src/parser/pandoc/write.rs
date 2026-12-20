@@ -24,6 +24,7 @@ pub const WRITER_NEEDS_PATH: &str =
 /// `snapper_pandoc_write`. Otherwise requires the `pandoc` CLI and names
 /// that requirement on failure.
 pub fn write_ast(json: &str, format: &str) -> Result<String, CliError> {
+    super::cli::ensure_builtin_pandoc_format(format)?;
     if super::ffi::ffi_write_available() {
         return super::ffi::write_via_ffi(json, format)
             .map_err(|e| CliError::Spawn(format!("{WRITER_NEEDS_PATH}: {e}")));
@@ -33,8 +34,9 @@ pub fn write_ast(json: &str, format: &str) -> Result<String, CliError> {
 
 /// Render `json` (a pandoc AST) as `format` via the CLI writer.
 pub fn write_via_cli(json: &str, format: &str) -> Result<String, CliError> {
+    let args = pandoc_writer_args(format)?;
     let mut child = Command::new("pandoc")
-        .args(["-f", "json", "-t", format, "--wrap=preserve"])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -63,6 +65,12 @@ pub fn write_via_cli(json: &str, format: &str) -> Result<String, CliError> {
         .map_err(|e| CliError::InvalidAst(format!("writer stdout not UTF-8: {e}")))
 }
 
+/// Built-in writer arguments. `format` is not interpolated into a shell.
+fn pandoc_writer_args(format: &str) -> Result<[&str; 6], CliError> {
+    super::cli::ensure_builtin_pandoc_format(format)?;
+    Ok(["--sandbox", "-f", "json", "-t", format, "--wrap=preserve"])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,9 +82,44 @@ mod tests {
             return;
         }
         let err = write_via_cli("not-json", "markdown").unwrap_err();
-        match err {
-            CliError::Exit(_) | CliError::Spawn(_) | CliError::InvalidAst(_) => {}
+        assert!(
+            matches!(
+                err,
+                CliError::Exit(_)
+                    | CliError::Spawn(_)
+                    | CliError::InvalidAst(_)
+                    | CliError::Format(_)
+            ),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn writer_rejects_lua_and_paths_before_spawn() {
+        for format in ["evil.lua", "dir/evil.lua", "note.lua", "markdown+../x"] {
+            let err = write_via_cli("{}", format).unwrap_err();
+            assert!(
+                matches!(err, CliError::Format(_)),
+                "{format} must not spawn pandoc, got {err}"
+            );
         }
+    }
+
+    #[test]
+    fn writer_argv_is_sandboxed() {
+        let args = pandoc_writer_args("markdown").expect("markdown is built in");
+        assert_eq!(
+            args,
+            [
+                "--sandbox",
+                "-f",
+                "json",
+                "-t",
+                "markdown",
+                "--wrap=preserve"
+            ]
+        );
+        assert_eq!(pandoc_writer_args("gfm").unwrap()[0], "--sandbox");
     }
 
     #[test]

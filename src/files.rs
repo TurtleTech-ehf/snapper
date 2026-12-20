@@ -1,26 +1,25 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::path::Path;
+use std::time::SystemTime;
 
 use crate::FormatConfig;
 use crate::diff;
 use crate::format::Format;
 
+struct Snapshot {
+    text: String,
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+}
+
 /// Format a file on disk, returning the formatted text.
 /// Auto-detects format from the file extension.
 pub fn format_file(path: &str, max_width: usize) -> Result<String> {
-    let content =
-        std::fs::read_to_string(path).with_context(|| format!("failed to read {path}"))?;
-    let fmt = Format::recognized_from_path(Path::new(path)).ok_or_else(|| {
-        anyhow::anyhow!(
-            "{path}: not a prose format; pass --format or use .org/.tex/.md/.rst/.typ/.adoc/.txt"
-        )
-    })?;
-    let config = FormatConfig {
-        format: fmt,
-        max_width,
-        ..Default::default()
-    };
-    crate::format_text(&content, &config)
+    format_file_with(path, max_width, Vec::new())
 }
 
 /// Format a file with extra abbreviations from a project config.
@@ -29,11 +28,49 @@ pub fn format_file_with(
     max_width: usize,
     extra_abbreviations: Vec<String>,
 ) -> Result<String> {
-    let content =
-        std::fs::read_to_string(path).with_context(|| format!("failed to read {path}"))?;
-    let fmt = Format::recognized_from_path(Path::new(path)).ok_or_else(|| {
+    let path = Path::new(path);
+    let snap = read_snapshot(path)?;
+    format_loaded(path, &snap.text, max_width, extra_abbreviations)
+}
+
+/// Check if a file needs formatting. Returns `None` if already formatted,
+/// or `Some(unified_diff)` if changes are needed.
+pub fn check_file(path: &str, max_width: usize) -> Result<Option<String>> {
+    let file = Path::new(path);
+    let snap = read_snapshot(file)?;
+    let formatted = format_loaded(file, &snap.text, max_width, Vec::new())?;
+    before_commit();
+    confirm_snapshot(file, &snap)?;
+    if snap.text == formatted {
+        return Ok(None);
+    }
+    Ok(Some(diff::unified_diff(path, &snap.text, &formatted)))
+}
+
+/// Format a file in-place. Returns `true` if the file was changed.
+pub fn format_in_place(path: &str, max_width: usize) -> Result<bool> {
+    let path = Path::new(path);
+    let snap = read_snapshot(path)?;
+    let formatted = format_loaded(path, &snap.text, max_width, Vec::new())?;
+    before_commit();
+    confirm_snapshot(path, &snap)?;
+    if snap.text == formatted {
+        return Ok(false);
+    }
+    crate::changed::replace_file(path, &formatted, crate::changed::HardlinkPolicy::Refuse)?;
+    Ok(true)
+}
+
+fn format_loaded(
+    path: &Path,
+    content: &str,
+    max_width: usize,
+    extra_abbreviations: Vec<String>,
+) -> Result<String> {
+    let fmt = Format::recognized_from_path(path).ok_or_else(|| {
         anyhow::anyhow!(
-            "{path}: not a prose format; pass --format or use .org/.tex/.md/.rst/.typ/.adoc/.txt"
+            "{}: not a prose format; pass --format or use .org/.tex/.md/.rst/.typ/.adoc/.txt",
+            path.display()
         )
     })?;
     let config = FormatConfig {
@@ -42,89 +79,271 @@ pub fn format_file_with(
         extra_abbreviations,
         ..Default::default()
     };
-    crate::format_text(&content, &config)
+    crate::format_text(content, &config)
 }
 
-/// Check if a file needs formatting. Returns `None` if already formatted,
-/// or `Some(unified_diff)` if changes are needed.
-pub fn check_file(path: &str, max_width: usize) -> Result<Option<String>> {
-    let original =
-        std::fs::read_to_string(path).with_context(|| format!("failed to read {path}"))?;
-    let formatted = format_file(path, max_width)?;
-    if original == formatted {
-        return Ok(None);
+fn confirm_snapshot(path: &Path, snap: &Snapshot) -> Result<()> {
+    let now = read_snapshot(path)?;
+    let same_id = {
+        #[cfg(unix)]
+        {
+            now.dev == snap.dev && now.ino == snap.ino
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    };
+    if now.text != snap.text || now.len != snap.len || now.modified != snap.modified || !same_id {
+        bail!("{} changed while formatting", path.display());
     }
-    Ok(Some(diff::unified_diff(path, &original, &formatted)))
+    Ok(())
 }
 
-/// Format a file in-place. Returns `true` if the file was changed.
-pub fn format_in_place(path: &str, max_width: usize) -> Result<bool> {
-    let original =
-        std::fs::read_to_string(path).with_context(|| format!("failed to read {path}"))?;
-    let formatted = format_file(path, max_width)?;
-    if original == formatted {
-        return Ok(false);
+fn read_snapshot(path: &Path) -> Result<Snapshot> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            bail!("refusing to follow symlink {}", path.display());
+        }
+        Ok(_) => {}
+        Err(err) => {
+            return Err(err).with_context(|| format!("failed to read {}", path.display()));
+        }
     }
-    crate::changed::replace_file(
-        Path::new(path),
-        &formatted,
-        crate::changed::HardlinkPolicy::Refuse,
-    )?;
-    Ok(true)
+    #[cfg(unix)]
+    {
+        read_snapshot_unix(path)
+    }
+    #[cfg(not(unix))]
+    {
+        read_snapshot_fallback(path)
+    }
+}
+
+#[cfg(unix)]
+fn read_snapshot_unix(path: &Path) -> Result<Snapshot> {
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
+    let fd = rustix::fs::openat(
+        rustix::fs::CWD,
+        path,
+        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::CLOEXEC,
+        rustix::fs::Mode::empty(),
+    )
+    .with_context(|| format!("failed to read {}", path.display()))?;
+    let mut file = std::fs::File::from(fd);
+    let meta = file
+        .metadata()
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    if !meta.is_file() {
+        bail!("{} is not a regular file", path.display());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    let text =
+        String::from_utf8(bytes).with_context(|| format!("failed to read {}", path.display()))?;
+    Ok(Snapshot {
+        text,
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        dev: meta.dev(),
+        ino: meta.ino(),
+    })
+}
+
+#[cfg(not(unix))]
+fn read_snapshot_fallback(path: &Path) -> Result<Snapshot> {
+    let meta = std::fs::symlink_metadata(path)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    if !meta.is_file() {
+        bail!("{} is not a regular file", path.display());
+    }
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    Ok(Snapshot {
+        text,
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    static BEFORE_COMMIT: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn before_commit() {
+    #[cfg(test)]
+    if let Some(hook) = BEFORE_COMMIT.with(|slot| slot.borrow_mut().take()) {
+        hook();
+    }
+}
+
+#[cfg(test)]
+fn arm_before_commit(hook: impl FnOnce() + 'static) {
+    BEFORE_COMMIT.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(label: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "snap-files-{label}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn path(&self, name: &str) -> std::path::PathBuf {
+            self.0.join(name)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn already_formatted() {
-        let tmp = std::env::temp_dir().join("snap_files_ok.md");
+        let scratch = Scratch::new("ok");
+        let tmp = scratch.path("ok.md");
         std::fs::write(&tmp, "Hello world.\nThis is a test.\n").unwrap();
         let result = check_file(tmp.to_str().unwrap(), 0).unwrap();
         assert!(result.is_none());
-        std::fs::remove_file(&tmp).ok();
     }
 
     #[test]
     fn needs_formatting() {
-        let tmp = std::env::temp_dir().join("snap_files_needs.md");
+        let scratch = Scratch::new("needs");
+        let tmp = scratch.path("needs.md");
         std::fs::write(&tmp, "Hello world. This is a test. Another sentence.\n").unwrap();
         let result = check_file(tmp.to_str().unwrap(), 0).unwrap();
         assert!(result.is_some());
         let diff = result.unwrap();
         assert!(diff.contains("--- a/"));
         assert!(diff.contains("+Hello world."));
-        std::fs::remove_file(&tmp).ok();
     }
 
     #[test]
     fn format_in_place_changes_file() {
-        let tmp = std::env::temp_dir().join("snap_files_inplace.md");
+        let scratch = Scratch::new("inplace");
+        let tmp = scratch.path("inplace.md");
         std::fs::write(&tmp, "Hello world. This is a test.\n").unwrap();
         let changed = format_in_place(tmp.to_str().unwrap(), 0).unwrap();
         assert!(changed);
         let content = std::fs::read_to_string(&tmp).unwrap();
         assert!(content.contains("Hello world.\n"));
         assert!(content.contains("This is a test.\n"));
-        std::fs::remove_file(&tmp).ok();
     }
 
     #[test]
     fn format_in_place_noop_when_formatted() {
-        let tmp = std::env::temp_dir().join("snap_files_noop.md");
+        let scratch = Scratch::new("noop");
+        let tmp = scratch.path("noop.md");
         std::fs::write(&tmp, "Hello world.\nThis is a test.\n").unwrap();
         let changed = format_in_place(tmp.to_str().unwrap(), 0).unwrap();
         assert!(!changed);
-        std::fs::remove_file(&tmp).ok();
     }
 
     #[test]
     fn format_file_refuses_source_extension() {
-        let tmp = std::env::temp_dir().join("snap_files_refuse.rs");
+        let scratch = Scratch::new("refuse");
+        let tmp = scratch.path("refuse.rs");
         std::fs::write(&tmp, "fn main() { let x = 1.0; }\n").unwrap();
         let err = format_file(tmp.to_str().unwrap(), 0).unwrap_err();
         assert!(err.to_string().contains("not a prose format"), "got: {err}");
-        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn format_in_place_refuses_when_bytes_change() {
+        let scratch = Scratch::new("bytes");
+        let tmp = scratch.path("bytes.md");
+        std::fs::write(&tmp, "Hello world. This is a test.\n").unwrap();
+        let later = "a later edit arrived.\n";
+        let hook_path = tmp.clone();
+        arm_before_commit(move || {
+            std::fs::write(&hook_path, later).unwrap();
+        });
+        let err = format_in_place(tmp.to_str().unwrap(), 0).unwrap_err();
+        assert!(
+            err.to_string().contains("changed while formatting"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read_to_string(&tmp).unwrap(), later);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn format_in_place_refuses_when_inode_changes() {
+        let scratch = Scratch::new("inode");
+        let tmp = scratch.path("inode.md");
+        let original = "Hello world. This is a test.\n";
+        std::fs::write(&tmp, original).unwrap();
+        let hook_path = tmp.clone();
+        let rewritten = original.to_string();
+        arm_before_commit(move || {
+            std::fs::remove_file(&hook_path).unwrap();
+            std::fs::write(&hook_path, &rewritten).unwrap();
+        });
+        let err = format_in_place(tmp.to_str().unwrap(), 0).unwrap_err();
+        assert!(
+            err.to_string().contains("changed while formatting"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read_to_string(&tmp).unwrap(), original);
+    }
+
+    #[test]
+    fn check_file_refuses_when_bytes_change() {
+        let scratch = Scratch::new("check");
+        let tmp = scratch.path("check.md");
+        std::fs::write(&tmp, "Hello world. This is a test.\n").unwrap();
+        let later = "checked against a newer body.\n";
+        let hook_path = tmp.clone();
+        arm_before_commit(move || {
+            std::fs::write(&hook_path, later).unwrap();
+        });
+        let err = check_file(tmp.to_str().unwrap(), 0).unwrap_err();
+        assert!(
+            err.to_string().contains("changed while formatting"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read_to_string(&tmp).unwrap(), later);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_is_not_followed() {
+        let scratch = Scratch::new("link");
+        let target = scratch.path("target.md");
+        let link = scratch.path("link.md");
+        let secret = "SECRET TOKEN VALUE\n";
+        std::fs::write(&target, secret).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        for result in [
+            format_file(link.to_str().unwrap(), 0).map(|_| ()),
+            check_file(link.to_str().unwrap(), 0).map(|_| ()),
+            format_in_place(link.to_str().unwrap(), 0).map(|_| ()),
+        ] {
+            let err = result.expect_err("symlink must be refused");
+            let text = err.to_string();
+            assert!(text.contains("refusing to follow symlink"), "{text}");
+            assert!(!text.contains("SECRET"), "{text}");
+        }
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), secret);
     }
 }

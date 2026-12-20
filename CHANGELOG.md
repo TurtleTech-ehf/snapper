@@ -2,6 +2,26 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.13.4 - 2026-12-20
+
+### Fixed
+
+- Keep a line-start word on the previous line when reflowing (`9ff0e88e`).
+- Point the Documentation hero button at `/docs/` and make it reload the page (`966578c0`).
+- Enable Antics client error tracking on the site (`77c5dbfc`).
+
+## 0.13.3 - 2026-12-20
+
+### Security & Fixed
+
+- Sandbox Pandoc includes and Lua execution, harden AST cache symlink handling, and guard WASM init, Word preservation, and COFF archive parsing (`1e4779de`, `TurtleTech-hete`).
+
+## v0.13.2 - 2026-12-19
+#### Bug Fixes
+- (**git_diff**) parse `git diff -z` NUL-delimited records safely instead of skipping quoted or renamed paths
+- (**vscode**) reject workspace-scoped `snapper.path` overrides to prevent untrusted workspace command execution
+
+- - -
 ## v0.13.1 - 2026-12-17
 #### Bug Fixes
 - (**release**) align the Word add-in, WASM and editor lockfiles, conda recipe, and public version pins with crate `0.13.1`

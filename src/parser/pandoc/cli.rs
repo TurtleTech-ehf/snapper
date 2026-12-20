@@ -1,8 +1,12 @@
-//! Subprocess pandoc backend (`pandoc -t json`).
+//! Subprocess pandoc backend (`pandoc --sandbox -t json`).
 //!
 //! Still uses [`super::ast::regions_from_pandoc_json`] for classification so
 //! structure truth is the AST, not a second heuristic pass. Failures are
 //! explicit errors (no silent all-prose fallback).
+//!
+//! `-f` / `-t` accept only built-in format names. Paths and Lua readers or
+//! writers are refused before pandoc is spawned. `--sandbox` disables include
+//! directives and other reader IO.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -20,6 +24,8 @@ pub enum CliError {
     Exit(String),
     #[error("pandoc CLI returned invalid AST: {0}")]
     InvalidAst(String),
+    #[error("refusing pandoc format `{0}`")]
+    Format(String),
 }
 
 /// Check if a `pandoc` executable is on PATH.
@@ -32,7 +38,7 @@ pub fn pandoc_cli_available() -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// Run `pandoc -f <format> -t json` and classify the AST into regions.
+/// Run `pandoc --sandbox -f <format> -t json` and classify the AST into regions.
 pub fn parse_via_cli(input: &str, format: &str) -> Result<Vec<Region>, CliError> {
     let (regions, _) = parse_via_cli_with_json(input, format)?;
     Ok(regions)
@@ -43,8 +49,9 @@ pub fn parse_via_cli_with_json(
     input: &str,
     format: &str,
 ) -> Result<(Vec<Region>, String), CliError> {
+    let args = pandoc_reader_args(format)?;
     let mut child = Command::new("pandoc")
-        .args(["-f", format, "-t", "json"])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -79,6 +86,81 @@ pub fn parse_via_cli_with_json(
     Ok((regions, json))
 }
 
+/// Built-in reader arguments. `format` is not interpolated into a shell.
+pub(crate) fn pandoc_reader_args(format: &str) -> Result<[&str; 5], CliError> {
+    ensure_builtin_pandoc_format(format)?;
+    Ok(["--sandbox", "-f", format, "-t", "json"])
+}
+
+/// Refuse paths, Lua custom readers/writers, and unknown base names.
+pub(crate) fn ensure_builtin_pandoc_format(format: &str) -> Result<(), CliError> {
+    if pandoc_format_is_builtin(format) {
+        Ok(())
+    } else {
+        Err(CliError::Format(format.to_string()))
+    }
+}
+
+fn pandoc_format_is_builtin(format: &str) -> bool {
+    if format.is_empty() {
+        return false;
+    }
+    let mut parts = format.split(['+', '-']);
+    let Some(base) = parts.next() else {
+        return false;
+    };
+    if !is_builtin_base(base) {
+        return false;
+    }
+    parts.all(is_extension_token)
+}
+
+fn is_extension_token(ext: &str) -> bool {
+    !ext.is_empty()
+        && ext
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn is_builtin_base(base: &str) -> bool {
+    matches!(
+        base,
+        "adoc"
+            | "asciidoc"
+            | "asciidoctor"
+            | "cls"
+            | "commonmark"
+            | "commonmark_x"
+            | "docx"
+            | "gfm"
+            | "html"
+            | "html4"
+            | "html5"
+            | "json"
+            | "latex"
+            | "ltx"
+            | "markdown"
+            | "markdown_github"
+            | "markdown_mmd"
+            | "markdown_phpextra"
+            | "markdown_strict"
+            | "md"
+            | "mdx"
+            | "mkd"
+            | "org"
+            | "plain"
+            | "plaintext"
+            | "rest"
+            | "rst"
+            | "sty"
+            | "tex"
+            | "text"
+            | "txt"
+            | "typ"
+            | "typst"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,12 +172,64 @@ mod tests {
 
     #[test]
     fn cli_unknown_format_is_explicit_error() {
-        if !pandoc_cli_available() {
-            return;
-        }
         let err = parse_via_cli("Hello.", "not-a-real-pandoc-format-xyz").unwrap_err();
-        match err {
-            CliError::Exit(_) | CliError::Spawn(_) | CliError::InvalidAst(_) => {}
+        assert!(
+            matches!(err, CliError::Format(_)),
+            "unknown format must be refused before spawn, got {err}"
+        );
+    }
+
+    #[test]
+    fn lua_and_path_formats_are_refused_before_spawn() {
+        let samples = [
+            "evil.lua",
+            "dir/evil.lua",
+            "dir\\evil.lua",
+            "markdown.lua",
+            "../x",
+            "/tmp/reader.lua",
+            "markdown+../../x",
+            "markdown+foo.lua",
+            "markdown+",
+            "+markdown",
+            "Markdown",
+            "markdown+Smart",
+            "",
+        ];
+        for format in samples {
+            let err = parse_via_cli("Hello.", format).unwrap_err();
+            assert!(
+                matches!(err, CliError::Format(_)),
+                "{format:?} must not spawn pandoc, got {err}"
+            );
+        }
+        let with_nul = "mark\0down";
+        let err = parse_via_cli("Hello.", with_nul).unwrap_err();
+        assert!(matches!(err, CliError::Format(_)), "{err}");
+    }
+
+    #[test]
+    fn sandboxed_reader_keeps_builtin_names() {
+        for format in [
+            "gfm",
+            "markdown",
+            "org",
+            "latex",
+            "rst",
+            "typst",
+            "asciidoc",
+            "plain",
+            "html",
+            "docx",
+            "md",
+            "txt",
+            "markdown+smart",
+            "gfm-raw_html",
+            "org+citations",
+        ] {
+            let args = pandoc_reader_args(format).unwrap_or_else(|err| panic!("{format}: {err}"));
+            assert_eq!(args[0], "--sandbox", "{format}");
+            assert_eq!(args, ["--sandbox", "-f", format, "-t", "json"]);
         }
     }
 }

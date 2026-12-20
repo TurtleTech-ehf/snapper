@@ -2,7 +2,7 @@
   "name": "snapper",
   "displayName": "snapper - Semantic Line Breaks",
   "description": "Format prose with semantic line breaks for clean git diffs",
-  "version": "0.13.1",
+  "version": "0.13.4",
   "publisher": "TurtleTech",
   "license": "MIT",
   "repository": {
@@ -77,7 +77,8 @@
         "snapper.path": {
           "type": "string",
           "default": "snapper",
-          "description": "Path to the snapper binary"
+          "scope": "machine",
+          "description": "Machine-local path to the snapper binary. Workspace settings cannot override it."
         },
         "snapper.trace.server": {
           "type": "string",

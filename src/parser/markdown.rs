@@ -2286,7 +2286,7 @@ fn emit_midline_bracket(
 }
 
 /// Pandoc fenced div: a line of three or more colons, optional `{...}`.
-fn is_pandoc_div_fence(line: &str) -> bool {
+pub(crate) fn is_pandoc_div_fence(line: &str) -> bool {
     let t = line.trim();
     let colons = t.bytes().take_while(|b| *b == b':').count();
     if colons < 3 {

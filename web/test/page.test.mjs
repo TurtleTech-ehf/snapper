@@ -13,12 +13,92 @@ function read(name) {
   return fs.readFileSync(path.join(dist, name), "utf8");
 }
 
+test("the docs partial and the site shell set data-errors", () => {
+  const repo = path.resolve(web, "..");
+  const tag =
+    '<script defer src="https://antics-api.turtletech.us/antics.js" data-errors="true"></script>';
+  const partial = fs.readFileSync(
+    path.join(repo, "docs/source/_templates/partials/extra-head.html"),
+    "utf8",
+  );
+  const shell = fs.readFileSync(path.join(repo, "site-svelte/src/app.html"), "utf8");
+  assert.ok(partial.includes(tag), "docs partial");
+  assert.ok(shell.includes(tag), "site shell");
+});
+
+const antics = "https://antics-api.turtletech.us/antics.js";
+
+const eventCall =
+  /\bantics\s*(?:\??\.\s*event|(?:\?\.)?\s*\[\s*["']event["']\s*\])\s*(?:\?\.)?\s*\(/;
+
+// The script finds itself by the same two path forms (antics.js:13).
+// A browser treats a comment with no closer as running to the end of the file.
+function loaders(text) {
+  const bare = text.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  const found = [];
+  for (const tag of bare.matchAll(/<script\b([^>]*)>/gi)) {
+    const src = /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(tag[1]);
+    const value = src ? (src[1] ?? src[2] ?? src[3]) : "";
+    if (value.includes("/antics.js") || value.includes("/antics/h/")) found.push(value);
+  }
+  return { bare, found };
+}
+
+test("each page shell loads Antics once and adds no outbound event", () => {
+  const repo = path.resolve(web, "..");
+  const files = [
+    "docs/source/_templates/partials/extra-head.html",
+    "site-svelte/src/app.html",
+    "web/src/index.html",
+  ];
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(repo, file), "utf8");
+    const { bare, found } = loaders(text);
+    assert.deepEqual(found, [antics], file + " loads Antics once");
+    assert.equal(eventCall.test(bare), false, file + " sends its own event");
+    assert.equal(bare.includes("Outbound Link"), false, file + " duplicates the outbound event");
+  }
+});
+
+test("the loader check ignores comments and counts both loader paths", () => {
+  const tag = '<script defer src="' + antics + '" data-errors="true"></script>';
+  assert.deepEqual(loaders(tag).found, [antics]);
+  const commented = "<!-- " + tag + " antics.event( Outbound Link -->" + tag;
+  assert.deepEqual(loaders(commented).found, [antics]);
+  assert.equal(eventCall.test(loaders(commented).bare), false);
+  assert.equal(loaders(commented).bare.includes("Outbound Link"), false);
+  assert.deepEqual(loaders('<script src="https://example.org/my-antics.js"></script>').found, []);
+  assert.deepEqual(loaders('<script data-src="' + antics + '"></script>').found, []);
+  const otherHost = loaders('<script src="https://example.org/antics.js"></script>').found;
+  assert.deepEqual(otherHost, ["https://example.org/antics.js"]);
+  assert.notDeepEqual(otherHost, [antics]);
+  const second = tag + '<script src="https://example.org/antics/h/abc"></script>';
+  assert.equal(loaders(second).found.length, 2);
+  const query = tag + '<script src="' + antics + '?x=1"></script>';
+  assert.equal(loaders(query).found.length, 2);
+  const inline = tag + "<script>antics.event('x')</script>";
+  assert.equal(loaders(inline).found.length, 1);
+  assert.equal(eventCall.test(loaders(inline).bare), true);
+  assert.equal(eventCall.test("antics . event ("), true);
+  assert.equal(eventCall.test('antics["event"]('), true);
+  assert.equal(eventCall.test("antics['event']("), true);
+  assert.equal(eventCall.test("antics?.event("), true);
+  assert.equal(eventCall.test("antics.event?.("), true);
+  assert.equal(eventCall.test('antics?.["event"]('), true);
+  assert.equal(eventCall.test("antics.events("), false);
+  assert.deepEqual(loaders("<!-- " + tag).found, []);
+  assert.deepEqual(loaders(tag + "<!-- " + tag).found, [antics]);
+  const unquoted = tag + "<script src=" + antics + "></script>";
+  assert.deepEqual(loaders(unquoted).found, [antics, antics]);
+  assert.deepEqual(loaders("<script src='" + antics + "'></script>").found, [antics]);
+});
+
 test("the built page carries the content security policy", () => {
   const html = read("index.html");
   assert.ok(html.includes(csp), "meta policy missing");
   assert.equal(html.includes("__CSP__"), false);
   assert.match(html, /Your text stays in this browser\. It is not uploaded\./);
-  assert.match(html, /<script defer src="https:\/\/antics-api\.turtletech\.us\/antics\.js"><\/script>/);
+  assert.match(html, /<script defer src="https:\/\/antics-api\.turtletech\.us\/antics\.js" data-errors="true"><\/script>/);
   assert.match(html, /<script type="module" src="app\.js"><\/script>/);
   assert.match(html, /<script type="application\/ld\+json">/);
   assert.equal((html.match(/<script/g) || []).length, 3);
@@ -86,7 +166,7 @@ test("dist assets stay same-origin and index only links to Snapper/TurtleTech", 
   assert.ok(html.includes('src="snapper_logo.png"'), "Snapper logo missing");
   assert.ok(html.includes('href="https://turtletech.us/"'), "TurtleTech backlink missing");
   assert.ok(
-    html.includes('<script defer src="https://antics-api.turtletech.us/antics.js"></script>'),
+    html.includes('<script defer src="https://antics-api.turtletech.us/antics.js" data-errors="true"></script>'),
     "Antics script missing",
   );
   const allowedHrefs = new Set([

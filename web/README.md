@@ -80,7 +80,57 @@ frame-src 'none'
 
 `connect-src 'self'` allows the wasm-bindgen glue to load its `.wasm` file, and it allows neural mode to load the model.
 Those requests are GETs of files produced by the build.
-`https://antics-api.turtletech.us` is allowed in `script-src` and `connect-src` for cookieless first-party pageview telemetry; formatted text is never sent.
+`https://antics-api.turtletech.us` is allowed in `script-src`.
+`connect-src` allows that host for cookieless first-party telemetry.
+The telemetry includes pageviews and script error reports.
+The same script also posts leave, dwell, outbound, and vitals events.
+A pageview carries the page URL, the referrer, and the window width.
+A leave event records elapsed seconds and scroll depth.
+It also records an attention summary.
+The page URL and the referrer stay on that event.
+The window width is absent from that event.
+A dwell event records the same fields.
+Its seconds count the time the page was visible.
+A dwell event sends only while the page is visible.
+The script tests for one every 2 minutes.
+It needs 60 seconds of active time since the last pageview or dwell event.
+It also needs at least one scroll, click, keydown, or copy in that span.
+Pointer movement alone does not count.
+The summary counts visible, active, idle, and hidden seconds.
+It also counts the longest idle stretch.
+It also counts focus, blur, scroll, click, keydown, pointer, and copy.
+An outbound event records one cross-origin click.
+The event carries that link and its host.
+The outbound event also carries the page URL.
+It also carries the referrer and the window width.
+A vitals event records the page URL.
+One number is largest contentful paint.
+The others are cumulative layout shift and interaction to next paint.
+A vitals event posts on `pagehide`, and only when one number is set.
+A number that is not set goes out as 0.
+The referrer and the window width are absent from that event.
+A `data-token` or `data-site-token` attribute sets a token.
+Every event then carries that token.
+None of the three page shells sets either attribute.
+`data-errors="true"` on `antics.js` sends those error reports.
+An error report carries the kind, the message, and the source path.
+The report also carries the line, the column, and the page URL.
+The kind is `error` or `unhandledrejection`.
+Message and source path each stop at 160 characters.
+The script posts at most five error reports for each load of the script.
+A later pageview in that load does not reset the cap.
+An error event with no message sends `unknown`.
+An unhandled rejection sends the message of its reason.
+A reason with no message goes out as text.
+An empty reason sends `unhandledrejection`.
+An unhandled rejection sends an empty source path, line 0, and column 0.
+The page catches an error raised while formatting.
+It shows that error in the status line.
+The script does not redact a message.
+It sends the first 160 characters of an uncaught one as written.
+Antics sends nothing when `navigator.globalPrivacyControl` is true.
+A page that sets `window.__anticsOptOut` to true also sends nothing.
+Both switches cover every send, error reports included.
 `script-src` includes `'wasm-unsafe-eval'` because Chromium will not compile WebAssembly under a policy that lacks it.
 That keyword does not allow `eval` of JavaScript. The page uses no inline script, and styles live in `app.css`.
 
@@ -102,12 +152,16 @@ Serve `web/dist/` as static files over HTTPS from the target host.
 Send the headers in `_headers` (Cloudflare Pages reads that file) or the nginx snippet.
 GitHub Pages serves the files from the artifact and applies the policy in the meta tag. It does not read `_headers`.
 Set the `Content-Type` header for `.wasm` files to `application/wasm`.
-Keep scripts and fonts off third-party hosts, and omit accounts, form endpoints, and analytics.
+Keep scripts and fonts off third-party hosts, and omit accounts and form endpoints.
+The built page already loads the Antics script described above.
+Do not add another analytics host.
 Relative links and a directory-scoped service worker allow serving `web/dist/` from a subpath.
 
-`.github/workflows/pages.yml` builds and verifies this directory on pull requests and deploys it on pushes to `develop` and `main`.
+`.github/workflows/pages.yml` builds and verifies this directory on pull requests and on pushes to `develop` and `main`.
+Only a push to `main` or a manual run on `main` deploys it.
 `main` is the branch the other workflows treat as the release branch.
-`develop` is included because that is where this page is maintained before it is merged.
+A push to `develop` builds and verifies the bundle without deploying.
+So `develop` cannot overwrite a release.
 Deployment uses `cloudflare/wrangler-action` with repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` targeting Cloudflare Pages project `snapper-app` (`--branch=main`).
 For the hostname `app.snapper.turtletech.us`, the custom domain is attached to `snapper-app` with a proxied DNS CNAME pointing at `snapper-app.pages.dev`.
 The build also writes that hostname into `web/dist/CNAME`.

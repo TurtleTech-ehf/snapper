@@ -42,6 +42,10 @@ mod latex_section_short_title;
 mod latex_tikz_pgf_envs;
 #[path = "latex_verbatim_envs.rs"]
 mod latex_verbatim_envs;
+#[path = "line_start_guard.rs"]
+mod line_start_guard;
+#[path = "line_start_props.rs"]
+mod line_start_props;
 #[path = "locale_caption.rs"]
 mod locale_caption;
 #[path = "md_atx_heading_indent.rs"]
