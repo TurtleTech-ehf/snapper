@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.13.4 - 2026-12-20
+
+### Fixed
+
+- Keep a line-start word on the previous line when reflowing (`9ff0e88e`).
+- Point the Documentation hero button at `/docs/` and make it reload the page (`966578c0`).
+- Enable Antics client error tracking on the site (`77c5dbfc`).
+
 ## 0.13.3 - 2026-12-20
 
 ### Security & Fixed

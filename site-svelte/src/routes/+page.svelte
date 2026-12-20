@@ -86,7 +86,7 @@
       lines: [
         { text: '# .pre-commit-config.yaml', type: 'comment' as const },
         { text: '- repo: https://github.com/TurtleTech-ehf/snapper', type: 'flag' as const },
-        { text: '  rev: v0.13.3', type: 'flag' as const },
+        { text: '  rev: v0.13.4', type: 'flag' as const },
         { text: '  hooks:', type: 'flag' as const },
         { text: '    - id: snapper', type: 'flag' as const },
       ],
