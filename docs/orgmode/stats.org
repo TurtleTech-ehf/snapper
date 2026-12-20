@@ -9,6 +9,9 @@ Machine-readable snapshot (including longitudinal history): [[https://snapper.tu
 .. note::
 
    **Privacy guarantee**: ``snapper`` contains **zero** runtime telemetry and never phones home. All figures below come exclusively from public package registries (crates.io, PyPI), GitHub Releases, and cookieless Antics documentation aggregates.
+   The static browser app and the home site also load cookieless Antics.
+   Both of those pages send pageviews and script error reports.
+   No figure on this page counts an error report.
 
 .. list-table:: Adoption Summary
    :header-rows: 1
