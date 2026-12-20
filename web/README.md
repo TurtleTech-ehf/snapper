@@ -112,7 +112,9 @@ Serve `web/dist/` as static files over HTTPS from the target host.
 Send the headers in `_headers` (Cloudflare Pages reads that file) or the nginx snippet.
 GitHub Pages serves the files from the artifact and applies the policy in the meta tag. It does not read `_headers`.
 Set the `Content-Type` header for `.wasm` files to `application/wasm`.
-Keep scripts and fonts off third-party hosts, and omit accounts, form endpoints, and analytics.
+Keep scripts and fonts off third-party hosts, and omit accounts and form endpoints.
+The built page already loads the Antics script described above.
+Do not add another analytics host.
 Relative links and a directory-scoped service worker allow serving `web/dist/` from a subpath.
 
 `.github/workflows/pages.yml` builds and verifies this directory on pull requests and deploys it on pushes to `develop` and `main`.
