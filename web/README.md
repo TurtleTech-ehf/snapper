@@ -80,7 +80,17 @@ frame-src 'none'
 
 `connect-src 'self'` allows the wasm-bindgen glue to load its `.wasm` file, and it allows neural mode to load the model.
 Those requests are GETs of files produced by the build.
-`https://antics-api.turtletech.us` is allowed in `script-src` and `connect-src` for cookieless first-party pageview telemetry; formatted text is never sent.
+`https://antics-api.turtletech.us` is allowed in `script-src`.
+`connect-src` allows that host for cookieless first-party telemetry.
+The telemetry includes pageviews and script error reports.
+The same script also posts leave, dwell, outbound, and vitals events.
+`data-errors="true"` on `antics.js` sends those error reports.
+An error report carries the kind, the message, and the source path.
+The report also carries the line, the column, and the page URL.
+The kind is `error` or `unhandledrejection`.
+Message and source path each stop at 160 characters.
+The script posts at most five error reports.
+Formatted text is never sent.
 `script-src` includes `'wasm-unsafe-eval'` because Chromium will not compile WebAssembly under a policy that lacks it.
 That keyword does not allow `eval` of JavaScript. The page uses no inline script, and styles live in `app.css`.
 
