@@ -838,7 +838,6 @@ fn markdown_glued_begin_stays_in_the_paragraph() {
     );
 }
 
-
 /// A begin glued to the previous byte stays on that line.
 ///
 /// `n` then `\begin{n}` has no space. A new line there starts an
@@ -859,7 +858,6 @@ fn latex_glued_begin_stays_on_its_line() {
         "out={kept:?}"
     );
 }
-
 
 /// A bare line feed beside a CRLF pair keeps its own bytes.
 ///
@@ -925,8 +923,24 @@ fn typst_backslash_before_a_curly_quote_does_not_panic() {
     assert_eq!(out, input, "out={out:?}");
 }
 
-
-
+/// Shape e is this unit at width 72. Each line stays inside the width,
+/// and a second pass keeps the bytes.
+#[test]
+fn apostrophe_unit_wraps_inside_the_width() {
+    let input = "'d'A ".repeat(400);
+    let cfg = FormatConfig {
+        format: Format::Plaintext,
+        max_width: 72,
+        ..Default::default()
+    }
+    .without_safety_backstops();
+    let out = format_text(&input, &cfg).unwrap();
+    let again = format_text(&out, &cfg).unwrap();
+    assert_eq!(again, out);
+    for line in out.lines() {
+        assert!(line.chars().count() <= 72, "{line}");
+    }
+}
 
 /// A tab after an Org bullet is the item gap.
 ///

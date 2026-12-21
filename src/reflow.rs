@@ -868,6 +868,37 @@ fn displayed_first_word<'a>(
     }
 }
 
+/// True when the line formed by `words` opens a block.
+///
+/// A letter, digit, or apostrophe cannot grow into a block start when
+/// later words are joined with spaces, so that line does not build the
+/// whole tail. Shape `e` is `'d'A ` repeated; joining every suffix is
+/// quadratic. A marker (`-`, `[`, `#`, `\`) still joins, because the
+/// rest of the line can open or close the construct.
+fn joined_opens_block(words: &[&str], format: Format) -> bool {
+    if format == Format::Plaintext || words.is_empty() {
+        return false;
+    }
+    let first = words[0];
+    let opened = line_opens_block(format, first);
+    if words.len() > 1 && !later_words_can_change_block(first) {
+        return opened;
+    }
+    if words.len() == 1 {
+        return opened;
+    }
+    let candidate = words.join(" ");
+    line_opens_block(format, &candidate)
+}
+
+/// Later words change a block decision only for a marker-like first byte.
+fn later_words_can_change_block(first: &str) -> bool {
+    let Some(&byte) = first.as_bytes().first() else {
+        return false;
+    };
+    !byte.is_ascii_alphanumeric() && byte != b'\'' && byte != b'"'
+}
+
 /// Skip a cut that would make the next line open a new block. Markdown
 /// usually escapes instead; skip-cut still wins when `\` would corrupt
 /// an inline token (autolink, link, code, math).
@@ -878,8 +909,7 @@ fn skip_block_opening_cut(
     format: Format,
 ) -> usize {
     while break_at < words.len() && break_at > start {
-        let candidate = words[break_at..].join(" ");
-        if !line_opens_block(format, &candidate) {
+        if !joined_opens_block(&words[break_at..], format) {
             break;
         }
         if format == Format::Markdown && !escape_would_corrupt_inline(words[break_at]) {
@@ -1444,9 +1474,15 @@ fn wrap_atomic_words(
         let mut end = start;
         let mut line_len = prefix_width;
         while end < words.len() {
-            let rest = words[end..].join(" ");
-            let displayed =
-                displayed_first_word(words[end], may_escape && end == start, &rest, format);
+            // The joined tail is only read when this word would be escaped.
+            // Joining it on every word is quadratic in the paragraph
+            // (`'d'A ` repeated).
+            let displayed = if may_escape && end == start {
+                let rest = words[end..].join(" ");
+                displayed_first_word(words[end], true, &rest, format)
+            } else {
+                Cow::Borrowed(words[end])
+            };
             let wlen = displayed.chars().count();
             let next_len = if end == start {
                 line_len + wlen
@@ -1867,6 +1903,29 @@ mod tests {
         let regions = vec![Region::Prose(input.to_string())];
         let config = ReflowConfig::default();
         reflow(&regions, &UnicodeSentenceSplitter::new(), &config)
+    }
+
+    #[test]
+    fn block_decision_matches_the_joined_line() {
+        let samples: &[(&[&str], Format)] = &[
+            (&["'d'A", "next"], Format::Plaintext),
+            (&["'d'A", "next"], Format::Org),
+            (&["Hello", "there"], Format::Markdown),
+            (&["-", "item"], Format::Markdown),
+            (&["-", "item"], Format::Org),
+            (&["[[link]]", "more"], Format::Org),
+            (&["1.", "Next"], Format::Org),
+            (&["===", "title"], Format::Rst),
+            (&["[^a]:", "body"], Format::Markdown),
+            (&[">", "quote"], Format::Markdown),
+            (&["\\begin{equation}"], Format::Latex),
+        ];
+        for (words, format) in samples {
+            let joined = words.join(" ");
+            let slow = line_opens_block(*format, &joined);
+            let fast = joined_opens_block(words, *format);
+            assert_eq!(fast, slow, "{format:?} {words:?} joined={joined:?}");
+        }
     }
 
     #[test]
