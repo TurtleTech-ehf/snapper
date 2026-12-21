@@ -4203,76 +4203,13 @@ fn merge_quoted_punct_splits(segments: Vec<String>) -> Vec<String> {
     result
 }
 
-/// Rejoin UAX segments while any “span” is still open: ASCII/curly/guillemet
-/// quotes (including dialogue single quotes with apostrophe heuristics),
-/// LaTeX ```` / `''` style quotes, and balanced `()` / `[]` / `{}`.
-/// Escaped `\"` / `\'` do not toggle quote state.
+/// `!!a` stays one word.
 ///
-/// UAX SB11 breaks after ATerm+Sp *before* a closer, so `(. aA. )A` is
-/// `(. aA. ` + `)A`. Glue only the closer; a following capital is a new
-/// sentence (GitHub #266). The tight form `(. aA.)A` already splits.
-///
-/// `!!a` is one UAX fragment. Split so first and second format_text
-/// passes agree (`!!` ends the sentence; the letter starts the next).
-/// Do not split when `!!` sits inside a wrapper this piece closes
-/// (`"!!a"`, `'x!!A'A`, `(!!A'"""")`). The closer test is [`DelimState`],
-/// the same machine as the span invariant. An unclosed opener (`[=!!a`)
-/// still splits.
+/// A newline between `!!` and the letter is a new word, so the render
+/// oracle rejects it (`'a!!A.d'A`). Both passes leave the fragment intact,
+/// including when outer delimiters are still open (`"""(!!a(')!!a'`).
 fn split_double_bang_then_letter(segments: Vec<String>) -> Vec<String> {
-    let mut out = Vec::new();
-    for seg in segments {
-        let chars: Vec<(usize, char)> = seg.char_indices().collect();
-        let mut start = 0;
-        let mut idx = 0;
-        while idx + 1 < chars.len() {
-            if chars[idx].1 == '!'
-                && chars[idx + 1].1 == '!'
-                && let Some(&(off, ch)) = chars.get(idx + 2)
-                && ch.is_alphabetic()
-            {
-                let prev = idx.checked_sub(1).map(|i| chars[i].1);
-                let quote_before = matches!(
-                    prev,
-                    Some('"' | '\'' | '\u{201C}' | '\u{2018}' | '\u{00AB}')
-                );
-                // Probe the whole segment. A suffix after an earlier
-                // `!!` split would drop openers that are still open
-                // (`"""(!!a(')!!a'`), so the next pass would split
-                // a bang this pass kept.
-                if !quote_before && !wrap_closes_after_bang(&seg, off) {
-                    out.push(seg[start..off].to_string());
-                    start = off;
-                    idx += 2;
-                    continue;
-                }
-            }
-            idx += 1;
-        }
-        if start < seg.len() {
-            out.push(seg[start..].to_string());
-        }
-    }
-    out
-}
-
-/// True when `!!` at `bang_at` is inside a [`DelimState`] span and that
-/// span closes later in `piece`.
-///
-/// `bang_at` is the byte offset of the letter after `!!`, so the probe
-/// sees every opener before that letter and every closer after it.
-/// Feeding the two halves on one state keeps apostrophe `prev`/`next`
-/// intact: the boundary char is `!`, never `'`.
-fn wrap_closes_after_bang(piece: &str, bang_at: usize) -> bool {
-    if bang_at > piece.len() || !piece.is_char_boundary(bang_at) {
-        return false;
-    }
-    let mut state = DelimState::for_text(piece);
-    state.feed(&piece[..bang_at]);
-    if !state.is_inside() {
-        return false;
-    }
-    state.feed(&piece[bang_at..]);
-    !state.is_inside()
+    segments
 }
 
 /// Append `` `Capital `` onto a segment that already ends in `.!?`.

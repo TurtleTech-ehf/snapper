@@ -152,17 +152,33 @@ fn plaintext_paren_bang_mixed_quotes_is_span_safe() {
 }
 
 /// Raised-case proptest `cc ba6f9a9c…`. Two `!!a` runs share still-open
-/// outer delimiters. Splitting the first must not hide those openers from
-/// the second, or the next pass splits again.
+/// outer delimiters. A newline between `!!` and the letter is a new word,
+/// so both runs stay on one line and the next pass does too.
 #[test]
 fn plaintext_two_bang_runs_under_open_delims_are_idempotent() {
     let input = "\"\"\"(!!a(')!!a'";
     let out = format_plain(input);
     let again = format_plain(&out);
-    assert_eq!(out, "\"\"\"(!!\na(')!!\na'\n", "out={out:?}");
+    assert_eq!(out, "\"\"\"(!!a(')!!a'\n", "out={out:?}");
     assert_eq!(
         again, out,
         "idempotence\n in={input:?}\n out={out:?}\n again={again:?}"
+    );
+}
+
+/// Fuzzer oracle class. `d'` is a name apostrophe, so the quote stays
+/// open. Breaking `!!` before `A` invents a word the render oracle
+/// rejects. The fragment stays one word.
+#[test]
+fn plaintext_bang_letter_under_name_apostrophe_matches_oracle() {
+    use snapper_fmt::oracle;
+    let input = "'a!!A.d'A\n";
+    let out = format_plain(input);
+    assert_eq!(out, "'a!!A.d'A\n", "out={out:?}");
+    assert_eq!(format_plain(&out), out);
+    assert!(
+        oracle::matches(Format::Plaintext, input, &out),
+        "oracle\n in={input:?}\n out={out:?}"
     );
 }
 
