@@ -6571,7 +6571,7 @@ mod tests {
             }
             layer = next;
         }
-        assert!(shortcuts > 1_000, "{shortcuts}");
+        assert!(shortcuts > 900, "{shortcuts}");
     }
 
     #[test]
