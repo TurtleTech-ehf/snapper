@@ -912,6 +912,30 @@ fn org_width_forty_false_strike_is_idempotent() {
     assert!(oracle::matches(Format::Org, input, &out), "out={out:?}");
 }
 
+/// A real Org strike can sit on both sides of a kept newline.
+///
+/// The closer has a space after it, so the span is one word once the
+/// newline is read as a space. Width 40 must keep that word whole.
+#[test]
+fn org_width_forty_real_strike_across_a_newline_is_idempotent() {
+    let input = "on't '+kept today and several extra words.\nmore+ next";
+    let cfg = FormatConfig {
+        format: Format::Org,
+        max_width: 40,
+        ..Default::default()
+    }
+    .without_safety_backstops();
+    let out = format_text(input, &cfg).unwrap();
+    let again = format_text(&out, &cfg).unwrap();
+    assert_eq!(again, out, "out={out:?}");
+    assert!(
+        out.lines()
+            .any(|line| line.contains("+kept today and several extra words. more+")),
+        "the span stays on one line, got:\n{out}"
+    );
+    assert!(oracle::matches(Format::Org, input, &out), "out={out:?}");
+}
+
 /// A backslash before a curly quote is one escape, not two bytes.
 ///
 /// U+201D is three bytes. Skipping two of them lands inside the

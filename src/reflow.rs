@@ -552,6 +552,23 @@ fn wrap_prose(
     wrap_atomic_words(sentence, max_width, clause_breaks, format, layout).join("\n")
 }
 
+/// The sentence with each newline read as a space, when that shows a span.
+///
+/// A newline that stays inside one sentence hides an Org emphasis span,
+/// because the span pattern cannot cross it. The wrap then writes a
+/// space, and the next call sees the span. The two calls disagree on
+/// the words. A sentence whose spans do not change keeps its bytes, so
+/// a strike whose closer has no border is left alone.
+fn newlines_as_spaces(text: &str, format: Format) -> Option<String> {
+    if format != Format::Org || !text.contains('\n') {
+        return None;
+    }
+    let flat = text.replace('\n', " ");
+    let same = atomic_inline_spans_in_format(&flat, Some(format))
+        == atomic_inline_spans_in_format(text, Some(format));
+    (!same).then_some(flat)
+}
+
 /// Whitespace words with links, images, inline code, autolinks, math, and
 /// Org `[[...]]` kept whole (internal spaces do not split). Adjacent
 /// non-space text glues to a token so `foo[a](b)bar` is one word.
@@ -1419,6 +1436,8 @@ fn keep_word_after_rst_literal(
 /// followed by whitespace. A sentence with no such mark stays one line.
 /// Hang and interrupt handling match the `max_width` wrap path.
 fn break_at_clause_punct(text: &str, format: Format, layout: WrapLayout<'_>) -> Vec<String> {
+    let flat = newlines_as_spaces(text, format);
+    let text = flat.as_deref().unwrap_or(text);
     let words = split_atomic_words(text, format);
     if words.is_empty() {
         return Vec::new();
@@ -1468,6 +1487,8 @@ fn wrap_atomic_words(
     format: Format,
     layout: WrapLayout<'_>,
 ) -> Vec<String> {
+    let flat = newlines_as_spaces(text, format);
+    let text = flat.as_deref().unwrap_or(text);
     let words = split_atomic_words(text, format);
     if words.is_empty() {
         return Vec::new();
@@ -1953,6 +1974,18 @@ mod tests {
             let fast = joined_opens_block(words, *format);
             assert_eq!(fast, slow, "{format:?} {words:?} joined={joined:?}");
         }
+    }
+
+    #[test]
+    fn a_real_org_span_hidden_by_a_newline_reads_as_a_space() {
+        let text = "See +kept today and several extra words.\nmore+ next";
+        let expected = text.replace('\n', " ");
+        let flat = newlines_as_spaces(text, Format::Org);
+        assert_eq!(flat.as_deref(), Some(expected.as_str()));
+        let hidden = "on't '+it's d'Artagnan today.\nit's \"+it's";
+        assert!(newlines_as_spaces(hidden, Format::Org).is_none());
+        assert!(newlines_as_spaces(text, Format::Markdown).is_none());
+        assert!(newlines_as_spaces("one.\ntwo three", Format::Org).is_none());
     }
 
     #[test]
