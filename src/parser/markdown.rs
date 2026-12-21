@@ -721,6 +721,16 @@ fn append_piece(
     regions: &mut Vec<SpannedRegion>,
 ) {
     let piece = &line.text[piece_from..];
+    // A line whose first non-space is `:` is a definition. A space
+    // before it turns that definition into a paragraph.
+    let keep_def = piece_from == 0
+        && join_space
+        && !acc.text.is_empty()
+        && crate::line_start::markdown_definition_line(line.text);
+    if keep_def {
+        acc.text.push('\n');
+    }
+    let join_space = join_space && !keep_def;
     if let Some((content_end, hard_at)) = hard_break_rel(piece) {
         let raw = &piece[..content_end];
         let trimmed = raw.trim_start();

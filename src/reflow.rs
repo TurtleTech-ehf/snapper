@@ -1452,7 +1452,10 @@ fn cut_before_newline_that_opens_block(
             continue;
         }
         let left = words[start..at].join(" ");
-        if crate::line_start::space_join_opens_block(format, &left, next) {
+        // A Markdown definition starts with `:`. A wrap must not pull
+        // that word onto the line above.
+        let definition = format == Format::Markdown && next.starts_with(':');
+        if definition || crate::line_start::space_join_opens_block(format, &left, next) {
             return at;
         }
     }

@@ -264,6 +264,19 @@ pub(crate) fn space_join_opens_block(format: Format, prose: &str, next_line: &st
     classify_line_start(format, &joined).is_some()
 }
 
+/// A Markdown line whose first non-space is `:`.
+///
+/// Pulldown reads that line as a definition when a paragraph sits above
+/// it. At most three leading spaces count. Four spaces are a code block.
+pub(crate) fn markdown_definition_line(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && i < 3 && bytes[i] == b' ' {
+        i += 1;
+    }
+    bytes.get(i) == Some(&b':')
+}
+
 /// True when each output token that opens a construct opened that
 /// construct in `original`.
 ///

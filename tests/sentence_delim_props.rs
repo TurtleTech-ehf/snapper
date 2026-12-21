@@ -449,6 +449,48 @@ fn assert_idempotent_oracle(format: Format, input: &str) -> String {
     out
 }
 
+/// A Markdown line that starts with `:` is a definition.
+/// Joining it to the line above with a space makes one paragraph.
+#[test]
+fn markdown_definition_marker_stays_on_its_line() {
+    use snapper_fmt::oracle;
+    let cases = [
+        ":PROPERTIES:\n:ID: bg-section\n",
+        "Term\n: definition stays.\n",
+    ];
+    for input in cases {
+        for width in [0usize, 40, 80] {
+            for clause_breaks in [false, true] {
+                let cfg = FormatConfig {
+                    format: Format::Markdown,
+                    max_width: width,
+                    clause_breaks,
+                    ..Default::default()
+                }
+                .without_safety_backstops();
+                let out = format_text(input, &cfg).unwrap();
+                assert_eq!(format_text(&out, &cfg).unwrap(), out);
+                assert!(
+                    oracle::matches(Format::Markdown, input, &out),
+                    "w={width} clause={clause_breaks} out={out:?}"
+                );
+                if !clause_breaks {
+                    assert_eq!(out, input, "w={width} out={out:?}");
+                }
+            }
+        }
+    }
+    let wrapped = "This line is\nwrapped prose.\n";
+    let cfg = FormatConfig {
+        format: Format::Markdown,
+        ..Default::default()
+    }
+    .without_safety_backstops();
+    let out = format_text(wrapped, &cfg).unwrap();
+    assert_eq!(out, "This line is wrapped prose.\n", "out={out:?}");
+    assert!(oracle::matches(Format::Markdown, wrapped, &out));
+}
+
 /// A bare `-` is not a Typst or AsciiDoc list. Joining the next line with
 /// a space makes `- %`, which is a list. The newline stays, including
 /// when a wrap or a clause break would otherwise join the two words.
