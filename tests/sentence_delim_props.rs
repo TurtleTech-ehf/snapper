@@ -21,6 +21,49 @@ fn plaintext_cfg() -> FormatConfig {
     .without_safety_backstops()
 }
 
+/// Proptest seed `cc 5f357a3a…` (`PROPTEST_CASES=20000`,
+/// `PROPTEST_RNG_SEED=20261220`). Shrunk input is 14 characters.
+///
+/// A period is not an Org pre-character, so the `~` is not code. A
+/// newline is a pre-character. Breaking before that `~` makes the next
+/// pass read `~…~` as code, hide the `[`, and split before the leftover
+/// ticks. The period stays on the same line.
+#[test]
+fn plaintext_period_tilde_backtick_run_is_idempotent() {
+    let input: String = [
+        '.', '~', '`', 'A', '`', '[', ' ', '0', '~', '.', '`', '`', ' ', '`',
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(input.chars().count(), 14);
+    let out = format_plain(&input);
+    let again = format_plain(&out);
+    assert_eq!(
+        out, ".~`A`[ 0~.`` `\n",
+        "must not break before a tilde the newline would arm\n out={out:?}"
+    );
+    assert_eq!(
+        again, out,
+        "idempotence\n in={input:?}\n out={out:?}\n again={again:?}"
+    );
+    // A tilde that already follows a space is code on the first pass.
+    // The sentence break before it stays.
+    let spaced = "End. ~Code~ Next.";
+    let spaced_out = format_plain(spaced);
+    assert_eq!(spaced_out, "End.\n~Code~ Next.\n", "out={spaced_out:?}");
+    assert_eq!(format_plain(&spaced_out), spaced_out);
+    // The closing `~` sits inside a shortcut-reference placeholder, so
+    // the arming check has to use the original text.
+    let sibling: String = [
+        '.', '~', '`', 'A', '`', '[', '~', '.', '`', '`', ' ', '`', ']',
+    ]
+    .into_iter()
+    .collect();
+    let sibling_out = format_plain(&sibling);
+    assert_eq!(sibling_out, ".~`A`[~.`` `]\n", "out={sibling_out:?}");
+    assert_eq!(format_plain(&sibling_out), sibling_out);
+}
+
 /// PR #52 CI seed: period before backticks, then quote-backtick.
 /// Markup closer-split must not invent a newline inside a DelimState span.
 #[test]

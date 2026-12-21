@@ -3356,6 +3356,10 @@ impl SentenceSplitter for UnicodeSentenceSplitter {
         // as `^{}` therefore looks like a sentence start (`".["]^{}a`).
         // A token after whitespace still starts a sentence (`End. *Bold*`).
         let raw_segments = merge_attached_placeholder_breaks(&protected, raw_segments);
+        // A newline is an Org pre-character and a period is not. Keep a
+        // break that would arm `~` / `=` only on the next pass.
+        let raw_segments =
+            merge_breaks_that_arm_org_spans(&protected, &placeholders, text, raw_segments);
 
         if raw_segments.is_empty() {
             return vec![text.to_string()];
@@ -3539,6 +3543,180 @@ fn continuation_opens_sentence(after_placeholder: &str) -> bool {
         return true;
     }
     starts_sentence_after_closers(trimmed)
+}
+
+/// Drop a UAX break that exists only because the next pass would see a newline.
+///
+/// Org `~code~` / `=verbatim=` arm when the marker follows a pre character
+/// (whitespace or `('"{`). A period is not in that class, so `.~a~` is
+/// ordinary prose on this pass. UAX still breaks after the period when the
+/// next letter is uppercase. The newline is a pre character, so the next
+/// pass reads `~a~` as code and hides the brackets the span swallowed.
+/// `.~`A`[ 0~.`` ` then splits before the leftover ticks. Keep the period
+/// on the same line. A marker that already follows a pre character is
+/// already code (`End. ~Code~ Next.`) and the break stays.
+///
+/// The closer search is the same `find_org_paired_span` the protector uses.
+/// A hit is reused for later breaks that sit before that closer, and a
+/// newline-free suffix with no closer is not scanned again.
+fn merge_breaks_that_arm_org_spans<'a>(
+    protected: &'a str,
+    placeholders: &[String],
+    original: &str,
+    segments: Vec<&'a str>,
+) -> Vec<&'a str> {
+    if segments.len() < 2 {
+        return segments;
+    }
+    const PRE: &str = " \t\n('\"{";
+    let mut tilde_hit: Option<(usize, usize)> = None;
+    let mut tilde_dead_at: Option<usize> = None;
+    let mut eq_hit: Option<(usize, usize)> = None;
+    let mut eq_dead_at: Option<usize> = None;
+    let mut p_cursor = 0usize;
+    let mut o_cursor = 0usize;
+    let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(segments.len());
+    for seg in segments {
+        let start = byte_offset(protected, seg);
+        let end = start + seg.len();
+        advance_protected(protected, placeholders, &mut p_cursor, &mut o_cursor, start);
+        let orig_at = o_cursor;
+        let prev_ok = original[..orig_at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| !PRE.contains(c));
+        let would = org_newline_would_arm(
+            original,
+            orig_at,
+            &mut tilde_hit,
+            &mut tilde_dead_at,
+            &mut eq_hit,
+            &mut eq_dead_at,
+        );
+        if prev_ok
+            && would
+            && let Some(prev) = ranges.last_mut()
+            && prev.1 == start
+        {
+            prev.1 = end;
+            continue;
+        }
+        ranges.push((start, end));
+    }
+    ranges.into_iter().map(|(s, e)| &protected[s..e]).collect()
+}
+
+/// Walk `protected` from `p` to `target`, keeping `o` on the matching
+/// original byte. A placeholder stores the protected text it replaced,
+/// including nested `\x00PHn\x00` marks, so its original width is the
+/// expanded length.
+fn advance_protected(
+    protected: &str,
+    placeholders: &[String],
+    p: &mut usize,
+    o: &mut usize,
+    target: usize,
+) {
+    while *p < target {
+        if let Some((idx, len)) = placeholder_at(protected, *p) {
+            if *p + len > target {
+                break;
+            }
+            *o += expanded_len(&placeholders[idx], placeholders);
+            *p += len;
+            continue;
+        }
+        let Some(ch) = protected[*p..].chars().next() else {
+            break;
+        };
+        let n = ch.len_utf8();
+        if *p + n > target {
+            break;
+        }
+        *o += n;
+        *p += n;
+    }
+}
+
+fn placeholder_at(text: &str, at: usize) -> Option<(usize, usize)> {
+    if text.as_bytes().get(at) != Some(&0) {
+        return None;
+    }
+    let rest = text.get(at + 1..)?.strip_prefix("PH")?;
+    let nul = rest.find('\x00')?;
+    if nul == 0 || !rest[..nul].bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let idx: usize = rest[..nul].parse().ok()?;
+    Some((idx, 1 + 2 + nul + 1))
+}
+
+fn expanded_len(text: &str, placeholders: &[String]) -> usize {
+    let mut i = 0usize;
+    let mut n = 0usize;
+    while i < text.len() {
+        if let Some((idx, len)) = placeholder_at(text, i) {
+            n += expanded_len(&placeholders[idx], placeholders);
+            i += len;
+            continue;
+        }
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
+        n += ch.len_utf8();
+        i += ch.len_utf8();
+    }
+    n
+}
+
+fn org_newline_would_arm(
+    original: &str,
+    at: usize,
+    tilde_hit: &mut Option<(usize, usize)>,
+    tilde_dead_at: &mut Option<usize>,
+    eq_hit: &mut Option<(usize, usize)>,
+    eq_dead_at: &mut Option<usize>,
+) -> bool {
+    let marker = match original.as_bytes().get(at) {
+        Some(b'~') => '~',
+        Some(b'=') => '=',
+        _ => return false,
+    };
+    let (hit, dead) = if marker == '~' {
+        (tilde_hit, tilde_dead_at)
+    } else {
+        (eq_hit, eq_dead_at)
+    };
+    if dead.is_some_and(|from| at >= from) {
+        return false;
+    }
+    if let Some(&(limit, closer)) = hit.as_ref()
+        && at < limit
+        && at + marker.len_utf8() < closer
+        && org_opener_interior(original, at, marker)
+    {
+        return true;
+    }
+    let Some(rel_end) = find_org_paired_span(&original[at..], 0, marker) else {
+        let interior = org_opener_interior(original, at, marker);
+        if interior && !original[at..].contains('\n') {
+            *dead = Some(at);
+        }
+        return false;
+    };
+    let closer = at + rel_end;
+    // Later breaks before this closer share it. `limit` is the closer
+    // byte so a break that lands on the closer itself probes again.
+    *hit = Some((closer - marker.len_utf8(), closer));
+    true
+}
+
+fn org_opener_interior(text: &str, at: usize, marker: char) -> bool {
+    let after = at + marker.len_utf8();
+    text[after..]
+        .chars()
+        .next()
+        .is_some_and(|c| !c.is_whitespace())
 }
 
 /// UAX SB8 refuses a break after ATerm when the next letter is lowercase.
