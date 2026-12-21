@@ -449,6 +449,35 @@ fn assert_idempotent_oracle(format: Format, input: &str) -> String {
     out
 }
 
+/// A list item that ends with one space splits, then hangs the rest.
+/// The space is not a hard break. The second pass must keep the same bytes.
+#[test]
+fn list_item_trailing_space_is_idempotent() {
+    use snapper_fmt::oracle;
+    let input = "- Alpha. Beta \n";
+    for format in [Format::Markdown, Format::Org] {
+        let cfg = FormatConfig {
+            format,
+            ..Default::default()
+        }
+        .without_safety_backstops();
+        let out = format_text(input, &cfg).unwrap();
+        assert_eq!(
+            format_text(&out, &cfg).unwrap(),
+            out,
+            "{format:?} out={out:?}"
+        );
+        assert!(
+            oracle::matches(format, input, &out),
+            "{format:?} out={out:?}"
+        );
+        assert!(
+            !out.lines().any(|line| line.ends_with(' ')),
+            "{format:?} out={out:?}"
+        );
+    }
+}
+
 /// A Markdown line that starts with `:` is a definition.
 /// Joining it to the line above with a space makes one paragraph.
 #[test]

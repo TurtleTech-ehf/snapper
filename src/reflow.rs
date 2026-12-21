@@ -390,6 +390,10 @@ fn reflow_prose(
     glue_column0_hazard_sentences(&mut sentences, config.format, &hang);
     let nsent = sentences.len();
     for (i, sentence) in sentences.iter().enumerate() {
+        // A space at the end of a sentence becomes a line ending. The next
+        // parse drops that space, so the first pass must not write it.
+        // A mid-line TeX space is put back below when no newline follows.
+        let sentence = sentence.trim_end_matches([' ', '\t']);
         // A Typst comment or hash expression owns its newline. Wrapping
         // after it would be a new region on the next parse.
         let typst_closed = config.format == Format::Typst
@@ -423,18 +427,6 @@ fn reflow_prose(
         }
     }
     if !sentences.is_empty() {
-        // Splitter trims; keep a mid-line TeX ` % comment` space (not newlines).
-        if text.ends_with([' ', '\t']) && !output.ends_with(char::is_whitespace) {
-            let trail: String = text
-                .chars()
-                .rev()
-                .take_while(|c| *c == ' ' || *c == '\t')
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect();
-            output.push_str(&trail);
-        }
         // No forced paragraph break before inline islands (math/code) or
         // tight punctuation structures — those continue the same line.
         let suppress = match regions.get(idx + 1) {
@@ -454,6 +446,26 @@ fn reflow_prose(
             }
             _ => false,
         };
+        // The splitter drops a trailing space. Put it back when the next
+        // bytes are a LaTeX comment on this line (`word %`). A following
+        // newline would make the space a line ending, and the next parse
+        // would drop it (`- Alpha. Beta `).
+        let restore_tex_space = matches!(
+            regions.get(idx + 1),
+            Some(Region::Structure(s))
+                if s.trim_start().starts_with('%') && text.ends_with([' ', '\t'])
+        );
+        if restore_tex_space && !output.ends_with(char::is_whitespace) {
+            let trail: String = text
+                .chars()
+                .rev()
+                .take_while(|c| *c == ' ' || *c == '\t')
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            output.push_str(&trail);
+        }
         if !suppress {
             output.push('\n');
         }
