@@ -890,6 +890,31 @@ fn plaintext_tight_equals_stays_on_its_line() {
     assert_eq!(format_plain(&out), out, "out={out:?}");
 }
 
+/// Org width 40 must not invent a strike and then wrap a different way.
+///
+/// `+it's ... "+it's` has no border after the second plus.
+/// A newline between the pluses hides that. Joining the lines with a
+/// space used to make one atomic word, so the second pass broke earlier.
+#[test]
+fn org_width_forty_false_strike_is_idempotent() {
+    let input = "on't '+it's d'Artagnan today.\nit's \"+it's";
+    let cfg = FormatConfig {
+        format: Format::Org,
+        max_width: 40,
+        ..Default::default()
+    }
+    .without_safety_backstops();
+    let out = format_text(input, &cfg).unwrap();
+    let again = format_text(&out, &cfg).unwrap();
+    assert_eq!(
+        out, "on't '+it's d'Artagnan today. it's\n\"+it's",
+        "out={out:?}"
+    );
+    assert_eq!(again, out, "out={out:?}\nagain={again:?}");
+    assert!(oracle::matches(Format::Org, input, &out), "out={out:?}");
+}
+
+
 
 /// A tab after an Org bullet is the item gap.
 ///

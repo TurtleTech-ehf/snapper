@@ -325,29 +325,85 @@ fn protect_inline_tokens_in_format(
     };
     let after_spans = protect_paired_spans(&after_typst, &mut placeholders);
     let token_regex = inline_token_regex(format);
-    let protected = token_regex.replace_all(&after_spans, |caps: &regex::Captures| {
-        let m = caps.get(0).expect("regex match");
+    let protected = mask_inline_tokens(&after_spans, token_regex, &mut placeholders);
+    // CommonMark `\.` is not a sentence end. Mask it after the other
+    // tokens so a URL or verb span that already swallowed the escape
+    // stays one placeholder.
+    let protected = protect_escaped_terminators(&protected, &mut placeholders);
+    (protected, placeholders)
+}
+
+/// Replace inline-token matches with placeholders.
+///
+/// A `+...+` match whose closer has no Org post-border is left as
+/// prose. The search then starts again at that closer, so a real
+/// strike later on the line is still masked. The border is not part
+/// of the match: consuming it would glue the next word on.
+fn mask_inline_tokens(text: &str, token_regex: &Regex, placeholders: &mut Vec<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    while from < text.len() {
+        let Some(m) = token_regex.find_at(text, from) else {
+            break;
+        };
+        let (start, end) = (m.start(), m.end());
+        if start < from {
+            break;
+        }
+        if !inline_match_is_kept(text, start, end) {
+            let closer = end - 1;
+            out.push_str(&text[from..closer]);
+            from = closer;
+            continue;
+        }
+        out.push_str(&text[from..start]);
         let token = m.as_str();
         // org-element leftover: `$…$` closer must be followed by
         // whitespace / punctuation / open-close paren / `"` `'` / EOL.
         // A letter is leftover prose.
         if token.starts_with('$')
             && !token.starts_with("$$")
-            && !dollar_closer_post_context(
-                after_spans.get(m.end()..).and_then(|s| s.chars().next()),
-            )
+            && !dollar_closer_post_context(text[end..].chars().next())
         {
-            return token.to_string();
+            out.push_str(token);
+            from = end;
+            continue;
         }
         let idx = placeholders.len();
         placeholders.push(token.to_string());
-        format!("\x00PH{idx}\x00")
-    });
-    // CommonMark `\.` is not a sentence end. Mask it after the other
-    // tokens so a URL or verb span that already swallowed the escape
-    // stays one placeholder.
-    let protected = protect_escaped_terminators(&protected, &mut placeholders);
-    (protected, placeholders)
+        out.push_str(&format!("\x00PH{idx}\x00"));
+        from = end;
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
+/// Org strike-through (`+text+`) needs a border after the closer.
+///
+/// The post component is whitespace or `-.,:!?;'")}\[`, or the end
+/// of the text. `+it's "+` fails it: the second plus is followed by
+/// a letter. A width wrap was joining a newline away and then
+/// keeping that run as one word.
+fn org_strike_closer_has_border(text: &str, end: usize) -> bool {
+    match text[end..].chars().next() {
+        None => true,
+        Some(c) if c.is_whitespace() => true,
+        Some('-' | '.' | ',' | ':' | '!' | '?' | ';' | '\'' | '"' | ')' | '}' | '\\' | '[') => true,
+        Some(_) => false,
+    }
+}
+
+/// A strike match is kept only when its closer has a post-border.
+/// Every other inline match is kept.
+fn inline_match_is_kept(text: &str, start: usize, end: usize) -> bool {
+    let Some(token) = text.get(start..end) else {
+        return false;
+    };
+    let bytes = token.as_bytes();
+    if bytes.len() >= 3 && bytes[0] == b'+' && bytes[bytes.len() - 1] == b'+' {
+        return org_strike_closer_has_border(text, end);
+    }
+    true
 }
 
 /// Hide a backslash-escaped `.` `!` or `?` from UAX and the later scans.
@@ -3274,8 +3330,20 @@ pub(crate) fn atomic_inline_spans_in_format(
         let ch = text[i..].chars().next().expect("i is in range");
         i += ch.len_utf8();
     }
-    for m in inline_token_regex(format).find_iter(text) {
+    let token_regex = inline_token_regex(format);
+    let mut from = 0;
+    while from < text.len() {
+        let Some(m) = token_regex.find_at(text, from) else {
+            break;
+        };
         let (ms, me) = (m.start(), m.end());
+        if !inline_match_is_kept(text, ms, me) {
+            // The closer failed its border. Try it as a new opener so
+            // a real strike later on the same line is still found.
+            let closer = me - 1;
+            from = if closer > ms { closer } else { me };
+            continue;
+        }
         // Org `\<src_` / `\<call_` wins over the underline regex `_src_` /
         // `_call_` when `_src_python{...}` is an object (BOL / after
         // whitespace). Keep a regex match only when it wraps the whole
@@ -3283,10 +3351,10 @@ pub(crate) fn atomic_inline_spans_in_format(
         let steals_org = org_src_call_spans
             .iter()
             .any(|&(s, e)| ms < e && me > s && !(ms <= s && me >= e));
-        if steals_org {
-            continue;
+        if !steals_org {
+            spans.push((ms, me));
         }
-        spans.push((ms, me));
+        from = me;
     }
     merge_byte_ranges(spans)
 }
@@ -5797,6 +5865,20 @@ fn is_abbreviation_ending(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_false_org_strike_does_not_swallow_a_later_one() {
+        let text = "+bad \"+good+ next.";
+        let spans = atomic_inline_spans_in_format(text, Some(Format::Org));
+        assert!(
+            spans.iter().any(|&(s, e)| &text[s..e] == "+good+"),
+            "{spans:?}"
+        );
+        assert!(
+            spans.iter().all(|&(s, e)| &text[s..e] != "+bad \"+"),
+            "{spans:?}"
+        );
+    }
 
     #[test]
     fn inline_token_regex_selects_format_specific_emphasis() {
