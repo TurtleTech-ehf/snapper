@@ -760,6 +760,26 @@ fn latex_midline_percent_stays_on_its_line() {
     assert_eq!(kept_out, kept, "out={kept_out:?}");
 }
 
+/// An RST enumerator that shares a line must not become its own line.
+///
+/// `in. 3)` is one paragraph. A sentence break puts `3)` at column 0.
+/// That column is an enumerator. A newline that is already there stays.
+#[test]
+fn rst_inline_enumerator_stays_on_its_line() {
+    let out = assert_idempotent_oracle(Format::Rst, "in. 3) ");
+    assert_eq!(out, "in. 3)", "out={out:?}");
+    let bare = assert_idempotent_oracle(Format::Rst, "in. 3)");
+    assert_eq!(bare, "in. 3)", "out={bare:?}");
+    let more = assert_idempotent_oracle(Format::Rst, "in. 3) more");
+    assert_eq!(more, "in. 3) more", "out={more:?}");
+    let numbered = assert_idempotent_oracle(Format::Rst, "See. 1. Next.");
+    assert_eq!(numbered, "See. 1.\nNext.", "out={numbered:?}");
+    let already = assert_idempotent_oracle(Format::Rst, "in.\n3)\n");
+    assert_eq!(already, "in.\n3)\n", "out={already:?}");
+    let item = assert_idempotent_oracle(Format::Rst, "See.\n1. Next.\n");
+    assert_eq!(item, "See.\n1.\nNext.\n", "out={item:?}");
+}
+
 fn format_plain(input: &str) -> String {
     let mut s = input.to_string();
     if !s.ends_with('\n') {
