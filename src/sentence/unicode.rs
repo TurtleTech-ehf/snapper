@@ -1,5 +1,5 @@
 use regex::Regex;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 /// Matches segments ending with sentence punctuation followed by closing quotes/parens,
 /// where the punctuation is not a true sentence boundary (e.g., `"wow!" and`, `(emphasis!) loudly`).
@@ -3333,10 +3333,15 @@ pub fn restore_inline_tokens(segments: Vec<String>, placeholders: &[String]) -> 
 
 impl SentenceSplitter for UnicodeSentenceSplitter {
     fn split(&self, text: &str) -> Vec<String> {
+        self.split_with_tail(text, "")
+    }
+
+    fn split_with_tail(&self, text: &str, tail: &str) -> Vec<String> {
         let text = text.trim();
         if text.is_empty() {
             return vec![];
         }
+        let tail = cap_probe_tail(tail);
 
         let (protected, placeholders) = self.protect_inline_tokens(text);
 
@@ -3364,7 +3369,7 @@ impl SentenceSplitter for UnicodeSentenceSplitter {
         // sentence, and the abbreviation merge below rejoins `Fig. 3`.
         let expanded = split_before_sentence_starts(&expanded, self.lowercase_starts);
         let refs: Vec<&str> = expanded.iter().map(String::as_str).collect();
-        let merged = self.refine_segments_from_strs(&refs);
+        let merged = self.refine_segments_from_strs(&refs, tail);
         // Reattach while trailing newlines are still on the segments.
         // A `*` after a line break is a bullet, not a closer torn off `.`.
         let merged = reattach_leading_closer_runs(merged);
@@ -3383,10 +3388,10 @@ impl UnicodeSentenceSplitter {
             return segments;
         }
         let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
-        self.refine_segments_from_strs(&refs)
+        self.refine_segments_from_strs(&refs, "")
     }
 
-    fn refine_segments_from_strs(&self, raw_segments: &[&str]) -> Vec<String> {
+    fn refine_segments_from_strs(&self, raw_segments: &[&str], tail: &str) -> Vec<String> {
         let merged = merge_abbreviation_splits(
             raw_segments,
             &self.lang_abbrev_pattern,
@@ -3394,9 +3399,21 @@ impl UnicodeSentenceSplitter {
             self.extra_pattern.as_ref(),
         );
         let merged = merge_quoted_punct_splits(merged);
-        let merged = merge_splits_inside_delimiters(merged);
+        let merged = merge_splits_inside_delimiters(merged, tail);
         split_double_bang_then_letter(merged)
     }
+}
+
+/// The quote probe reads at most [`LOOKAHEAD_RAW_MAX`] bytes past the paragraph.
+fn cap_probe_tail(tail: &str) -> &str {
+    if tail.len() <= LOOKAHEAD_RAW_MAX {
+        return tail;
+    }
+    let mut end = LOOKAHEAD_RAW_MAX;
+    while end > 0 && !tail.is_char_boundary(end) {
+        end -= 1;
+    }
+    &tail[..end]
 }
 
 /// Walk the UAX #29 sentence bounds and merge any trailing non-sentence
@@ -3842,7 +3859,7 @@ fn take_markup_terminal_sentence(
         // GitHub #374: `.` plus a capital looks like a markup sentence end,
         // but the backticks may sit inside a still-open quote/paren span.
         // Same protect + DelimState feed as newlines_respect_delimiter_spans.
-        if markup_head_leaves_delim_span_open(head, format) {
+        if markup_head_leaves_delim_span_open(head, rest, format) {
             return None;
         }
         return Some((head.to_string(), rest.to_string()));
@@ -3971,10 +3988,12 @@ fn strip_md_link_suffix(s: &str) -> &str {
 /// True when `head` still has an open DelimState span after inline tokens
 /// are protected. Used so markup closer-split cannot invent a newline
 /// inside a balanced quote (GitHub #374).
-fn markup_head_leaves_delim_span_open(head: &str, format: Option<Format>) -> bool {
+fn markup_head_leaves_delim_span_open(head: &str, rest: &str, format: Option<Format>) -> bool {
     let (protected, _) = protect_inline_tokens_in_format(head, &[], format);
     let mut state = DelimState::default();
-    state.feed(&protected);
+    // `rest` holds the closer when a name letter sits in `head`
+    // (`'See d'Artagnan today.** Next he left.'`).
+    state.feed_with_tail(&protected, rest);
     state.is_inside()
 }
 
@@ -4094,9 +4113,789 @@ fn glue_tick_capital_after_punct(result: &mut Vec<String>, segment: &str) -> boo
     true
 }
 
-fn merge_splits_inside_delimiters(segments: Vec<String>) -> Vec<String> {
+/// How many bytes after a chunk an apostrophe probe may read.
+///
+/// A quotation rarely reaches past the paragraph, and a probe runs once
+/// per ambiguous apostrophe while a span is open. The cap bounds the cost
+/// of each probe on a long paragraph. A run of whitespace spends one byte
+/// of it, see [`tail_cost`].
+const LOOKAHEAD_TAIL_MAX: usize = 8192;
+
+/// Raw bytes a tail read may cover, however much whitespace is present.
+///
+/// Whitespace is cheap in the budget, so this bounds the bytes a probe
+/// walks and the window it copies. A window with more than seven times
+/// [`LOOKAHEAD_TAIL_MAX`] bytes of surplus whitespace is cut here, and it
+/// can read differently once a rewrite has collapsed that whitespace.
+pub(crate) const LOOKAHEAD_RAW_MAX: usize = LOOKAHEAD_TAIL_MAX * 8;
+
+/// Bytes of budget, counted back from the end of a window, in which a
+/// finished apostrophe still counts as an event.
+///
+/// A window cut by the budget may hide the closer of the quotation that
+/// follows the apostrophe, and a probe that read a little further would
+/// see it. An apostrophe this near the end is treated as a possible
+/// closer, so the name letter stays. The band is counted like the tail,
+/// so a rewrite that collapses whitespace does not move an apostrophe in
+/// or out of it.
+const APOSTROPHE_CUT: usize = 21;
+
+/// What `ch` spends of the lookahead budget.
+///
+/// A wrap, a join and a trim rewrite whitespace and nothing else: a run
+/// of it becomes one space or one newline. A budget in raw bytes would
+/// reach a different word on pass 2, so a closer near the cap
+/// would be seen on one pass and missed on the other. Here a run spends
+/// one byte, on its first char, and every other char spends its UTF-8
+/// width. `after_ws` says whether the char before `ch` is whitespace.
+#[inline]
+fn tail_cost(ch: char, after_ws: bool) -> usize {
+    if ch.is_whitespace() {
+        usize::from(!after_ws)
+    } else {
+        ch.len_utf8()
+    }
+}
+
+/// The char that starts at `at` in `text` and its width in bytes.
+#[inline]
+fn char_at(text: &str, at: usize) -> (char, usize) {
+    let byte = text.as_bytes()[at];
+    if byte < 0x80 {
+        (char::from(byte), 1)
+    } else {
+        let ch = text[at..].chars().next().expect("a char at a boundary");
+        (ch, ch.len_utf8())
+    }
+}
+
+/// Whitespace bytes below U+0080, matching `char::is_whitespace`.
+#[inline]
+fn ascii_ws(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+}
+
+/// Walk on from `end` while the budget lasts.
+///
+/// `content` is what the chars before `end` in the tail have spent and
+/// `after_ws` says whether the char before `end` is whitespace. The walk
+/// stops before the first char that would overspend the budget or cross
+/// `raw_limit`. It returns the new end, the budget spent and whether the
+/// last char is whitespace. A single-byte run is taken in one step: a
+/// whitespace run spends one byte, and every other byte spends one.
+fn extend_tail(
+    text: &str,
+    mut end: usize,
+    mut content: usize,
+    mut after_ws: bool,
+    raw_limit: usize,
+) -> (usize, usize, bool) {
+    let limit = raw_limit.min(text.len());
+    let bytes = text.as_bytes();
+    while end < limit {
+        let byte = bytes[end];
+        if byte < 0x80 {
+            if ascii_ws(byte) {
+                let cost = usize::from(!after_ws);
+                if content + cost > LOOKAHEAD_TAIL_MAX {
+                    break;
+                }
+                content += cost;
+                end += 1;
+                while end < limit && bytes[end] < 0x80 && ascii_ws(bytes[end]) {
+                    end += 1;
+                }
+                after_ws = true;
+            } else {
+                let room = LOOKAHEAD_TAIL_MAX.saturating_sub(content);
+                let raw_room = limit - end;
+                let mut n = 0usize;
+                while n < room && n < raw_room {
+                    let next = bytes[end + n];
+                    if next >= 0x80 || ascii_ws(next) {
+                        break;
+                    }
+                    n += 1;
+                }
+                if n == 0 {
+                    break;
+                }
+                content += n;
+                end += n;
+                after_ws = false;
+            }
+        } else {
+            let (ch, width) = char_at(text, end);
+            let cost = tail_cost(ch, after_ws);
+            if content + cost > LOOKAHEAD_TAIL_MAX || end + width > limit {
+                break;
+            }
+            content += cost;
+            end += width;
+            after_ws = ch.is_whitespace();
+        }
+    }
+    (end, content, after_ws)
+}
+
+/// Budget spent by `text[at..end]`, and whether the last char is whitespace.
+fn spent_through(text: &str, mut at: usize, end: usize, mut after_ws: bool) -> (usize, bool) {
+    let bytes = text.as_bytes();
+    let mut spent = 0usize;
+    while at < end {
+        let byte = bytes[at];
+        if byte < 0x80 {
+            if ascii_ws(byte) {
+                spent += usize::from(!after_ws);
+                at += 1;
+                while at < end && bytes[at] < 0x80 && ascii_ws(bytes[at]) {
+                    at += 1;
+                }
+                after_ws = true;
+            } else {
+                let mut n = 0usize;
+                while at + n < end {
+                    let next = bytes[at + n];
+                    if next >= 0x80 || ascii_ws(next) {
+                        break;
+                    }
+                    n += 1;
+                }
+                spent += n;
+                at += n;
+                after_ws = false;
+            }
+        } else {
+            let (ch, width) = char_at(text, at);
+            spent += tail_cost(ch, after_ws);
+            after_ws = ch.is_whitespace();
+            at += width;
+        }
+    }
+    (spent, after_ws)
+}
+
+/// The longest prefix of `tail` that the budget covers.
+///
+/// `after_ws` says whether the char before the tail is whitespace, so a
+/// run that began before the tail is not counted twice.
+fn capped_tail(after_ws: bool, tail: &str) -> &str {
+    let (end, _, _) = extend_tail(tail, 0, 0, after_ws, LOOKAHEAD_RAW_MAX);
+    &tail[..end]
+}
+
+/// The text that follows a chunk, as far as a probe may read it.
+///
+/// `cut` is true when the cap stopped the window short of more
+/// content. See [`has_content_after`].
+#[derive(Clone, Copy)]
+struct TailView<'a> {
+    text: &'a str,
+    cut: bool,
+}
+
+/// True when text that is not whitespace follows byte `end` of `text`.
+///
+/// The window that ends at `end` is cut when this holds. A window cut
+/// by the cap cannot show every closer, so a name letter keeps its
+/// apostrophe. A window that reaches the end of the text can. Only
+/// content counts, so a trailing newline never changes the answer
+/// between the first pass and the second.
+fn has_content_after(text: &str, end: usize) -> bool {
+    !text[end..].trim_start().is_empty()
+}
+
+/// Closers of `)`, `]`, and `}` in a moving window.
+///
+/// The window is the chunk plus a tail that spends at most
+/// [`LOOKAHEAD_TAIL_MAX`] bytes of budget. Nothing is read until a name
+/// letter asks, and each later ask only reads the bytes the window gained
+/// or left behind.
+struct CloserWindow<'a> {
+    bytes: &'a [u8],
+    start: usize,
+    end: usize,
+    paren: u32,
+    bracket: u32,
+    brace: u32,
+    ready: bool,
+    /// Start of the tail whose cap is cached in [`Self::cap_end`].
+    cap_start: usize,
+    /// End of that cap, on a char boundary.
+    cap_end: usize,
+    /// Budget the chars in the cached tail have spent.
+    cap_content: usize,
+    /// Whether the char before [`Self::cap_start`] is whitespace.
+    cap_start_after_ws: bool,
+    /// Whether the char before [`Self::cap_end`] is whitespace.
+    cap_end_after_ws: bool,
+    cap_ready: bool,
+}
+
+impl<'a> CloserWindow<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            start: 0,
+            end: 0,
+            paren: 0,
+            bracket: 0,
+            brace: 0,
+            ready: false,
+            cap_start: 0,
+            cap_end: 0,
+            cap_content: 0,
+            cap_start_after_ws: false,
+            cap_end_after_ws: false,
+            cap_ready: false,
+        }
+    }
+
+    /// End index of the capped tail that starts at `tail_at` in `full`.
+    ///
+    /// Calls move forward through one paragraph. The first call reads the
+    /// cap. Each later call gives back the budget of the chars that left
+    /// the window and reads the chars that entered it. A call that jumps
+    /// past the window, or back before it, reads the cap again.
+    fn capped_tail_end(&mut self, full: &str, tail_at: usize) -> usize {
+        let tail_at = tail_at.min(full.len());
+        if !self.cap_ready || tail_at < self.cap_start || tail_at > self.cap_end {
+            let after_ws = full[..tail_at]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace);
+            let raw_limit = tail_at.saturating_add(LOOKAHEAD_RAW_MAX);
+            let (end, content, end_after_ws) = extend_tail(full, tail_at, 0, after_ws, raw_limit);
+            self.cap_start = tail_at;
+            self.cap_end = end;
+            self.cap_content = content;
+            self.cap_start_after_ws = after_ws;
+            self.cap_end_after_ws = end_after_ws;
+            self.cap_ready = true;
+            return end;
+        }
+        if tail_at > self.cap_start {
+            let (spent, after_ws) =
+                spent_through(full, self.cap_start, tail_at, self.cap_start_after_ws);
+            self.cap_content = self.cap_content.saturating_sub(spent);
+            self.cap_start = tail_at;
+            self.cap_start_after_ws = after_ws;
+        }
+        let raw_limit = self.cap_start.saturating_add(LOOKAHEAD_RAW_MAX);
+        let (end, content, end_after_ws) = extend_tail(
+            full,
+            self.cap_end,
+            self.cap_content,
+            self.cap_end_after_ws,
+            raw_limit,
+        );
+        self.cap_end = end;
+        self.cap_content = content;
+        self.cap_end_after_ws = end_after_ws;
+        end
+    }
+
+    fn range(bytes: &[u8], start: usize, end: usize) -> (u32, u32, u32) {
+        let mut paren = 0u32;
+        let mut bracket = 0u32;
+        let mut brace = 0u32;
+        for byte in &bytes[start..end] {
+            match byte {
+                b')' => paren = paren.saturating_add(1),
+                b']' => bracket = bracket.saturating_add(1),
+                b'}' => brace = brace.saturating_add(1),
+                _ => {}
+            }
+        }
+        (paren, bracket, brace)
+    }
+
+    fn counts(&mut self, start: usize, end: usize) -> (u32, u32, u32) {
+        let end = end.min(self.bytes.len()).max(start.min(self.bytes.len()));
+        let start = start.min(end);
+        if !self.ready || start < self.start {
+            let counts = Self::range(self.bytes, start, end);
+            self.store(start, end, counts);
+            return counts;
+        }
+        if start >= self.end {
+            let counts = Self::range(self.bytes, start, end);
+            self.store(start, end, counts);
+            return counts;
+        }
+        if start > self.start {
+            let (paren, bracket, brace) = Self::range(self.bytes, self.start, start);
+            self.paren = self.paren.saturating_sub(paren);
+            self.bracket = self.bracket.saturating_sub(bracket);
+            self.brace = self.brace.saturating_sub(brace);
+            self.start = start;
+        }
+        if end > self.end {
+            let (paren, bracket, brace) = Self::range(self.bytes, self.end, end);
+            self.paren = self.paren.saturating_add(paren);
+            self.bracket = self.bracket.saturating_add(bracket);
+            self.brace = self.brace.saturating_add(brace);
+            self.end = end;
+        } else if end < self.end {
+            let (paren, bracket, brace) = Self::range(self.bytes, end, self.end);
+            self.paren = self.paren.saturating_sub(paren);
+            self.bracket = self.bracket.saturating_sub(bracket);
+            self.brace = self.brace.saturating_sub(brace);
+            self.end = end;
+        }
+        (self.paren, self.bracket, self.brace)
+    }
+
+    fn store(&mut self, start: usize, end: usize, counts: (u32, u32, u32)) {
+        self.start = start;
+        self.end = end;
+        self.paren = counts.0;
+        self.bracket = counts.1;
+        self.brace = counts.2;
+        self.ready = true;
+    }
+
+    /// True when an open paren, bracket, or brace has fewer closers than
+    /// its depth in `[start, end)`.
+    #[inline]
+    fn outlives(&mut self, start: usize, end: usize, paren: i32, bracket: i32, brace: i32) -> bool {
+        if paren <= 0 && bracket <= 0 && brace <= 0 {
+            return false;
+        }
+        if start > self.bytes.len() {
+            return false;
+        }
+        let (paren_ahead, bracket_ahead, brace_ahead) = self.counts(start, end);
+        (paren > 0 && paren_ahead < paren as u32)
+            || (bracket > 0 && bracket_ahead < bracket as u32)
+            || (brace > 0 && brace_ahead < brace as u32)
+    }
+}
+
+/// A set of byte offsets, one bit each, allocated on the first insert.
+///
+/// An empty set costs no memory. A full one costs one bit per byte of the
+/// paragraph it indexes.
+#[derive(Debug, Default)]
+struct BitSet {
+    words: Vec<u64>,
+    len: usize,
+}
+
+impl BitSet {
+    fn with_len(len: usize) -> Self {
+        Self {
+            words: Vec::new(),
+            len,
+        }
+    }
+
+    fn ensure(&mut self) {
+        if self.words.is_empty() {
+            self.words = vec![0; self.len / 64 + 1];
+        }
+    }
+
+    fn set(&mut self, at: usize) {
+        if at >= self.len {
+            return;
+        }
+        self.ensure();
+        self.words[at / 64] |= 1u64 << (at % 64);
+    }
+
+    /// Set every offset in `[start, end)`.
+    fn set_range(&mut self, start: usize, end: usize) {
+        let end = end.min(self.len);
+        if start >= end {
+            return;
+        }
+        self.ensure();
+        let first = start / 64;
+        let last = (end - 1) / 64;
+        for (index, slot) in self.words.iter_mut().enumerate().take(last + 1).skip(first) {
+            let mut mask = !0u64;
+            if index == first {
+                mask &= !0u64 << (start % 64);
+            }
+            if index == last {
+                let bits = end - index * 64;
+                if bits < 64 {
+                    mask &= (1u64 << bits) - 1;
+                }
+            }
+            *slot |= mask;
+        }
+    }
+
+    fn contains(&self, at: usize) -> bool {
+        if at >= self.len {
+            return false;
+        }
+        let word = self.words.get(at / 64).copied().unwrap_or(0);
+        ((word >> (at % 64)) & 1) == 1
+    }
+
+    /// True when any offset in `[start, end)` is set.
+    fn any_in(&self, start: usize, end: usize) -> bool {
+        let end = end.min(self.len);
+        if self.words.is_empty() || start >= end {
+            return false;
+        }
+        let first = start / 64;
+        let last = (end - 1) / 64;
+        for (index, slot) in self.words.iter().enumerate().take(last + 1).skip(first) {
+            let mut word = *slot;
+            if index == first {
+                word &= !0u64 << (start % 64);
+            }
+            if index == last {
+                let bits = end - index * 64;
+                if bits < 64 {
+                    word &= (1u64 << bits) - 1;
+                }
+            }
+            if word != 0 {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// One pass over a paragraph, kept as three bit sets.
+///
+/// A later balance ask reads the bits of its own window and never feeds
+/// the tail again. The sets are built on the first ask, belong to one
+/// state, and are freed with it. Nothing outlives the paragraph.
+/// The cost is one bit per paragraph byte for each set that has a member.
+#[derive(Debug)]
+struct ProbePlan {
+    /// Offsets of every `'` that opens, closes, or equalizes a quote.
+    events: BitSet,
+    /// Offsets inside a multi-character token.
+    /// A window that ends on one of them is not this plan's window.
+    cuts: BitSet,
+    /// Offsets at which a paren, bracket, brace, or non-ASCII quote is open.
+    inside: BitSet,
+}
+
+impl ProbePlan {
+    fn build(full: &str, latex_closers: Option<i32>) -> Self {
+        let mut state = DelimState {
+            latex_closers_ahead: latex_closers,
+            latex_closers_budget: latex_closers,
+            resolving: true,
+            ..DelimState::default()
+        };
+        let mut sink = ProbeSink::new(full.len() + 1);
+        state.feed_recording(full, &mut sink);
+        sink.into_plan()
+    }
+
+    /// A quote event in `[start, end)` is a closer the cap can see.
+    /// Seeing one keeps the name letter. Seeing none closes it only when
+    /// no other delimiter is open at `end`. That covers "no closer
+    /// anywhere". A name letter whose window the cap cut never asks, so
+    /// "the closer sits at byte 8192" keeps the name letter.
+    ///
+    /// The plan was recorded with the whole paragraph, so it knows the
+    /// character after every apostrophe. A window cut by the cap does
+    /// not. An apostrophe on the last byte of the window therefore counts
+    /// as an event, as it does in [`DelimState::balances_slow`].
+    fn balances(&self, full: &str, start: usize, end: usize) -> Option<bool> {
+        if self.cuts.contains(start) || self.cuts.contains(end) {
+            return None;
+        }
+        let end = end.max(start);
+        if ends_on_cut_apostrophe(full, start, end)
+            || self.events.any_in(start, end)
+            || cut_short_apostrophe(full, start, end)
+        {
+            return Some(false);
+        }
+        Some(!self.inside.contains(end))
+    }
+}
+
+/// True when `[start, end)` ends on an apostrophe whose next character
+/// the window cannot see.
+///
+/// The second half of a LaTeX `''` and an escaped `\'` are not apostrophes
+/// here. The window start never counts: byte `start - 1` is the name
+/// letter's own apostrophe.
+fn ends_on_cut_apostrophe(full: &str, start: usize, end: usize) -> bool {
+    let bytes = full.as_bytes();
+    if end <= start || end > bytes.len() || bytes[end - 1] != b'\'' {
+        return false;
+    }
+    !(end - 1 > start && matches!(bytes[end - 2], b'\'' | b'\\'))
+}
+
+/// True when `[start, end)` holds a finished apostrophe in its last
+/// [`APOSTROPHE_CUT`] bytes of budget and no quote follows it there.
+///
+/// The band is counted like the tail, a whitespace run as one byte, see
+/// [`band_start`]. The next character is read only inside the window. An
+/// apostrophe on the last byte has no next character and is
+/// [`ends_on_cut_apostrophe`].
+fn cut_short_apostrophe(text: &str, start: usize, end: usize) -> bool {
+    let bytes = text.as_bytes();
+    if end > bytes.len() || start >= end {
+        return false;
+    }
+    let mut i = band_start(text, start, end);
+    while i < end {
+        if bytes[i] != b'\'' || !text.is_char_boundary(i) {
+            i += 1;
+            continue;
+        }
+        let next = text[i + 1..end].chars().next();
+        let later = &text[i + 1..end];
+        if next.is_some_and(|c| c.is_alphanumeric())
+            && !later.bytes().any(|byte| byte == b'\'' || byte == b'"')
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Where the last [`APOSTROPHE_CUT`] bytes of budget of the window
+/// [`text[start..end]`] begin.
+///
+/// A whitespace run spends one byte, as it does in [`tail_cost`], so a
+/// rewrite of whitespace leaves those words inside the band.
+fn band_start(text: &str, start: usize, end: usize) -> usize {
+    let mut spent = 0usize;
+    let mut at = end;
+    let mut later_ws = false;
+    while at > start {
+        let Some(ch) = text[start..at].chars().next_back() else {
+            break;
+        };
+        let cost = if ch.is_whitespace() {
+            usize::from(!later_ws)
+        } else {
+            ch.len_utf8()
+        };
+        if spent + cost > APOSTROPHE_CUT {
+            break;
+        }
+        spent += cost;
+        at -= ch.len_utf8();
+        later_ws = ch.is_whitespace();
+    }
+    at
+}
+
+struct ProbeSink {
+    events: BitSet,
+    cuts: BitSet,
+    inside: BitSet,
+    /// Start of the open stretch where a non-ASCII-quote delimiter is open.
+    inside_from: Option<usize>,
+    shared_inside: bool,
+}
+
+impl ProbeSink {
+    fn new(len: usize) -> Self {
+        Self {
+            events: BitSet::with_len(len),
+            cuts: BitSet::with_len(len),
+            inside: BitSet::with_len(len),
+            inside_from: None,
+            shared_inside: false,
+        }
+    }
+
+    fn note_event(&mut self, at: usize) {
+        self.events.set(at);
+    }
+
+    fn note_cut(&mut self, at: usize) {
+        self.cuts.set(at);
+    }
+
+    fn note_shared(&mut self, consumed: usize, inside: bool) {
+        if inside == self.shared_inside {
+            return;
+        }
+        self.shared_inside = inside;
+        if inside {
+            self.inside_from = Some(consumed);
+        } else if let Some(from) = self.inside_from.take() {
+            self.inside.set_range(from, consumed);
+        }
+    }
+
+    fn into_plan(mut self) -> ProbePlan {
+        if let Some(from) = self.inside_from.take() {
+            let end = self.inside.len;
+            self.inside.set_range(from, end);
+        }
+        ProbePlan {
+            events: self.events,
+            cuts: self.cuts,
+            inside: self.inside,
+        }
+    }
+}
+
+/// True when a resolving probe sees this `'` as a quote event.
+///
+/// A name letter and a contraction are not events. Every other `'` opens
+/// or closes a quote, or leaves both readings closed.
+fn is_quote_event(prev: Option<char>, before: Option<char>, next: Option<char>) -> bool {
+    let prev_alnum = prev.is_some_and(|c| c.is_alphanumeric());
+    let next_alnum = next.is_some_and(|c| c.is_alphanumeric());
+    if prev_alnum && next_alnum {
+        return !is_leading_name_apostrophe(prev, before) && next.is_some_and(|c| c.is_uppercase());
+    }
+    true
+}
+
+struct Anchor<'bytes, 'win> {
+    abs: usize,
+    chunk_len: usize,
+    full: &'bytes str,
+    window: &'win mut CloserWindow<'bytes>,
+}
+
+fn paragraph_needs_a_joined_copy(segments: &[String]) -> bool {
+    segments.iter().any(|segment| {
+        segment.bytes().any(|byte| {
+            byte >= 0x80
+                || matches!(
+                    byte,
+                    b'\'' | b'"' | b'`' | b'\\' | b'(' | b')' | b'[' | b']' | b'{' | b'}'
+                )
+        })
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    static SEGMENT_VECS_LIVE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static SEGMENT_VEC_DEAD_BEFORE_RESULT: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
+/// The piece vector. Dropping it before `result` is built is the memory fix.
+struct SegmentVec(Vec<String>);
+
+impl Drop for SegmentVec {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        SEGMENT_VECS_LIVE.with(|live| live.set(live.get().saturating_sub(1)));
+    }
+}
+
+impl SegmentVec {
+    fn new(segments: Vec<String>) -> Self {
+        #[cfg(test)]
+        SEGMENT_VECS_LIVE.with(|live| live.set(live.get() + 1));
+        Self(segments)
+    }
+}
+
+fn merge_splits_inside_delimiters(segments: Vec<String>, tail: &str) -> Vec<String> {
+    // The closer window and the quote plan read past a piece boundary.
+    // A paragraph with none of those bytes never reads a joined copy.
+    // One piece moves into the join. More than one piece that does need
+    // it is joined once and dropped before the loop builds `result`, so the
+    // pieces, `full` and `result` are never all alive together.
+    // `tail` is the document after this paragraph. It is not a segment,
+    // so a closer past a blank line stays in the window and out of the output.
+    if segments.len() != 1 && !paragraph_needs_a_joined_copy(&segments) {
+        return merge_splits_piece_by_piece(segments);
+    }
+    let (mut full, lengths) = if segments.len() == 1 {
+        let only = segments.into_iter().next().expect("one segment");
+        let lengths = vec![u32::try_from(only.len()).expect("segment length fits u32")];
+        (only, lengths)
+    } else {
+        // Lengths are u32 so a hundred thousand pieces do not keep a
+        // pair of machine words beside the joined text.
+        let tracked = SegmentVec::new(segments);
+        let mut lengths = Vec::with_capacity(tracked.0.len());
+        for segment in &tracked.0 {
+            lengths.push(u32::try_from(segment.len()).expect("segment length fits u32"));
+        }
+        let joined = tracked.0.concat();
+        drop(tracked);
+        #[cfg(test)]
+        SEGMENT_VEC_DEAD_BEFORE_RESULT.with(|flag| {
+            flag.set(SEGMENT_VECS_LIVE.with(|live| live.get() == 0));
+        });
+        (joined, lengths)
+    };
+    if !tail.is_empty() {
+        full.push_str(tail);
+    }
+    let mut result: Vec<String> = Vec::with_capacity(lengths.len());
+    let mut state = DelimState::for_text(&full);
+    let mut window = CloserWindow::new(full.as_bytes());
+    let mut start = 0usize;
+
+    for len in lengths {
+        let end = start + len as usize;
+        // Each feed passes the text after it, so an apostrophe sees a
+        // closer in a later segment (`'See d'Artagnan today. He left.'`).
+        let segment = &full[start..end];
+        if state.is_inside() {
+            if let Some((closers, rest)) = split_closers_then_new_sentence(&state, segment) {
+                if let Some(last) = result.last_mut() {
+                    push_segment_preserving_space(last, closers);
+                } else {
+                    result.push(closers.to_string());
+                }
+                state.feed_anchored(closers, start, &full, &mut window);
+                if !rest.is_empty() {
+                    result.push(rest.to_string());
+                    let rest_at = start + segment.len() - rest.len();
+                    state.feed_anchored(rest, rest_at, &full, &mut window);
+                }
+                start = end;
+                continue;
+            }
+            // `.` + leftover `` `Capital `` is a UAX break. A newline here
+            // sits inside the open span (`""`A`"`a`.`A"`). Glue with no
+            // invented space.
+            if glue_tick_capital_after_punct(&mut result, segment) {
+                state.feed_anchored(segment, start, &full, &mut window);
+                start = end;
+                continue;
+            }
+            if let Some(last) = result.last_mut() {
+                push_segment_preserving_space(last, segment);
+            } else {
+                result.push(segment.to_string());
+            }
+        } else if glue_tick_capital_after_punct(&mut result, segment) {
+            // `=(a=` is an org span once a newline precedes `=`, so the
+            // paren is hidden and this arm must glue the same ticks.
+            state.feed_anchored(segment, start, &full, &mut window);
+            start = end;
+            continue;
+        } else {
+            result.push(segment.to_string());
+        }
+        state.feed_anchored(segment, start, &full, &mut window);
+        start = end;
+    }
+
+    result
+}
+
+/// Merge pieces that never ask the closer window or the quote plan.
+///
+/// Feeding each piece is the same state as feeding their join, and the
+/// join is not allocated.
+fn merge_splits_piece_by_piece(segments: Vec<String>) -> Vec<String> {
     let mut result: Vec<String> = Vec::with_capacity(segments.len());
-    let mut state = DelimState::for_text(&segments.concat());
+    let mut state = DelimState::for_segments(&segments);
 
     for segment in segments {
         if state.is_inside() {
@@ -4113,9 +4912,6 @@ fn merge_splits_inside_delimiters(segments: Vec<String>) -> Vec<String> {
                 }
                 continue;
             }
-            // `.` + leftover `` `Capital `` is a UAX break. A newline here
-            // sits inside the open span (`""`A`"`a`.`A"`). Glue with no
-            // invented space.
             if glue_tick_capital_after_punct(&mut result, &segment) {
                 state.feed(&segment);
                 continue;
@@ -4126,8 +4922,6 @@ fn merge_splits_inside_delimiters(segments: Vec<String>) -> Vec<String> {
                 result.push(segment.clone());
             }
         } else if glue_tick_capital_after_punct(&mut result, &segment) {
-            // `=(a=` is an org span once a newline precedes `=`, so the
-            // paren is hidden and this arm must glue the same ticks.
             state.feed(&segment);
             continue;
         } else {
@@ -4209,9 +5003,14 @@ pub struct DelimState {
     /// A ```` with no `''` left to close it is literal, as an unmatched
     /// backtick run is in CommonMark, so it opens no span.
     latex_closers_ahead: Option<i32>,
+    /// The closer budget from [`Self::for_text`], before this state
+    /// consumes any `''`. A balance plan replays the paragraph with it.
+    latex_closers_budget: Option<i32>,
     /// A balance probe is running. Ambiguous apostrophes keep the
     /// historical rule so the probe does not look ahead again.
     resolving: bool,
+    /// Balance asks for this paragraph. Built on the first ask.
+    plan: Option<Arc<ProbePlan>>,
 }
 
 impl DelimState {
@@ -4220,19 +5019,44 @@ impl DelimState {
     pub fn for_text(text: &str) -> Self {
         let mut probe = DelimState {
             latex_closers_ahead: Some(0),
+            // Only the `''` tally is kept. Apostrophe probes would rescan
+            // the paragraph and then be thrown away.
+            resolving: true,
             ..DelimState::default()
         };
         probe.feed(text);
         let closers = -probe.latex_closers_ahead.unwrap_or(0);
         DelimState {
             latex_closers_ahead: Some(closers),
+            latex_closers_budget: Some(closers),
+            ..DelimState::default()
+        }
+    }
+
+    /// Same budget as [`Self::for_text`] on the pieces joined, without the join.
+    fn for_segments(segments: &[String]) -> Self {
+        let mut probe = DelimState {
+            latex_closers_ahead: Some(0),
+            resolving: true,
+            ..DelimState::default()
+        };
+        for segment in segments {
+            probe.feed(segment);
+        }
+        let closers = -probe.latex_closers_ahead.unwrap_or(0);
+        DelimState {
+            latex_closers_ahead: Some(closers),
+            latex_closers_budget: Some(closers),
             ..DelimState::default()
         }
     }
 
     pub fn is_inside(&self) -> bool {
+        self.ascii_single_open || self.shared_inside()
+    }
+
+    fn shared_inside(&self) -> bool {
         self.ascii_double_open
-            || self.ascii_single_open
             || self.curly_double_depth > 0
             || self.curly_single_depth > 0
             || self.guillemet_depth > 0
@@ -4246,16 +5070,77 @@ impl DelimState {
     /// and in regression/property tests that assert formatted output never
     /// places a newline while still inside a span.
     pub fn feed(&mut self, text: &str) {
+        self.feed_with_tail(text, "");
+    }
+
+    /// Feed `text` as the slice of `full` that starts at `abs`.
+    fn feed_anchored<'a>(
+        &mut self,
+        text: &str,
+        abs: usize,
+        full: &'a str,
+        window: &mut CloserWindow<'a>,
+    ) {
+        let tail_at = abs + text.len();
+        let tail_end = window.capped_tail_end(full, tail_at);
+        let tail = &full[tail_at..tail_end];
+        let tail_cut = has_content_after(full, tail_end);
+        let anchor = Anchor {
+            abs,
+            chunk_len: text.len(),
+            full,
+            window,
+        };
+        self.feed_loop(text, tail, tail_cut, Some(anchor), None);
+    }
+
+    fn feed_recording(&mut self, text: &str, sink: &mut ProbeSink) {
+        self.feed_loop(text, "", false, None, Some(sink));
+    }
+
+    /// Feed `text` when `tail` is the text that follows it.
+    ///
+    /// An ambiguous apostrophe (`d'Artagnan`, `o'clock`) decides between a
+    /// closer and an apostrophe by looking at what is left. The splitter
+    /// feeds one sentence at a time, so the closer of a quotation can sit
+    /// in a later sentence. `tail` lets the probe see it. Only the first
+    /// `LOOKAHEAD_TAIL_MAX` bytes of `tail` are read, which bounds the cost
+    /// of a probe on a long paragraph. A run of whitespace spends one of
+    /// them. `feed(text)` is `feed_with_tail` with an empty tail.
+    pub(crate) fn feed_with_tail(&mut self, text: &str, tail: &str) {
+        let after_ws = text.chars().next_back().is_some_and(char::is_whitespace);
+        let capped = capped_tail(after_ws, tail);
+        let tail_cut = has_content_after(tail, capped.len());
+        self.feed_loop(text, capped, tail_cut, None, None);
+    }
+
+    fn feed_loop(
+        &mut self,
+        text: &str,
+        tail: &str,
+        tail_cut: bool,
+        mut anchor: Option<Anchor<'_, '_>>,
+        mut sink: Option<&mut ProbeSink>,
+    ) {
         // Walk by char index without allocating a `Vec<char>` per call (hot
         // path: every segment in merge_splits_inside_delimiters + tests).
-        let mut iter = text.chars().peekable();
-        while let Some(ch) = iter.next() {
+        let mut iter = text.char_indices().peekable();
+        macro_rules! note_here {
+            ($ch:expr) => {{
+                if let Some(sink) = sink.as_deref_mut() {
+                    let consumed = iter.peek().map(|(i, _)| *i).unwrap_or(text.len());
+                    sink.note_shared(consumed, self.shared_inside());
+                }
+                self.note_char($ch);
+            }};
+        }
+        while let Some((idx, ch)) = iter.next() {
             let prev = self.last_char;
-            let next = iter.peek().copied();
+            let next = iter.peek().map(|(_, next_ch)| *next_ch);
 
             if self.pending_escape {
                 self.pending_escape = false;
-                self.note_char(ch);
+                note_here!(ch);
                 continue;
             }
 
@@ -4263,13 +5148,25 @@ impl DelimState {
             // Markdown fences use ``` — treat runs of 3+ backticks as neutral
             // so we do not leave latex_quote_depth stuck open across lines.
             if ch == '`' && next == Some('`') {
+                let token_at = idx;
                 let _ = iter.next(); // second `
-                if iter.peek() == Some(&'`') {
-                    while iter.peek() == Some(&'`') {
+                if iter.peek().is_some_and(|(_, tick)| *tick == '`') {
+                    while iter.peek().is_some_and(|(_, tick)| *tick == '`') {
                         let _ = iter.next();
                     }
-                    self.note_char('`');
+                    if let Some(sink) = sink.as_deref_mut() {
+                        let consumed = iter.peek().map(|(i, _)| *i).unwrap_or(text.len());
+                        let mut cut = token_at + 1;
+                        while cut < consumed {
+                            sink.note_cut(cut);
+                            cut += 1;
+                        }
+                    }
+                    note_here!('`');
                     continue;
+                }
+                if let Some(sink) = sink.as_deref_mut() {
+                    sink.note_cut(token_at + 1);
                 }
                 if self
                     .latex_closers_ahead
@@ -4277,33 +5174,61 @@ impl DelimState {
                 {
                     self.latex_quote_depth += 1;
                 }
-                self.note_char('`');
+                note_here!('`');
                 continue;
             }
             if ch == '\'' && next == Some('\'') {
+                let token_at = idx;
                 let _ = iter.next();
+                if let Some(sink) = sink.as_deref_mut() {
+                    sink.note_cut(token_at + 1);
+                }
                 if let Some(ahead) = self.latex_closers_ahead.as_mut() {
                     *ahead -= 1;
                 }
                 self.latex_quote_depth = (self.latex_quote_depth - 1).max(0);
-                self.note_char('\'');
+                note_here!('\'');
                 continue;
             }
 
             // Escaped ASCII quotes do not toggle (may span chunk boundary).
             if ch == '\\' && matches!(next, Some('"') | Some('\'')) {
-                self.note_char(iter.next().expect("peeked quote"));
+                let token_at = idx;
+                let (_, quoted) = iter.next().expect("peeked quote");
+                if let Some(sink) = sink.as_deref_mut() {
+                    sink.note_cut(token_at + 1);
+                }
+                note_here!(quoted);
                 continue;
             }
             if ch == '\\' && next.is_none() {
                 self.pending_escape = true;
-                self.note_char('\\');
+                note_here!('\\');
                 continue;
             }
 
             match ch {
                 '"' => self.ascii_double_open = !self.ascii_double_open,
-                '\'' => self.feed_ascii_single(prev, next, &iter),
+                '\'' => {
+                    let rest_at = idx + ch.len_utf8();
+                    if let Some(sink) = sink.as_deref_mut()
+                        && is_quote_event(prev, self.penultimate_char, next)
+                    {
+                        let base = anchor.as_ref().map(|item| item.abs).unwrap_or(0);
+                        sink.note_event(base + rest_at - '\''.len_utf8());
+                    }
+                    self.feed_ascii_single(
+                        prev,
+                        next,
+                        rest_at,
+                        &text[rest_at..],
+                        TailView {
+                            text: tail,
+                            cut: tail_cut,
+                        },
+                        anchor.as_mut(),
+                    );
+                }
                 // Curly doubles “ ”
                 '\u{201C}' => self.curly_double_depth += 1,
                 '\u{201D}' => self.curly_double_depth = (self.curly_double_depth - 1).max(0),
@@ -4328,7 +5253,7 @@ impl DelimState {
                 }
                 _ => {}
             }
-            self.note_char(ch);
+            note_here!(ch);
         }
     }
 
@@ -4345,12 +5270,24 @@ impl DelimState {
     /// closer only when that reading finishes outside and keeping the
     /// apostrophe does not (`'?!!a'a`). Contractions stay open (`'don't'`),
     /// because both readings finish outside. A leading `O'` / `D'` / `L'`
-    /// (`'O'Brien'`) stays an apostrophe too.
+    /// (`'O'Brien'`) stays an apostrophe too, unless only the closing
+    /// reading finishes outside (`'a!!A.d'A`, `'x!!A d'A`). Then the quote
+    /// closes, by the same test that a lowercase letter gets.
+    ///
+    /// That close needs a window that reaches the end of the text it may
+    /// read. When the cap cut the window (`TailView::cut`), a closer can sit past
+    /// the cut. The name letter then keeps the apostrophe without asking,
+    /// as it did before the probe existed. The cut is counted in
+    /// whitespace-collapsed units, so the first pass and the second agree.
+    #[inline]
     fn feed_ascii_single(
         &mut self,
         prev: Option<char>,
         next: Option<char>,
-        rest: &std::iter::Peekable<std::str::Chars<'_>>,
+        rest_at: usize,
+        rest: &str,
+        tail: TailView<'_>,
+        mut anchor: Option<&mut Anchor<'_, '_>>,
     ) {
         let prev_alnum = prev.is_some_and(|c| c.is_alphanumeric());
         let next_alnum = next.is_some_and(|c| c.is_alphanumeric());
@@ -4358,10 +5295,30 @@ impl DelimState {
         if prev_alnum && next_alnum {
             let name_apostrophe = is_leading_name_apostrophe(prev, self.penultimate_char);
             let uppercase = next.is_some_and(|c| c.is_uppercase());
-            let lowercase_closer = !uppercase
-                && !self.resolving
-                && self.lowercase_closer_balances(&rest.clone().collect::<String>());
-            if self.ascii_single_open && !name_apostrophe && (uppercase || lowercase_closer) {
+            // The balance probe decides every case except an uppercase
+            // letter after a plain letter, which always closes.
+            // An open paren, bracket, or brace that this window cannot
+            // close keeps both readings inside, so the probe is skipped.
+            let ask = self.ascii_single_open && !self.resolving && (name_apostrophe || !uppercase);
+            // A name letter whose window the cap cut keeps the apostrophe.
+            // A closer may sit past the cut, and develop never closed there.
+            let cut_name = name_apostrophe && tail.cut;
+            let probe = ask && !cut_name;
+            let blocked = probe && anchor_blocks(anchor.as_deref_mut(), rest_at, self);
+            let balances = probe && !blocked && self.quote_balances(rest, tail.text, anchor);
+            // A name letter and a word contraction (`don't`, `it's`) use the
+            // 8192-byte plan. A bare `n't` uses the current sentence only,
+            // which is as far as the unanchored splitter looks.
+            let bare_nt =
+                prev == Some('n') && !self.penultimate_char.is_some_and(|c| c.is_alphanumeric());
+            let closes = if bare_nt {
+                ask && !blocked && self.segment_contraction_closes(rest)
+            } else if name_apostrophe {
+                balances
+            } else {
+                uppercase || balances
+            };
+            if self.ascii_single_open && closes {
                 self.ascii_single_open = false;
             }
             return;
@@ -4385,16 +5342,18 @@ impl DelimState {
         }
     }
 
-    /// True when closing this quote is the reading that finishes outside.
+    /// A bare `n't` closes when the current sentence finishes outside under
+    /// the closed reading and inside under the kept reading.
     ///
-    /// The probe uses the historical apostrophe rule (`resolving`) so it
-    /// cannot call itself. `'?!!a'a` closes; `'don't'` does not.
-    fn lowercase_closer_balances(&self, rest: &str) -> bool {
+    /// The 8192-byte plan is not used. A closer in the next sentence does
+    /// not keep this fragment open.
+    fn segment_contraction_closes(&self, rest: &str) -> bool {
         if !self.ascii_single_open {
             return false;
         }
         let mut closed = self.clone();
         closed.resolving = true;
+        closed.plan = None;
         closed.ascii_single_open = false;
         closed.note_char('\'');
         closed.feed(rest);
@@ -4403,10 +5362,106 @@ impl DelimState {
         }
         let mut kept = self.clone();
         kept.resolving = true;
+        kept.plan = None;
         kept.note_char('\'');
         kept.feed(rest);
         kept.is_inside()
     }
+
+    /// True when closing this quote is the reading that finishes outside.
+    ///
+    /// The probe uses the historical apostrophe rule (`resolving`) so it
+    /// cannot call itself. `'?!!a'a` closes; `'don't'` does not.
+    ///
+    /// `rest` plus `tail` is the capped window. A paragraph-level
+    /// [`ProbePlan`] answers that window without feeding it again.
+    fn quote_balances(
+        &mut self,
+        rest: &str,
+        tail: &str,
+        anchor: Option<&mut Anchor<'_, '_>>,
+    ) -> bool {
+        if !self.ascii_single_open {
+            return false;
+        }
+        if let Some(anchor) = anchor {
+            let start = anchor.abs + anchor.chunk_len - rest.len();
+            let end = anchor.abs + anchor.chunk_len + tail.len();
+            if let Some(answer) = self.balances_planned(anchor.full, start, end) {
+                return answer;
+            }
+        }
+        let mut window = String::with_capacity(rest.len() + tail.len());
+        window.push_str(rest);
+        window.push_str(tail);
+        self.balances_slow(&window)
+    }
+
+    fn balances_planned(&mut self, full: &str, start: usize, end: usize) -> Option<bool> {
+        if self.plan.is_none() {
+            self.plan = Some(Arc::new(ProbePlan::build(full, self.latex_closers_budget)));
+        }
+        let end = end.min(full.len()).max(start.min(full.len()));
+        let start = start.min(end);
+        let plan = self.plan.as_ref().expect("plan");
+        plan.balances(full, start, end)
+    }
+
+    /// The two-reading probe over a window that is not indexed.
+    ///
+    /// The kept reading also records the quote events of the window. Any
+    /// event is a closer the window can see, so the name letter stays, as
+    /// [`ProbePlan::balances`] answers. Without an event the name letter
+    /// closes only when the closed reading finishes outside and the kept
+    /// reading finishes inside.
+    ///
+    /// The window is the whole text this probe may read. An apostrophe on
+    /// its last byte has no next character, so it counts as an event.
+    fn balances_slow(&self, rest: &str) -> bool {
+        if !self.ascii_single_open {
+            return false;
+        }
+        let mut kept = self.clone();
+        kept.resolving = true;
+        kept.plan = None;
+        kept.note_char('\'');
+        let mut sink = ProbeSink::new(rest.len() + 1);
+        kept.feed_recording(rest, &mut sink);
+        if sink.events.any_in(0, rest.len())
+            || cut_short_apostrophe(rest, 0, rest.len())
+            || !kept.is_inside()
+        {
+            return false;
+        }
+        let mut closed = self.clone();
+        closed.resolving = true;
+        closed.plan = None;
+        closed.ascii_single_open = false;
+        closed.note_char('\'');
+        closed.feed(rest);
+        !closed.is_inside()
+    }
+}
+
+#[inline]
+fn anchor_blocks(anchor: Option<&mut Anchor<'_, '_>>, rest_at: usize, state: &DelimState) -> bool {
+    let Some(anchor) = anchor else {
+        return false;
+    };
+    let start = anchor.abs + rest_at;
+    let chunk_end = anchor.abs + anchor.chunk_len;
+    // The window the quote probe reads, so both end on the same word.
+    let end = anchor
+        .window
+        .capped_tail_end(anchor.full, chunk_end)
+        .max(start);
+    anchor.window.outlives(
+        start,
+        end,
+        state.paren_depth,
+        state.bracket_depth,
+        state.brace_depth,
+    )
 }
 
 /// `O'Brien`, `D'Artagnan`, `L'Homme`: the letter before `'` is a one-letter
@@ -4439,11 +5494,17 @@ pub fn newlines_respect_delimiter_spans(formatted: &str) -> bool {
     }
     let (protected, _) = protect_inline_tokens(trimmed_end);
     let mut state = DelimState::for_text(&protected);
+    let mut window = CloserWindow::new(protected.as_bytes());
+    let mut line_start = 0usize;
     for line in protected.split('\n') {
         if state.is_inside() {
             return false;
         }
-        state.feed(line);
+        // The text after the line, newline included, so an apostrophe
+        // sees a closer on a later line.
+        let tail_at = line_start + line.len();
+        state.feed_anchored(line, line_start, &protected, &mut window);
+        line_start = tail_at + 1;
     }
     true
 }
@@ -4592,6 +5653,890 @@ mod tests {
         assert_eq!(
             split("He said 'don't stop.' Next."),
             vec!["He said 'don't stop.'".to_string(), "Next.".to_string()]
+        );
+    }
+
+    #[test]
+    fn closer_after_a_name_letter_closes_when_only_that_reading_balances() {
+        // d, o and l before a quote read as a name prefix (d'Artagnan).
+        // A quote that closes a span the bang split opened is a closer,
+        // so the span invariant and the splitter agree on the same text.
+        for text in [
+            "'a!!A.d'A",
+            "'a!!!A.d'A",
+            "'Go!!Now.d'A",
+            "'x!!A d'A",
+            "'x!!A o'A",
+            "'x!!A l'A",
+        ] {
+            let mut state = DelimState::for_text(text);
+            state.feed(text);
+            assert!(!state.is_inside(), "span stays open in {text:?}");
+            assert_eq!(split(text), vec![text.to_string()], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn name_letter_apostrophe_stays_when_the_closer_is_in_a_later_sentence() {
+        // The closer sits in the next segment. The probe for d, o and l
+        // must read it, or the apostrophe closes and a newline lands
+        // inside the quotation.
+        for text in [
+            "'See d'Artagnan today. He left.'",
+            "'Come at six o'clock sharp. He left.'",
+            "'Ask l'Homme once. He left.'",
+            "'He said d'Artagnan left. He returned. Then he slept.'",
+            "'I don't know. He left.'",
+        ] {
+            assert_eq!(split(text), vec![text.to_string()], "{text:?}");
+            let mut state = DelimState::for_text(text);
+            state.feed(text);
+            assert!(!state.is_inside(), "span stays open in {text:?}");
+        }
+    }
+
+    #[test]
+    fn feed_with_tail_reads_a_closer_past_the_chunk() {
+        let text = "'See d'Artagnan today. He left.'";
+        let cut = text.find("He").expect("second sentence");
+        let mut state = DelimState::for_text(text);
+        state.feed_with_tail(&text[..cut], &text[cut..]);
+        assert!(state.is_inside(), "apostrophe must not close the quote");
+        state.feed_with_tail(&text[cut..], "");
+        assert!(!state.is_inside(), "closer must close the quote");
+    }
+
+    #[test]
+    fn feed_anchored_reads_a_closer_past_the_chunk() {
+        let text = "'See d'Artagnan today. He left.'";
+        let cut = text.find("He").expect("second sentence");
+        let mut state = DelimState::for_text(text);
+        let mut window = CloserWindow::new(text.as_bytes());
+        state.feed_anchored(&text[..cut], 0, text, &mut window);
+        assert!(state.is_inside(), "apostrophe must not close the quote");
+        state.feed_anchored(&text[cut..], cut, text, &mut window);
+        assert!(!state.is_inside(), "closer must close the quote");
+    }
+
+    #[test]
+    fn feed_with_tail_keeps_a_name_letter_when_the_cap_cuts_the_tail() {
+        let head = "'See d'Artagnan today. ";
+        let long = "Note this well. ".repeat(600);
+        let mut cut = DelimState::for_text(head);
+        cut.feed_with_tail(head, &long);
+        assert!(cut.is_inside(), "a cut window keeps the apostrophe");
+        let short = "Note this well. ".repeat(100);
+        let mut whole = DelimState::for_text(head);
+        whole.feed_with_tail(head, &short);
+        assert!(!whole.is_inside(), "a window to the end closes it");
+    }
+
+    #[test]
+    fn whitespace_after_the_window_does_not_make_it_cut() {
+        let head = "'See d'Artagnan today. ";
+        let body = "Z".repeat(LOOKAHEAD_TAIL_MAX);
+        let mut spaced = DelimState::for_text(head);
+        spaced.feed_with_tail(head, &format!("{body}\n\n"));
+        assert!(!spaced.is_inside(), "only whitespace follows the window");
+        let mut more = DelimState::for_text(head);
+        more.feed_with_tail(head, &format!("{body}\n\ny"));
+        assert!(more.is_inside(), "a word follows the window");
+    }
+
+    #[test]
+    fn closer_past_a_blank_line_keeps_the_name_letter_open() {
+        use crate::sentence::SentenceSplitter;
+        let text = "'See d'Artagnan today. He left.";
+        let tail = "\n\nTail sentence.'";
+        let splitter = UnicodeSentenceSplitter::new();
+        assert_eq!(splitter.split_with_tail(text, tail), vec![text.to_string()]);
+        assert_eq!(
+            splitter.split(text),
+            vec!["'See d'Artagnan today.".to_string(), "He left.".to_string()]
+        );
+    }
+
+    #[test]
+    fn name_letter_apostrophe_closes_when_no_closer_follows_in_any_sentence() {
+        assert_eq!(
+            split("'Come at six o'clock sharp. He left."),
+            vec![
+                "'Come at six o'clock sharp.".to_string(),
+                "He left.".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn capped_tail_cuts_on_a_char_boundary() {
+        let tail = format!("a{}", "é".repeat(LOOKAHEAD_TAIL_MAX));
+        let cut = capped_tail(false, &tail);
+        assert_eq!(cut.len(), LOOKAHEAD_TAIL_MAX - 1);
+        assert_eq!(cut, &tail[..LOOKAHEAD_TAIL_MAX - 1]);
+        assert_eq!(capped_tail(false, "short"), "short");
+    }
+
+    /// A run of whitespace spends one byte of the budget, however long
+    /// the run is.
+    #[test]
+    fn a_whitespace_run_spends_one_byte_of_the_tail_budget() {
+        let long = " ".repeat(100);
+        for run in [" ", "  ", long.as_str(), "\n", "\n\n", " \n\t \r\n "] {
+            let tail = format!("{}{}{}", "x".repeat(10), run, "y".repeat(9000));
+            let want = 10 + run.len() + (LOOKAHEAD_TAIL_MAX - 11);
+            assert_eq!(capped_tail(false, &tail).len(), want, "{run:?}");
+        }
+        let nbsp = "\u{00A0}".repeat(40);
+        let tail = format!("{}{}{}", "x".repeat(10), nbsp, "y".repeat(9000));
+        let want = 10 + nbsp.len() + (LOOKAHEAD_TAIL_MAX - 11);
+        assert_eq!(capped_tail(false, &tail).len(), want, "nbsp");
+        // A run that began before the tail is not a new run.
+        let tail = format!("{}{}", " ".repeat(5), "y".repeat(9000));
+        assert_eq!(capped_tail(true, &tail).len(), 5 + LOOKAHEAD_TAIL_MAX);
+        assert_eq!(capped_tail(false, &tail).len(), 5 + LOOKAHEAD_TAIL_MAX - 1);
+    }
+
+    /// A whitespace run keeps an apostrophe inside the 21-byte band
+    /// when the raw distance is longer than 21 bytes.
+    #[test]
+    fn band_keeps_an_apostrophe_past_a_whitespace_run() {
+        let text = format!("d'Z{}{}", " ".repeat(30), "y".repeat(15));
+        let apo = text.find('\'').expect("apostrophe");
+        let band = band_start(&text, 0, text.len());
+        assert!(band <= apo, "band {band} apostrophe {apo}");
+        assert!(cut_short_apostrophe(&text, 0, text.len()));
+        let raw = text.len().saturating_sub(21);
+        assert!(raw > apo, "raw band {raw} must miss the apostrophe");
+    }
+
+    /// A paren closer after a long space run stays inside the budget window.
+    #[test]
+    fn anchor_window_includes_a_paren_closer_past_a_space_run() {
+        let full = format!("d'Z{})", " ".repeat(9000));
+        let mut window = CloserWindow::new(full.as_bytes());
+        let state = DelimState {
+            paren_depth: 1,
+            ..DelimState::default()
+        };
+        let mut anchor = Anchor {
+            abs: 0,
+            chunk_len: 3,
+            full: &full,
+            window: &mut window,
+        };
+        let blocked = anchor_blocks(Some(&mut anchor), 1, &state);
+        assert!(!blocked, "closer past the space run");
+        let raw_end = 3 + 8192;
+        let closer = full.rfind(')').expect("closer");
+        assert!(closer > raw_end, "raw end {raw_end} closer {closer}");
+    }
+
+    /// The sliding cap and a fresh cut name equal byte ranges.
+    #[test]
+    fn capped_tail_cursor_matches_a_fresh_cut() {
+        fn reference(after_ws: bool, tail: &str) -> &str {
+            let mut spent = 0usize;
+            let mut prev_ws = after_ws;
+            let mut end = 0usize;
+            for (at, ch) in tail.char_indices() {
+                let cost = if ch.is_whitespace() {
+                    usize::from(!prev_ws)
+                } else {
+                    ch.len_utf8()
+                };
+                let next = at + ch.len_utf8();
+                if spent + cost > LOOKAHEAD_TAIL_MAX || next > LOOKAHEAD_RAW_MAX {
+                    break;
+                }
+                spent += cost;
+                prev_ws = ch.is_whitespace();
+                end = next;
+            }
+            &tail[..end]
+        }
+        let samples = [
+            "See d'Artagnan today. He left. ".repeat(400),
+            "'See d'Artagnan today. He left.'\n".repeat(800),
+            format!("a{}", "é\n".repeat(9000)),
+            "\n".repeat(20_000),
+            " \n ".repeat(3_000),
+            "no break here".repeat(100),
+            format!("a{}b", " ".repeat(70_000)),
+            "x  y\t\tz\n\n w ".repeat(2_000),
+        ];
+        for text in samples {
+            assert_eq!(capped_tail(false, &text), reference(false, &text));
+            let mut window = CloserWindow::new(text.as_bytes());
+            let mut at = 0usize;
+            for ch in text.chars() {
+                let end = window.capped_tail_end(&text, at);
+                if at < 200 || at.is_multiple_of(61) {
+                    let after_ws = text[..at]
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_whitespace);
+                    let fresh = reference(after_ws, &text[at..]);
+                    assert_eq!(&text[at..end], fresh, "at {at}");
+                    assert_eq!(
+                        &text[at..end],
+                        capped_tail(after_ws, &text[at..]),
+                        "at {at}"
+                    );
+                }
+                at += ch.len_utf8();
+            }
+        }
+    }
+
+    #[test]
+    fn name_letter_closer_far_in_the_same_sentence_stays() {
+        let input = format!("'See d'Artagnan {} today. He left.'", "x".repeat(20_000));
+        assert_eq!(split(&input), vec![input]);
+    }
+
+    #[test]
+    fn name_letter_closer_inside_the_tail_cap_stays() {
+        let gap = "Note this well. ".repeat(100);
+        let input = format!("'See d'Artagnan today. {gap}He left.'");
+        assert_eq!(split(&input), vec![input]);
+    }
+
+    #[test]
+    fn name_letter_closer_past_the_tail_cap_stays() {
+        let gap = "Note this well. ".repeat(600);
+        let input = format!("'See d'Artagnan today. {gap}He left.'");
+        assert_eq!(split(&input), vec![input]);
+    }
+
+    #[test]
+    fn name_letter_without_a_closer_keeps_when_the_cap_cuts_the_window() {
+        let long = "Note this well. ".repeat(600);
+        let cut = format!("'See d'Artagnan today. {long}Then he left.");
+        assert_eq!(split(&cut), vec![cut.clone()]);
+        let short = "Note this well. ".repeat(100);
+        let whole = format!("'See d'Artagnan today. {short}Then he left.");
+        let parts = split(&whole);
+        assert!(parts.len() > 1, "{}", parts.len());
+        assert!(parts[0].contains("d'Artagnan"), "{:?}", parts.first());
+        assert!(!parts[0].contains("Then he left"), "{:?}", parts.first());
+    }
+
+    /// The closer's byte index in the tail after the first sentence.
+    /// 8191 is the last byte the probe may read. 8192 is the first it may not.
+    fn quotation_with_closer_at(at: usize) -> String {
+        let piece = "He left.'";
+        let quote_in_piece = piece.len() - 1;
+        assert_eq!(&piece[quote_in_piece..], "'");
+        assert!(at >= quote_in_piece);
+        let pad = at - quote_in_piece;
+        let unit = "Note this well. ";
+        let mut text = String::from("'See d'Artagnan today. ");
+        text.push_str(&unit.repeat(pad / unit.len()));
+        text.push_str(&"Z".repeat(pad % unit.len()));
+        text.push_str(piece);
+        text
+    }
+
+    /// A tail whose byte 8191 is an apostrophe and whose byte 8192 is the
+    /// letter after it. The cap hides that letter. No closer follows.
+    fn quotation_with_apostrophe_on_the_cap(before: &str, after: &str, glued: bool) -> String {
+        let head = "'See d'Artagnan today. ";
+        let lead = "He left. ";
+        let sep = if glued { "" } else { " " };
+        let pad = LOOKAHEAD_TAIL_MAX - 1 - lead.len() - sep.len() - before.len();
+        let unit = "Note this well. ";
+        let mut text = String::from(head);
+        text.push_str(lead);
+        text.push_str(&unit.repeat(pad / unit.len()));
+        text.push_str(&"Z".repeat(pad % unit.len()));
+        text.push_str(sep);
+        text.push_str(before);
+        let quote_at = text.len() - head.len();
+        assert_eq!(quote_at, LOOKAHEAD_TAIL_MAX - 1);
+        text.push('\'');
+        text.push_str(after);
+        text.push_str(" and so on.");
+        text
+    }
+
+    /// Apostrophe on tail byte 8191, letter on byte 8192, then ` well. He left.'`.
+    ///
+    /// Develop keeps `d'Z`, `o'B` and `l'Q` on one line and splits a bare
+    /// `n't` once, with a first line of 8222 bytes.
+    fn cap_edge_paragraph(pair: &str) -> String {
+        let head = "'See d'Artagnan today. ";
+        let apo = pair.find('\'').expect("apostrophe");
+        let filler = LOOKAHEAD_TAIL_MAX - 1 - apo;
+        let unit = "Note this well. ";
+        let mut text = String::from(head);
+        text.push_str(&unit.repeat(filler / unit.len()));
+        text.push_str(&" ".repeat(filler % unit.len()));
+        text.push_str(pair);
+        text.push_str(" well. He left.'");
+        let abs = head.len() + LOOKAHEAD_TAIL_MAX - 1;
+        assert_eq!(text.as_bytes()[abs], b'\'', "{pair}");
+        text
+    }
+
+    #[test]
+    fn cap_edge_newline_count_matches_the_unanchored_split() {
+        use crate::format::Format;
+        use crate::{FormatConfig, format_text};
+        for pair in ["d'Z", "o'B", "l'Q", " n't", "n't"] {
+            let input = cap_edge_paragraph(pair);
+            let parts = split(&input);
+            if pair.contains('n') {
+                assert_eq!(parts.len(), 2, "{pair}");
+                assert_eq!(parts[0].len(), 8222, "{pair}");
+                assert!(parts[1].contains("He left."), "{pair}");
+            } else {
+                assert_eq!(parts, vec![input.clone()], "{pair}");
+            }
+            for width in [0usize, 40, 80] {
+                for back in [true, false] {
+                    let mut cfg = FormatConfig {
+                        format: Format::Plaintext,
+                        max_width: width,
+                        ..Default::default()
+                    };
+                    if !back {
+                        cfg = cfg.without_safety_backstops();
+                    }
+                    let out = format_text(&input, &cfg).unwrap();
+                    let nl = out.matches('\n').count();
+                    let first = out.lines().next().unwrap_or("").len();
+                    let (want_nl, want_first) = match (pair.contains('n'), width) {
+                        (true, 0) => (1, 8222),
+                        (false, 0) => (0, input.len()),
+                        (_, 40) => (220, 38),
+                        (true, 80) => (103, 80),
+                        (false, 80) => (102, 80),
+                        _ => unreachable!("width is 0, 40, or 80"),
+                    };
+                    assert_eq!(nl, want_nl, "{pair} width {width} back {back}");
+                    assert_eq!(first, want_first, "{pair} width {width} back {back}");
+                }
+            }
+        }
+    }
+
+    /// A run of spaces sits immediately before the cap-edge apostrophe.
+    ///
+    /// Widths 0, 40 and 80, with the render check on and off. Formatting
+    /// the output again must equal the first format. The closer sits 17
+    /// bytes after the apostrophe, so it is in the window or the apostrophe
+    /// is in the band for every run length here. The cases with a farther
+    /// closer are in the grid tests that follow.
+    #[test]
+    fn space_run_before_the_cap_apostrophe_survives_the_second_pass() {
+        use crate::format::Format;
+        use crate::{FormatConfig, format_text};
+        for spaces in 1..=40 {
+            for pair in ["d'Z", "o'B", "l'Q", " n't", "n't"] {
+                let input = cap_edge_with_spaces(pair, spaces);
+                let bare_nt = pair.contains('n');
+                for width in [0usize, 40, 80] {
+                    for back in [true, false] {
+                        let mut cfg = FormatConfig {
+                            format: Format::Plaintext,
+                            max_width: width,
+                            ..Default::default()
+                        };
+                        if !back {
+                            cfg = cfg.without_safety_backstops();
+                        }
+                        let out = format_text(&input, &cfg).unwrap();
+                        let again = format_text(&out, &cfg).unwrap();
+                        assert_eq!(
+                            again, out,
+                            "second pass {pair} spaces {spaces} width {width} back {back}"
+                        );
+                        let nl = out.matches('\n').count();
+                        let first = out.lines().next().unwrap_or("").len();
+                        let wide_40 = match pair {
+                            " n't" => spaces <= 4,
+                            "n't" => spaces <= 5,
+                            _ => spaces <= 15,
+                        };
+                        let (want_nl, want_first) = match (bare_nt, width) {
+                            (true, 0) => (1, 8222),
+                            (false, 0) => (0, input.len()),
+                            (true, 40) => (if wide_40 { 221 } else { 220 }, 38),
+                            (false, 40) => (if wide_40 { 220 } else { 219 }, 38),
+                            (true, 80) => (103, 80),
+                            (false, 80) => (102, 80),
+                            _ => unreachable!("width is 0, 40, or 80"),
+                        };
+                        assert_eq!(
+                            nl, want_nl,
+                            "{pair} spaces {spaces} width {width} back {back}"
+                        );
+                        assert_eq!(
+                            first, want_first,
+                            "{pair} spaces {spaces} width {width} back {back}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn cap_edge_with_spaces(pair: &str, spaces: usize) -> String {
+        let head = "'See d'Artagnan today. ";
+        let apo = pair.find('\'').expect("apostrophe");
+        let body = LOOKAHEAD_TAIL_MAX - 1 - spaces - apo;
+        let unit = "Note this well. ";
+        let mut text = String::from(head);
+        text.push_str(&unit.repeat(body / unit.len()));
+        text.push_str(&"Z".repeat(body % unit.len()));
+        text.push_str(&" ".repeat(spaces));
+        text.push_str(pair);
+        text.push_str(" well. He left.'");
+        let abs = head.len() + LOOKAHEAD_TAIL_MAX - 1;
+        assert_eq!(text.as_bytes()[abs], b'\'', "{pair} {spaces}");
+        text
+    }
+
+    /// The cap-edge paragraph with the closer pushed `extra` bytes further
+    /// out. The apostrophe of `pair` is the 8192nd byte after the first
+    /// sentence whatever `spaces` is, so the run of spaces before it only
+    /// moves the apostrophe once the run is counted as one byte.
+    fn cap_edge_gap(pair: &str, spaces: usize, extra: usize) -> String {
+        let head = "'See d'Artagnan today. ";
+        let apo = pair.find('\'').expect("apostrophe");
+        let body = LOOKAHEAD_TAIL_MAX - 1 - spaces - apo;
+        let unit = "Note this well. ";
+        let mut text = String::from(head);
+        text.push_str(&unit.repeat(body / unit.len()));
+        text.push_str(&"Z".repeat(body % unit.len()));
+        text.push_str(&" ".repeat(spaces));
+        text.push_str(pair);
+        text.push_str(" well. ");
+        if extra > 0 {
+            text.push_str(&"x".repeat(extra));
+            text.push(' ');
+        }
+        text.push_str("He left.'");
+        let abs = head.len() + LOOKAHEAD_TAIL_MAX - 1;
+        assert_eq!(text.as_bytes()[abs], b'\'', "{pair} {spaces} {extra}");
+        text
+    }
+
+    /// Every run of whitespace in `text` as one space, with the ends trimmed.
+    fn collapse_runs(text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut in_run = false;
+        for ch in text.chars() {
+            if ch.is_whitespace() {
+                if !in_run {
+                    out.push(' ');
+                }
+                in_run = true;
+            } else {
+                out.push(ch);
+                in_run = false;
+            }
+        }
+        out.trim().to_string()
+    }
+
+    /// A wrap or a join rewrites whitespace and nothing else, so the
+    /// split of a paragraph must not change when its whitespace runs shrink
+    /// to one space, wherever the closer sits against the cap.
+    #[test]
+    fn split_does_not_depend_on_the_length_of_a_whitespace_run() {
+        for pair in ["d'Z", "o'B", "l'Q", "n't", " n't"] {
+            for spaces in [1usize, 8, 16, 20, 21, 22, 23, 24, 32, 40, 60] {
+                for extra in [0usize, 2, 4, 6, 8, 12, 13, 20, 30, 44] {
+                    let input = cap_edge_gap(pair, spaces, extra);
+                    let wide: Vec<String> = split(&input)
+                        .iter()
+                        .map(|part| collapse_runs(part))
+                        .collect();
+                    let narrow: Vec<String> = split(&collapse_runs(&input))
+                        .iter()
+                        .map(|part| collapse_runs(part))
+                        .collect();
+                    assert_eq!(wide, narrow, "{pair} spaces {spaces} extra {extra}");
+                }
+            }
+        }
+    }
+
+    /// Those paragraphs through format_text.
+    /// With the render check off, pass 2 must equal pass 1.
+    /// The widths put a wrap on both sides of the cap.
+    #[test]
+    fn cap_edge_second_pass_equals_the_first_at_every_width() {
+        use crate::format::Format;
+        use crate::{FormatConfig, format_text};
+        for pair in ["d'Z", "o'B", "l'Q", "d'A", "n't"] {
+            for spaces in [1usize, 16, 22, 40] {
+                for extra in [0usize, 4, 6, 8, 12, 13, 30, 44] {
+                    let input = cap_edge_gap(pair, spaces, extra);
+                    for width in [0usize, 79, 80, 81, 100] {
+                        let cfg = FormatConfig {
+                            format: Format::Plaintext,
+                            max_width: width,
+                            ..Default::default()
+                        }
+                        .without_safety_backstops();
+                        let out = format_text(&input, &cfg).unwrap();
+                        let again = format_text(&out, &cfg).unwrap();
+                        assert_eq!(
+                            again, out,
+                            "{pair} spaces {spaces} extra {extra} width {width}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A closer at the cap or up to 60 bytes past it.
+    /// Pass 1 may split the paragraph into sentences.
+    /// Pass 2 reads the newlines pass 1 wrote and must equal pass 1.
+    #[test]
+    fn closer_past_the_cap_second_pass_equals_the_first_at_every_width() {
+        use crate::format::Format;
+        use crate::{FormatConfig, format_text};
+        for at in 8180..=8260usize {
+            let input = quotation_with_closer_at(at);
+            for width in [0usize, 40, 79, 80, 81, 100] {
+                let cfg = FormatConfig {
+                    format: Format::Plaintext,
+                    max_width: width,
+                    ..Default::default()
+                }
+                .without_safety_backstops();
+                let out = format_text(&input, &cfg).unwrap();
+                let again = format_text(&out, &cfg).unwrap();
+                assert_eq!(again, out, "closer at {at} width {width}");
+            }
+        }
+    }
+
+    #[test]
+    fn segment_vector_is_dropped_before_the_result_is_built() {
+        SEGMENT_VEC_DEAD_BEFORE_RESULT.with(|flag| flag.set(false));
+        let line = "'See d'Artagnan today. He left.'\n";
+        let input = line.repeat(64);
+        let parts = split(input.trim_end());
+        assert!(parts.len() > 1, "{}", parts.len());
+        assert!(
+            SEGMENT_VEC_DEAD_BEFORE_RESULT.with(|flag| flag.get()),
+            "the segment vector was still alive when result was built"
+        );
+    }
+
+    #[test]
+    fn apostrophe_on_the_last_byte_of_the_cap_keeps_the_quote_open() {
+        for (before, after, glued) in [
+            ("d", "Z", false),
+            ("o", "B", false),
+            ("l", "Q", false),
+            ("n", "t", false),
+            ("n", "t", true),
+        ] {
+            let input = quotation_with_apostrophe_on_the_cap(before, after, glued);
+            let start = "'See d'".len();
+            let end = "'See d'Artagnan today. ".len() + LOOKAHEAD_TAIL_MAX;
+            assert_eq!(input.as_bytes()[end - 1], b'\'', "{before}'{after}");
+            assert!(input[end..].starts_with(after), "{before}'{after}");
+            let mut state = DelimState::for_text(&input);
+            state.feed(&input[..start - 1]);
+            state.ascii_single_open = true;
+            assert!(!state.balances_slow(&input[start..end]), "{before}'{after}");
+            let plan = ProbePlan::build(&input, state.latex_closers_budget);
+            assert_eq!(
+                plan.balances(&input, start, end),
+                Some(false),
+                "{before}'{after}"
+            );
+            assert_eq!(split(&input), vec![input.clone()], "{before}'{after}");
+        }
+    }
+
+    #[test]
+    fn name_letter_closer_on_either_side_of_the_tail_cap_stays() {
+        use unicode_segmentation::UnicodeSegmentation;
+        for at in [8191usize, 8192] {
+            let input = quotation_with_closer_at(at);
+            let bounds = input.split_sentence_bounds().collect::<Vec<_>>();
+            assert_eq!(bounds[0], "'See d'Artagnan today. ", "at {at}");
+            let quote_at = input.rfind('\'').expect("closer");
+            assert_eq!(quote_at - bounds[0].len(), at, "at {at}");
+            assert_eq!(split(&input), vec![input], "closer at {at} keeps the quote");
+        }
+    }
+
+    #[test]
+    fn name_letter_past_the_cap_matches_develop_at_every_width() {
+        use crate::format::Format;
+        use crate::{FormatConfig, format_text};
+        for at in [8185usize, 8191, 8192, 8193, 8250, 9500] {
+            let input = quotation_with_closer_at(at);
+            assert_eq!(split(&input), vec![input.clone()], "closer at {at}");
+            for width in [0usize, 40, 79, 80, 81, 100] {
+                let cfg = FormatConfig {
+                    format: Format::Plaintext,
+                    max_width: width,
+                    ..Default::default()
+                }
+                .without_safety_backstops();
+                let out = format_text(&input, &cfg).unwrap();
+                if width == 0 {
+                    assert_eq!(out, input, "closer at {at}");
+                }
+                assert_eq!(
+                    format_text(&out, &cfg).unwrap(),
+                    out,
+                    "closer at {at} width {width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn closed_quotes_past_the_tail_cap_stay_whole() {
+        let unit = "'See d'Artagnan today. He left.' ";
+        let input = unit.repeat(249);
+        let parts = split(input.trim_end());
+        assert!(parts.len() > 1, "{}", parts.len());
+        for part in &parts {
+            assert!(
+                part.contains("d'Artagnan") && part.contains("He left."),
+                "split inside a closed quote: {part:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn closed_quotes_with_a_cut_tail_stay_whole() {
+        let unit = "'See d'Artagnan today. He left.' ";
+        let mut input = unit.repeat(300);
+        input.push_str("'See d'Artagnan today");
+        let parts = split(&input);
+        let closed = "'See d'Artagnan today. He left.'";
+        assert_eq!(parts.len(), 301);
+        for (index, part) in parts.iter().enumerate().take(300) {
+            assert_eq!(part, closed, "part {index}");
+        }
+        assert_eq!(parts[300], "'See d'Artagnan today");
+    }
+
+    #[test]
+    fn closed_quote_before_a_stray_quote_stays_whole() {
+        let notes = " Note this well.".repeat(20);
+        let input = format!("'See d'Artagnan today. He left.' '{notes}");
+        let parts = split(&input);
+        assert!(
+            parts
+                .iter()
+                .any(|part| part.contains("d'Artagnan") && part.contains("He left.")),
+            "the closed quote split: {parts:?}"
+        );
+    }
+
+    #[test]
+    fn stray_quote_after_a_closed_one_does_not_split_it() {
+        let parts = split("'See d'Artagnan today. He left.' '");
+        assert!(
+            parts
+                .iter()
+                .any(|part| part.contains("d'Artagnan") && part.contains("He left.")),
+            "the closed quote split: {parts:?}"
+        );
+    }
+
+    #[test]
+    fn closer_window_matches_a_fresh_count() {
+        let text = "a) b] c} d) e (more) tail }";
+        let bytes = text.as_bytes();
+        let mut window = CloserWindow::new(bytes);
+        let starts = [0usize, 1, 2, 4, 8, 11, 12, 14, bytes.len()];
+        let ends = [0usize, 2, 5, 8, 11, 16, bytes.len(), bytes.len() + 4];
+        for &start in &starts {
+            for &end in &ends {
+                let got = window.counts(start, end);
+                let lo = start.min(bytes.len());
+                let hi = end.min(bytes.len()).max(lo);
+                assert_eq!(got, CloserWindow::range(bytes, lo, hi), "{start}..{end}");
+            }
+        }
+        // Walk backward after a forward scan. The cache must recount.
+        assert_eq!(window.counts(0, 2), (1, 0, 0));
+        assert!(!window.outlives(bytes.len() + 1, bytes.len() + 8, 1, 0, 0));
+        assert!(!window.outlives(0, bytes.len(), 0, 0, 0));
+        assert!(window.outlives(0, 1, 1, 0, 0));
+        assert!(!window.outlives(0, bytes.len(), 1, 1, 1));
+    }
+
+    /// The plan and the two-reading probe must give one answer for every
+    /// ambiguous apostrophe and every window both can read. Returns the
+    /// number of answers compared.
+    fn assert_plan_matches_slow(text: &str) -> usize {
+        let budget = DelimState::for_text(text).latex_closers_budget;
+        let plan = ProbePlan::build(text, budget);
+        let bytes = text.as_bytes();
+        let mut asked = 0;
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] != b'\'' {
+                index += 1;
+                continue;
+            }
+            // A latex `''` and an escaped `\'` never reach the probe.
+            let prev_byte = index.checked_sub(1).map(|at| bytes[at]);
+            let next_byte = bytes.get(index + 1).copied();
+            if prev_byte == Some(b'\'') || prev_byte == Some(b'\\') || next_byte == Some(b'\'') {
+                index += 1;
+                continue;
+            }
+            let start = index + 1;
+            let mut state = DelimState::for_text(text);
+            state.feed(&text[..index]);
+            state.ascii_single_open = true;
+            // Every end for a short text. A long text gets a spread and a
+            // dense band around the cap, where an apostrophe can be the
+            // last byte the probe reads.
+            let cap = (start + LOOKAHEAD_TAIL_MAX).min(text.len());
+            let ends: Vec<usize> = if text.len() <= 256 {
+                (start..=text.len()).collect()
+            } else {
+                let mut ends = vec![start, start + 8, start + 64, text.len()];
+                ends.extend(cap.saturating_sub(24)..=(cap + 24).min(text.len()));
+                ends
+            };
+            for end in ends {
+                let end = end.min(text.len());
+                if end < start || !text.is_char_boundary(end) {
+                    continue;
+                }
+                let slow = state.balances_slow(&text[start..end]);
+                match plan.balances(text, start, end) {
+                    Some(fast) => {
+                        assert_eq!(fast, slow, "plan at {start}..{end} in {text:?}");
+                        asked += 1;
+                    }
+                    None => assert!(
+                        plan.cuts.contains(start) || plan.cuts.contains(end),
+                        "missing plan at {start}..{end} in {text:?}"
+                    ),
+                }
+            }
+            index += 1;
+        }
+        asked
+    }
+
+    #[test]
+    fn probe_plan_matches_the_slow_balance() {
+        let mut samples = vec![
+            "'See d'Artagnan today. He left.'".to_string(),
+            "'Come at six o'clock sharp. He left.'".to_string(),
+            "'Ask l'Homme once. He left.'".to_string(),
+            "'I don't know. He left.'".to_string(),
+            "'O'Brien left.'".to_string(),
+            "'D'Artagnan said hi'".to_string(),
+            "('See d'Artagnan today. He left.')".to_string(),
+            "['See d'Artagnan today.']".to_string(),
+            "{'See d'Artagnan today.'}".to_string(),
+            "\"'See d'Artagnan today.'\"".to_string(),
+            "'See d'Artagnan today. He left.' 'And o'clock too.'".to_string(),
+            "a'b don't it's".to_string(),
+            "\\'See d\\'Artagnan.'".to_string(),
+            "``d'Artagnan'' today. He left.'".to_string(),
+            "'See d'Artagnan today. He left.' '".to_string(),
+            "'See d'Artagnan today. He left.' 'Ask l'Homme. He left.'".to_string(),
+            "'a'b d'A 'c' d'E'".to_string(),
+            "(a 'b d'A) c' d'E".to_string(),
+            "'a!!A.d'A".to_string(),
+            "('a!!A.d'A".to_string(),
+            format!("{} ", "'See d'Artagnan today. He left.'").repeat(3),
+            format!("{} ", "'See d'Artagnan today. He left.'").repeat(12),
+        ];
+        samples.push(quotation_with_closer_at(40));
+        samples.push(quotation_with_closer_at(8191));
+        for (before, after, glued) in [("d", "Z", false), ("o", "B", false), ("n", "t", true)] {
+            samples.push(quotation_with_apostrophe_on_the_cap(before, after, glued));
+        }
+        for pair in ["d'Z", "o'B", "l'Q", " n't", "n't"] {
+            samples.push(cap_edge_paragraph(pair));
+        }
+        let mut asked = 0;
+        for text in &samples {
+            asked += assert_plan_matches_slow(text);
+        }
+        assert!(asked > 100, "{asked}");
+    }
+
+    #[test]
+    fn probe_plan_matches_the_slow_balance_on_short_strings() {
+        let alphabet = ["'", " ", "d", "A", ".", "("];
+        let mut layer = vec![String::new()];
+        let mut asked = 0;
+        for _ in 0..5 {
+            let mut next = Vec::with_capacity(layer.len() * alphabet.len());
+            for prefix in &layer {
+                for symbol in alphabet {
+                    let mut text = prefix.clone();
+                    text.push_str(symbol);
+                    next.push(text);
+                }
+            }
+            for text in &next {
+                asked += assert_plan_matches_slow(text);
+            }
+            layer = next;
+        }
+        assert!(asked > 1_000, "{asked}");
+    }
+
+    #[test]
+    fn closed_quote_then_stray_quote_keeps_the_name_letter_in_both_probes() {
+        let text = "'See d'Artagnan today. He left.' '";
+        let start = text.find("d'").expect("name letter") + 2;
+        let mut state = DelimState::for_text(text);
+        state.feed(&text[..start - 1]);
+        state.ascii_single_open = true;
+        assert!(!state.balances_slow(&text[start..]));
+        let plan = ProbePlan::build(text, state.latex_closers_budget);
+        assert_eq!(plan.balances(text, start, text.len()), Some(false));
+    }
+
+    #[test]
+    fn bit_set_ranges_and_membership() {
+        let mut bits = BitSet::with_len(200);
+        assert!(!bits.any_in(0, 200));
+        assert!(!bits.contains(3));
+        bits.set(3);
+        bits.set(64);
+        bits.set(199);
+        bits.set(200);
+        assert!(bits.contains(3) && bits.contains(64) && bits.contains(199));
+        assert!(!bits.contains(200) && !bits.contains(4));
+        assert!(bits.any_in(0, 4) && !bits.any_in(4, 64) && bits.any_in(4, 65));
+        assert!(!bits.any_in(65, 199) && bits.any_in(65, 200) && !bits.any_in(10, 10));
+        let mut range = BitSet::with_len(300);
+        range.set_range(60, 130);
+        assert!(!range.contains(59) && range.contains(60) && range.contains(129));
+        assert!(!range.contains(130));
+        assert!(range.any_in(129, 300) && !range.any_in(130, 300) && !range.any_in(0, 60));
+        range.set_range(290, 400);
+        assert!(range.contains(299) && !range.contains(300));
+    }
+
+    #[test]
+    fn name_apostrophe_stays_when_both_readings_finish_outside() {
+        for text in ["'D'Artagnan said hi'", "'O'Brien left.'", "'x L'Homme y'"] {
+            let mut state = DelimState::for_text(text);
+            state.feed(text);
+            assert!(!state.is_inside(), "span stays open in {text:?}");
+        }
+        assert_eq!(
+            split("'O'Brien left early.' Then."),
+            vec!["'O'Brien left early.'".to_string(), "Then.".to_string()]
         );
     }
 

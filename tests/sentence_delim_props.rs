@@ -9,6 +9,7 @@
 
 use proptest::prelude::*;
 use snapper_fmt::format::Format;
+use snapper_fmt::oracle;
 use snapper_fmt::sentence::unicode::newlines_respect_delimiter_spans;
 use snapper_fmt::{FormatConfig, format_text};
 
@@ -536,8 +537,17 @@ fn delimiters_balanced(text: &str) -> bool {
     !state.is_inside()
 }
 
+/// `PROPTEST_CASES` wins. The built-in count stays 256 when it is unset.
+fn prop_config(default_cases: u32) -> ProptestConfig {
+    let mut cfg = ProptestConfig::default();
+    if std::env::var_os("PROPTEST_CASES").is_none() {
+        cfg.cases = default_cases;
+    }
+    cfg
+}
+
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
+    #![proptest_config(prop_config(256))]
     // CI seed: nested backticks inside a `[...](...)` match leaked
     // `\x00PHn\x00` when restore ran inner-first.
 
@@ -603,5 +613,385 @@ proptest! {
             "in={input:?} out={out:?}"
         );
         prop_assert_eq!(format_plain(&out), out);
+    }
+}
+
+/// Proptest seed found by the snapper-fix5 review: a single-quoted span
+/// with a bang pair before a letter and a closer glued to a capital.
+/// The closer after d, o or l was read as a name apostrophe, so the
+/// span stayed open and the bang split put a newline inside it.
+#[test]
+fn plaintext_quote_bang_before_a_name_letter_closer_stays_one_line() {
+    for input in [
+        "'a!!A.d'A",
+        "'a!!!A.d'A",
+        "'Go!!Now.d'A",
+        "Read 'Go!!Now.d'A",
+        "'x!!A d'A",
+    ] {
+        let out = format_plain(input);
+        assert!(
+            newlines_respect_delimiter_spans(&out),
+            "span newline\n in={input:?}\n out={out:?}"
+        );
+        assert!(
+            !out.trim_end_matches('\n').contains('\n'),
+            "split inside the span\n in={input:?}\n out={out:?}"
+        );
+        assert_eq!(format_plain(&out), out, "idempotence\n in={input:?}");
+    }
+}
+
+/// A name letter before a quote (d'Artagnan, o'clock, l'Homme) is an
+/// apostrophe when the quotation closes in a later sentence. The splitter
+/// feeds one sentence at a time, so the probe has to read the next one.
+/// The 0.13.1 release keeps each of these quotations on one line.
+#[test]
+fn plaintext_name_letter_apostrophe_with_a_closer_in_the_next_sentence_stays_one_line() {
+    for input in [
+        "'See d'Artagnan today. He left.'",
+        "'Come at six o'clock sharp. He left.'",
+        "'Ask l'Homme once. He left.'",
+        "'He said d'Artagnan left. He returned. Then he slept.'",
+        "'I don't know. He left.'",
+        "Read 'See d'Artagnan today. He left.'",
+    ] {
+        let out = format_plain(input);
+        assert_eq!(out, format!("{input}\n"), "one line\n in={input:?}");
+        assert!(
+            newlines_respect_delimiter_spans(&out),
+            "span newline\n in={input:?}\n out={out:?}"
+        );
+        assert_eq!(format_plain(&out), out, "idempotence\n in={input:?}");
+    }
+}
+
+/// Counterpart: with no closer anywhere after it, the apostrophe closes
+/// the quote, so the sentence break stays (docs: a quote after d, o or l
+/// closes only when no closer follows).
+#[test]
+fn plaintext_name_letter_apostrophe_without_a_later_closer_still_breaks() {
+    let out = format_plain("'Come at six o'clock sharp. He left.");
+    assert_eq!(out, "'Come at six o'clock sharp.\nHe left.\n");
+    assert_eq!(format_plain(&out), out, "idempotence");
+}
+
+/// The span check reads the text after each line, as the splitter does.
+#[test]
+fn span_check_rejects_a_break_after_a_name_letter_apostrophe_inside_a_quote() {
+    assert!(!newlines_respect_delimiter_spans(
+        "'See d'Artagnan today.\nHe left.'\n"
+    ));
+    assert!(newlines_respect_delimiter_spans(
+        "'See d'Artagnan today. He left.'\n"
+    ));
+    assert!(!newlines_respect_delimiter_spans(
+        "'Come at six o'clock sharp.\nHe left.'\n"
+    ));
+    assert!(!newlines_respect_delimiter_spans(
+        "'Ask l'Homme once.\nHe left.'\n"
+    ));
+}
+
+#[test]
+fn plaintext_name_letter_before_closer_keeps_bang_pair() {
+    for letter in ['d', 'o', 'l', 'D', 'O', 'L'] {
+        for after in ['A', 'a'] {
+            for input in [
+                format!("'a!!A.{letter}'{after}"),
+                format!("'x!!A {letter}'{after}"),
+                format!("Read 'Go!!Now.{letter}'{after}"),
+            ] {
+                let out = format_plain(&input);
+                assert_eq!(
+                    format_plain(&out),
+                    out,
+                    "idempotence\n in={input:?}\n out={out:?}"
+                );
+                assert!(
+                    newlines_respect_delimiter_spans(&out),
+                    "span newline\n in={input:?}\n out={out:?}"
+                );
+                assert!(
+                    !out.contains("!!\n"),
+                    "must not split !! inside quotes\n in={input:?}\n out={out:?}"
+                );
+            }
+        }
+    }
+}
+
+fn format_at(input: &str, format: Format, width: usize, backstop: bool) -> String {
+    let mut cfg = FormatConfig {
+        format,
+        max_width: width,
+        ..Default::default()
+    };
+    if !backstop {
+        cfg = cfg.without_safety_backstops();
+    }
+    let mut s = input.to_string();
+    if !s.ends_with('\n') {
+        s.push('\n');
+    }
+    format_text(&s, &cfg).expect("format")
+}
+
+fn ensure_nl(input: &str) -> String {
+    let mut s = input.to_string();
+    if !s.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
+/// Width 0, 40, and 80, with the render check on and off.
+#[test]
+fn plaintext_name_in_the_next_sentence_stays_one_line() {
+    for input in [
+        "'See d'Artagnan today. He left.'",
+        "'Come at six o'clock sharp. He left.'",
+        "'Ask l'Homme once. He left.'",
+        "'See D'Artagnan today. He left.'",
+        "'Ask L'Homme once. He left.'",
+        "'Please don't stop. He left.'",
+        "'Say it's fine. He left.'",
+    ] {
+        for width in [0usize, 40, 80] {
+            for backstop in [false, true] {
+                let out = format_at(input, Format::Plaintext, width, backstop);
+                assert_eq!(
+                    out,
+                    format!("{input}\n"),
+                    "width {width} backstop {backstop} in {input:?}"
+                );
+                assert_eq!(
+                    format_at(&out, Format::Plaintext, width, backstop),
+                    out,
+                    "idempotence width {width}"
+                );
+            }
+        }
+    }
+}
+
+/// A markup closer after the name letter must not split the quotation.
+#[test]
+fn plaintext_quoted_name_before_markup_stays_one_line() {
+    let input = "'See d'Artagnan today.** Next he left.'";
+    let out = format_plain(input);
+    assert_eq!(out, format!("{input}\n"), "{out:?}");
+    assert_eq!(format_plain(&out), out);
+}
+
+#[test]
+fn name_letter_quote_matrix_across_formats() {
+    let names = [
+        "See d'Artagnan today.",
+        "Come at six o'clock sharp.",
+        "Ask l'Homme once.",
+        "See D'Artagnan today.",
+        "Meet O'Brien early.",
+        "Ask L'Homme once.",
+        "Please don't stop.",
+        "Say it's fine.",
+    ];
+    let tails = [
+        &["He left."][..],
+        &["He left.", "She stayed."][..],
+        &["He left.", "She stayed.", "They met."][..],
+    ];
+    let formats = [
+        Format::Plaintext,
+        Format::Markdown,
+        Format::Org,
+        Format::Latex,
+        Format::Rst,
+        Format::Typst,
+        Format::AsciiDoc,
+    ];
+    for name in names {
+        for tail in tails {
+            let mut open = format!("'{name}");
+            for sentence in tail {
+                open.push(' ');
+                open.push_str(sentence);
+            }
+            let closed = format!("{open}'");
+            for format in formats {
+                for width in [0usize, 40, 80] {
+                    let out = format_at(&closed, format, width, false);
+                    assert_eq!(
+                        format_at(&out, format, width, false),
+                        out,
+                        "idempotence {format:?} w {width} {closed:?} -> {out:?}"
+                    );
+                    assert!(
+                        oracle::matches(format, &ensure_nl(&closed), &out),
+                        "oracle {format:?} w {width} {closed:?} -> {out:?}"
+                    );
+                    if width == 0 {
+                        let body = out.trim_end_matches('\n');
+                        assert!(
+                            !body.contains('\n'),
+                            "split inside the quote {format:?} {closed:?} -> {out:?}"
+                        );
+                        assert!(
+                            newlines_respect_delimiter_spans(&out),
+                            "span {format:?} {closed:?} -> {out:?}"
+                        );
+                    }
+                    let bare = format_at(&open, format, width, false);
+                    assert_eq!(
+                        format_at(&bare, format, width, false),
+                        bare,
+                        "idempotence open {format:?} {open:?} -> {bare:?}"
+                    );
+                    if width == 0 {
+                        assert!(
+                            bare.contains('\n'),
+                            "no closer must break {format:?} {open:?} -> {bare:?}"
+                        );
+                        let first = bare.lines().next().unwrap_or("");
+                        assert!(
+                            first.contains("today.")
+                                || first.contains("sharp.")
+                                || first.contains("once.")
+                                || first.contains("early.")
+                                || first.contains("stop.")
+                                || first.contains("fine."),
+                            "first sentence {format:?} {open:?} -> {bare:?}"
+                        );
+                        assert!(
+                            !first.contains("He left"),
+                            "second sentence stayed {format:?} {open:?} -> {bare:?}"
+                        );
+                        assert!(
+                            newlines_respect_delimiter_spans(&bare),
+                            "span open {format:?} {open:?} -> {bare:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A name letter on the last byte the 8192-byte probe may read, with the
+/// letter after the apostrophe on the first byte it may not. No closer
+/// follows. Develop keeps the quotation on one line, so the cap must not
+/// close the quote.
+#[test]
+fn plaintext_apostrophe_on_the_probe_cap_keeps_one_line() {
+    let head = "'See d'Artagnan today. ";
+    let lead = "He left. ";
+    let unit = "Note this well. ";
+    for (before, after, glued) in [
+        ("d", "Z", false),
+        ("o", "B", false),
+        ("l", "Q", false),
+        ("n", "t", false),
+        ("n", "t", true),
+    ] {
+        let sep = if glued { "" } else { " " };
+        let pad = 8191 - lead.len() - sep.len() - before.len();
+        let mut input = String::from(head);
+        input.push_str(lead);
+        input.push_str(&unit.repeat(pad / unit.len()));
+        input.push_str(&"Z".repeat(pad % unit.len()));
+        input.push_str(sep);
+        input.push_str(before);
+        assert_eq!(input.len() - head.len(), 8191);
+        input.push('\'');
+        input.push_str(after);
+        input.push_str(" and so on.");
+        for width in [0usize, 40, 80] {
+            for backstop in [false, true] {
+                let out = format_at(&input, Format::Plaintext, width, backstop);
+                let again = format_at(&out, Format::Plaintext, width, backstop);
+                assert_eq!(
+                    again, out,
+                    "{before}'{after} glued={glued} width={width} backstop={backstop}"
+                );
+                let nl = out.matches('\n').count();
+                let first = out.lines().next().unwrap_or("").len();
+                let (want_nl, want_first) = match width {
+                    0 => (1, 8227),
+                    40 => (221, 36),
+                    80 => (103, 79),
+                    _ => unreachable!("width is 0, 40, or 80"),
+                };
+                // format_at keeps a trailing newline, so width 0 has one
+                // more newline than the CLI's one-line result.
+                assert_eq!(
+                    nl, want_nl,
+                    "{before}'{after} glued={glued} width={width} backstop={backstop}"
+                );
+                assert_eq!(
+                    first, want_first,
+                    "{before}'{after} glued={glued} width={width} backstop={backstop}"
+                );
+                if width == 0 {
+                    assert_eq!(out.trim_end().matches('\n').count(), 0);
+                }
+            }
+        }
+    }
+}
+
+/// A blank line between a closed quotation and the next sentence ends the
+/// paragraph, so each side is formatted alone and a newline in its place
+/// puts the sentences in one paragraph. A quotation that the blank line
+/// splits in two is only held to the second pass, because the first pass
+/// has to match develop and the builder pins that output.
+#[test]
+fn blank_line_near_the_closer_is_stable_and_independent() {
+    // (first paragraph, second paragraph, first paragraph is a whole quotation)
+    let pairs = [
+        ("'See d'Artagnan today.", "He left.'", false),
+        ("'See d'Artagnan today. He left.'", "Tail sentence.", true),
+        ("'See o'clock today. He left.'", "Tail sentence.", true),
+        ("'Ask l'Homme once. He left.'", "Tail sentence.", true),
+    ];
+    let formats = [
+        Format::Plaintext,
+        Format::Markdown,
+        Format::Org,
+        Format::Latex,
+        Format::Rst,
+        Format::Typst,
+        Format::AsciiDoc,
+    ];
+    for (first, second, whole) in pairs {
+        for format in formats {
+            for width in [0usize, 40, 80] {
+                let joined = format!("{first}\n\n{second}\n");
+                let out = format_at(&joined, format, width, false);
+                assert_eq!(
+                    format_at(&out, format, width, false),
+                    out,
+                    "second pass {format:?} w {width} {first:?} / {second:?}"
+                );
+                if !whole {
+                    continue;
+                }
+                let alone = format!(
+                    "{}\n{}",
+                    format_at(first, format, width, false),
+                    format_at(second, format, width, false)
+                );
+                assert_eq!(out, alone, "{format:?} w {width} {first:?} / {second:?}");
+                if width == 0 && matches!(format, Format::Plaintext | Format::Markdown) {
+                    // At width 0 each sentence is a line, so the blank
+                    // line is the only difference.
+                    let one_newline = format!("{first}\n{second}\n");
+                    assert_eq!(
+                        out.replacen("\n\n", "\n", 1),
+                        format_at(&one_newline, format, width, false),
+                        "one newline {format:?} {first:?} / {second:?}"
+                    );
+                }
+            }
+        }
     }
 }
