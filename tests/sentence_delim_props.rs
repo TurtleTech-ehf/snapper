@@ -290,6 +290,35 @@ fn list_line_break_stays_the_terminator() {
     }
 }
 
+/// A trailing U+0085, U+2028, or U+2029 stays in the Markdown paragraph.
+/// The line trim drops it, and the render check still sees the byte
+/// (`a\u{85}`). A separator between two words stays a break (`t\u{85}s`).
+#[test]
+fn markdown_trailing_separator_stays_in_the_paragraph() {
+    use snapper_fmt::oracle;
+    let cfg = FormatConfig {
+        format: Format::Markdown,
+        ..Default::default()
+    }
+    .without_safety_backstops();
+    for input in ["a\u{85}", "a\u{2028}", "a\u{2029}", " r\u{85}", "a\u{85}\n"] {
+        let out = format_text(input, &cfg).unwrap_or_else(|e| panic!("{e}"));
+        let again = format_text(&out, &cfg).unwrap();
+        assert_eq!(again, out, "in={input:?}\n out={out:?}");
+        assert!(
+            oracle::matches(Format::Markdown, input, &out),
+            "in={input:?}\n out={out:?}"
+        );
+        let sep = input
+            .chars()
+            .find(|c| matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}'));
+        assert!(
+            sep.is_some_and(|c| out.contains(c)),
+            "in={input:?}\n out={out:?}"
+        );
+    }
+}
+
 /// Fuzzer oracle class. `d'` is a name apostrophe, so the quote stays
 /// open. Breaking `!!` before `A` invents a word the render oracle
 /// rejects. The fragment stays one word.

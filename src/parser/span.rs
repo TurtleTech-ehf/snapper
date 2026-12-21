@@ -176,11 +176,12 @@ impl Line<'_> {
 /// Split `input` into lines and keep offsets.
 ///
 /// Terminators are the separators UAX #29 treats as a sentence break:
-/// `\n`, `\r\n`, a bare `\r`, U+0085, U+2028, and U+2029. A final line
-/// without a terminator is included. `""` yields no lines. A bare
-/// carriage return is not left inside the line. The sentence splitter
-/// would turn it into a newline, and the next pass would join that
-/// newline with a space (`t\rs`).
+/// `\n`, `\r\n`, a bare `\r`, and U+0085, U+2028, U+2029 when a word
+/// follows. A final line without a terminator is included. `""` yields
+/// no lines. A bare carriage return is not left inside the line. The
+/// sentence splitter would turn it into a newline, and the next pass
+/// would join that newline with a space (`t\rs`). A separator with no
+/// word after it stays in the line (`a\u{85}`).
 pub fn iter_lines(input: &str) -> Vec<Line<'_>> {
     let mut lines = Vec::new();
     let bytes = input.as_bytes();
@@ -214,6 +215,21 @@ pub fn iter_lines(input: &str) -> Vec<Line<'_>> {
 /// `\r\n` is one break. A following byte that is not `\n` leaves a bare
 /// `\r` as its own break.
 fn line_break_len(bytes: &[u8], i: usize) -> Option<usize> {
+    let len = raw_break_len(bytes, i)?;
+    // LF and CR always end the line. U+0085, U+2028, and U+2029 end
+    // the line only when a word follows (`t\u{85}s`). With nothing
+    // after them, or only another break, they stay in the line
+    // (`a\u{85}`, `a\u{85}\n`). Markdown keeps those bytes in the
+    // paragraph, so dropping them fails the render check.
+    if matches!(bytes[i], b'\n' | b'\r') || sep_has_following_word(bytes, i + len) {
+        Some(len)
+    } else {
+        None
+    }
+}
+
+/// Byte length of a break at `i`, before the trailing-separator check.
+fn raw_break_len(bytes: &[u8], i: usize) -> Option<usize> {
     match bytes[i] {
         b'\n' => Some(1),
         b'\r' if bytes.get(i + 1) == Some(&b'\n') => Some(2),
@@ -226,6 +242,20 @@ fn line_break_len(bytes: &[u8], i: usize) -> Option<usize> {
         }
         _ => None,
     }
+}
+
+/// True when a non-break byte follows, after spaces and tabs.
+fn sep_has_following_word(bytes: &[u8], mut j: usize) -> bool {
+    while j < bytes.len() {
+        if raw_break_len(bytes, j).is_some() {
+            return false;
+        }
+        match bytes[j] {
+            b' ' | b'\t' => j += 1,
+            _ => return true,
+        }
+    }
+    false
 }
 
 /// Closers peeled after `.!?` (quotes, brackets, markup). A Markdown
@@ -570,6 +600,17 @@ mod tests {
             assert_eq!(lines[0].text, "t");
             assert_eq!(lines[1].text, "s");
         }
+
+        // No word follows, so the separator stays on the line.
+        let trailing = "a\u{85}";
+        let lines = iter_lines(trailing);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, trailing);
+        let before_nl = "a\u{85}\n";
+        let lines = iter_lines(before_nl);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "a\u{85}");
+        assert_eq!(lines[0].span().slice(before_nl), Some(before_nl));
     }
 
     #[test]

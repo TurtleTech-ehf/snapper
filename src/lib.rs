@@ -346,6 +346,11 @@ pub fn format_text_with_splitter(
     } else {
         input
     };
+    // U+0085, U+2028, and U+2029 at the end of a paragraph are
+    // characters. The line trim drops them. Markdown's render check
+    // keeps them (`a\u{85}`). A separator between two words is a real
+    // break and is not in this run (`t\u{85}s`).
+    let trailing_seps = trailing_paragraph_seps(work_input);
 
     // The pandoc writer is not a native splice: it normalizes markup, so
     // the native region-tree oracle and byte fixpoint would veto a correct
@@ -411,6 +416,8 @@ pub fn format_text_with_splitter(
         }
     }
 
+    restore_trailing_paragraph_seps(&mut output, &trailing_seps);
+
     // Restore CRLF if the input used it.
     if uses_crlf {
         output = output.replace('\n', "\r\n");
@@ -421,6 +428,62 @@ pub fn format_text_with_splitter(
     }
 
     Ok(output)
+}
+
+/// Paragraph separators parked at the end of `input`.
+///
+/// `newline` is the file's final `\n`, already stripped from `seps`.
+struct TrailingSeps {
+    seps: String,
+    newline: bool,
+}
+
+fn is_paragraph_sep(c: char) -> bool {
+    matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+/// Separators after the last word. A final `\n` is not part of the run.
+fn trailing_paragraph_seps(input: &str) -> TrailingSeps {
+    let (body, newline) = match input.strip_suffix('\n') {
+        Some(rest) => (rest, true),
+        None => (input, false),
+    };
+    let mut end = body.len();
+    while let Some(c) = body[..end].chars().next_back() {
+        if is_paragraph_sep(c) {
+            end -= c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    TrailingSeps {
+        seps: body[end..].to_string(),
+        newline,
+    }
+}
+
+/// Put `trailing.seps` back where the trim removed them.
+fn restore_trailing_paragraph_seps(output: &mut String, trailing: &TrailingSeps) {
+    if trailing.seps.is_empty() {
+        return;
+    }
+    let already = if trailing.newline {
+        output
+            .strip_suffix('\n')
+            .is_some_and(|body| body.ends_with(trailing.seps.as_str()))
+    } else {
+        output.ends_with(trailing.seps.as_str())
+    };
+    if already {
+        return;
+    }
+    if trailing.newline && output.ends_with('\n') {
+        output.pop();
+        output.push_str(&trailing.seps);
+        output.push('\n');
+    } else {
+        output.push_str(&trailing.seps);
+    }
 }
 
 struct NativePass {
