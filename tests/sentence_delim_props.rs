@@ -811,6 +811,18 @@ fn bang_then_control_byte_stays_one_token() {
     assert_eq!(at, "!@s", "out={at:?}");
 }
 
+/// A period and a following control byte are one token.
+///
+/// `.` then U+000E then `W` has no space. A sentence break would
+/// split that token.
+#[test]
+fn period_then_control_byte_stays_one_token() {
+    let out = assert_idempotent_oracle(Format::Plaintext, ".\u{e}W");
+    assert_eq!(out, ".\u{e}W", "out={out:?}");
+    let at = assert_idempotent_oracle(Format::Plaintext, ".@W");
+    assert_eq!(at, ".@W", "out={at:?}");
+}
+
 /// A tab after an Org bullet is the item gap.
 ///
 /// `-\t. S` is one item. The next sentence must stay in that item.

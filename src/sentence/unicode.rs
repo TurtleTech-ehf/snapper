@@ -3600,11 +3600,8 @@ fn break_is_inside_a_word(prev: &str, next: &str) -> bool {
     if matches!(next_c, '=' | '~') {
         return false;
     }
-    if term == '.' {
-        return next_c.is_alphanumeric();
-    }
-    // No space, so `!` or `?` and the next byte are one token.
-    // A control byte is not a new sentence (`!\0s`).
+    // No space, so the mark and the next byte are one token.
+    // A control byte is not a new sentence (`!\0s`, `.\u{e}W`).
     true
 }
 
