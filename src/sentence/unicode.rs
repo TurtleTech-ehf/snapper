@@ -4192,15 +4192,16 @@ fn tail_cost(ch: char, after_ws: bool) -> usize {
     }
 }
 
-/// The char that starts at `at` in `text` and its width in bytes.
+/// The char that starts at `at` in `text` and its width in bytes, or `None`
+/// when `at` is out of bounds or not on a UTF-8 character boundary.
 #[inline]
-fn char_at(text: &str, at: usize) -> (char, usize) {
-    let byte = text.as_bytes()[at];
+fn char_at(text: &str, at: usize) -> Option<(char, usize)> {
+    let &byte = text.as_bytes().get(at)?;
     if byte < 0x80 {
-        (char::from(byte), 1)
+        Some((char::from(byte), 1))
     } else {
-        let ch = text[at..].chars().next().expect("a char at a boundary");
-        (ch, ch.len_utf8())
+        let ch = text.get(at..)?.chars().next()?;
+        Some((ch, ch.len_utf8()))
     }
 }
 
@@ -4260,7 +4261,9 @@ fn extend_tail(
                 after_ws = false;
             }
         } else {
-            let (ch, width) = char_at(text, end);
+            let Some((ch, width)) = char_at(text, end) else {
+                break;
+            };
             let cost = tail_cost(ch, after_ws);
             if content + cost > LOOKAHEAD_TAIL_MAX || end + width > limit {
                 break;
@@ -4301,7 +4304,9 @@ fn spent_through(text: &str, mut at: usize, end: usize, mut after_ws: bool) -> (
                 after_ws = false;
             }
         } else {
-            let (ch, width) = char_at(text, at);
+            let Some((ch, width)) = char_at(text, at) else {
+                break;
+            };
             spent += tail_cost(ch, after_ws);
             after_ws = ch.is_whitespace();
             at += width;
@@ -4852,23 +4857,24 @@ fn merge_splits_inside_delimiters(segments: Vec<String>, tail: &str) -> Vec<Stri
     let Some(lengths) = piece_lengths(segments.iter().map(String::len)) else {
         return merge_splits_piece_by_piece(segments);
     };
-    let mut full = if segments.len() == 1 {
-        segments.into_iter().next().expect("one segment")
-    } else {
-        let tracked = SegmentVec::new(segments);
-        // The tail joins the paragraph below, so reserve it here. A push on
-        // an exactly sized copy would grow it to twice its size.
-        let total: usize = lengths.iter().map(|len| *len as usize).sum();
-        let mut joined = String::with_capacity(total + tail.len());
-        for segment in &tracked.0 {
-            joined.push_str(segment);
+    let mut full = match <[String; 1]>::try_from(segments) {
+        Ok([only]) => only,
+        Err(segments) => {
+            let tracked = SegmentVec::new(segments);
+            // The tail joins the paragraph below, so reserve it here. A push on
+            // an exactly sized copy would grow it to twice its size.
+            let total: usize = lengths.iter().map(|len| *len as usize).sum();
+            let mut joined = String::with_capacity(total + tail.len());
+            for segment in &tracked.0 {
+                joined.push_str(segment);
+            }
+            drop(tracked);
+            #[cfg(test)]
+            SEGMENT_VEC_DEAD_BEFORE_RESULT.with(|flag| {
+                flag.set(SEGMENT_VECS_LIVE.with(|live| live.get() == 0));
+            });
+            joined
         }
-        drop(tracked);
-        #[cfg(test)]
-        SEGMENT_VEC_DEAD_BEFORE_RESULT.with(|flag| {
-            flag.set(SEGMENT_VECS_LIVE.with(|live| live.get() == 0));
-        });
-        joined
     };
     if !tail.is_empty() {
         full.reserve_exact(tail.len());
@@ -5241,9 +5247,10 @@ impl DelimState {
             }
 
             // Escaped ASCII quotes do not toggle (may span chunk boundary).
-            if ch == '\\' && matches!(next, Some('"') | Some('\'')) {
+            if ch == '\\'
+                && let Some((_, quoted)) = iter.next_if(|&(_, c)| matches!(c, '"' | '\''))
+            {
                 let token_at = idx;
-                let (_, quoted) = iter.next().expect("peeked quote");
                 if let Some(sink) = sink.as_deref_mut() {
                     sink.note_cut(token_at + 1);
                 }
@@ -5452,12 +5459,12 @@ impl DelimState {
     }
 
     fn balances_planned(&mut self, full: &str, start: usize, end: usize) -> Option<bool> {
-        if self.plan.is_none() {
-            self.plan = Some(Arc::new(ProbePlan::build(full, self.latex_closers_budget)));
-        }
+        let budget = self.latex_closers_budget;
+        let plan = self
+            .plan
+            .get_or_insert_with(|| Arc::new(ProbePlan::build(full, budget)));
         let end = end.min(full.len()).max(start.min(full.len()));
         let start = start.min(end);
-        let plan = self.plan.as_ref().expect("plan");
         plan.balances(full, start, end)
     }
 

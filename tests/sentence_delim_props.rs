@@ -616,7 +616,7 @@ proptest! {
     }
 }
 
-/// Proptest seed found by the snapper-fix5 review: a single-quoted span
+/// Regression seed: a single-quoted span
 /// with a bang pair before a letter and a closer glued to a capital.
 /// The closer after d, o or l was read as a name apostrophe, so the
 /// span stayed open and the bang split put a newline inside it.
