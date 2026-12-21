@@ -914,6 +914,18 @@ fn org_width_forty_false_strike_is_idempotent() {
     assert!(oracle::matches(Format::Org, input, &out), "out={out:?}");
 }
 
+/// A backslash before a curly quote is one escape, not two bytes.
+///
+/// U+201D is three bytes. Skipping two of them lands inside the
+/// character and the next slice panics.
+#[test]
+fn typst_backslash_before_a_curly_quote_does_not_panic() {
+    let input = "\\\u{201D}";
+    let out = assert_idempotent_oracle(Format::Typst, input);
+    assert_eq!(out, input, "out={out:?}");
+}
+
+
 
 
 /// A tab after an Org bullet is the item gap.

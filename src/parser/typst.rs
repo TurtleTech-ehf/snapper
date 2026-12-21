@@ -74,7 +74,7 @@ impl Depth {
             match self.top() {
                 Some(Frame::String) => {
                     if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                        i += 2;
+                        i = skip_escaped_char(line, i);
                         continue;
                     }
                     if bytes[i] == b'"' {
@@ -85,7 +85,7 @@ impl Depth {
                 }
                 Some(Frame::Math) => {
                     if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                        i += 2;
+                        i = skip_escaped_char(line, i);
                         continue;
                     }
                     if bytes[i] == b'$' {
@@ -133,7 +133,7 @@ impl Depth {
                 continue;
             }
             if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                i += 2;
+                i = skip_escaped_char(line, i);
                 continue;
             }
             match bytes[i] {
@@ -788,6 +788,16 @@ fn extend_open_raw(
     }
 }
 
+/// Index just after a backslash and the character it escapes.
+///
+/// The escaped character may be more than one byte (`\”`). Skipping two
+/// bytes lands inside that character, and the next slice panics.
+fn skip_escaped_char(text: &str, slash: usize) -> usize {
+    let next = slash + 1;
+    let width = text[next..].chars().next().map_or(1, char::len_utf8);
+    next + width
+}
+
 /// How `line` ends, given a raw span already open from the previous line.
 ///
 /// `break_after_raw` is set when a hash expression opened that raw. While
@@ -861,7 +871,7 @@ fn line_carry(line: &str, mut raw: Option<usize>, mut break_after_raw: bool) -> 
             continue;
         }
         if bytes[i] == b'\\' && i + 1 < bytes.len() {
-            i += 2;
+            i = skip_escaped_char(line, i);
             continue;
         }
         if bytes[i] == b'#' && hash_can_start(&line[i..]) {
@@ -914,7 +924,7 @@ fn raw_left_open(text: &str) -> Option<usize> {
     while i < bytes.len() {
         if string {
             if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                i += 2;
+                i = skip_escaped_char(text, i);
                 continue;
             }
             if bytes[i] == b'"' {
@@ -1265,7 +1275,7 @@ pub(crate) fn typst_hash_expr_end(text: &str, start: usize) -> Option<usize> {
         if let Some(&top) = stack.last() {
             if top == b'"' {
                 if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] != b'\n' {
-                    i += 2;
+                    i = skip_escaped_char(text, i);
                     continue;
                 }
                 if bytes[i] == b'"' {
@@ -1276,7 +1286,7 @@ pub(crate) fn typst_hash_expr_end(text: &str, start: usize) -> Option<usize> {
             }
             if top == b'$' {
                 if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] != b'\n' {
-                    i += 2;
+                    i = skip_escaped_char(text, i);
                     continue;
                 }
                 if bytes[i] == b'$' {
@@ -1310,7 +1320,7 @@ pub(crate) fn typst_hash_expr_end(text: &str, start: usize) -> Option<usize> {
             continue;
         }
         if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] != b'\n' {
-            i += 2;
+            i = skip_escaped_char(text, i);
             continue;
         }
         match bytes[i] {
