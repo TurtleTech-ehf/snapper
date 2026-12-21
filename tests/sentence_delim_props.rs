@@ -166,6 +166,44 @@ fn plaintext_two_bang_runs_under_open_delims_are_idempotent() {
     );
 }
 
+/// Fuzzer oracle class. `?` is a sentence end even before a lowercase
+/// letter. `lttps://example.com/path?q=search` is one word. A newline
+/// after `?` invents a second word. The query stays on its line.
+/// `https` still ends the sentence at the following period.
+#[test]
+fn plaintext_query_inside_a_word_stays_one_token() {
+    use snapper_fmt::oracle;
+    let input = "See lttps://example.com/path?q=search. Done.\n";
+    let out = format_plain(input);
+    assert!(
+        !out.contains("path?\n"),
+        "split inside the word\n in={input:?}\n out={out:?}"
+    );
+    assert!(
+        out.contains("lttps://example.com/path?q=search."),
+        "out={out:?}"
+    );
+    assert_eq!(format_plain(&out), out, "idempotence out={out:?}");
+    assert!(
+        oracle::matches(Format::Plaintext, input, &out),
+        "oracle\n in={input:?}\n out={out:?}"
+    );
+
+    let bare = "Wow?next stays. Done.\n";
+    let bare_out = format_plain(bare);
+    assert!(bare_out.contains("Wow?next stays."), "out={bare_out:?}");
+    assert_eq!(format_plain(&bare_out), bare_out);
+    assert!(oracle::matches(Format::Plaintext, bare, &bare_out));
+
+    let https = "See https://example.com/path?q=1. Next.\n";
+    let https_out = format_plain(https);
+    assert_eq!(
+        https_out, "See https://example.com/path?q=1.\nNext.\n",
+        "out={https_out:?}"
+    );
+    assert!(oracle::matches(Format::Plaintext, https, &https_out));
+}
+
 /// Fuzzer oracle class. `d'` is a name apostrophe, so the quote stays
 /// open. Breaking `!!` before `A` invents a word the render oracle
 /// rejects. The fragment stays one word.

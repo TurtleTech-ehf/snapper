@@ -3356,6 +3356,11 @@ impl SentenceSplitter for UnicodeSentenceSplitter {
         // as `^{}` therefore looks like a sentence start (`".["]^{}a`).
         // A token after whitespace still starts a sentence (`End. *Bold*`).
         let raw_segments = merge_attached_placeholder_breaks(&protected, raw_segments);
+        // `?` and `!` break even when the next letter is lowercase.
+        // That cut has no whitespace, so it sits inside a word (`path?q`).
+        // The render oracle rejects the new word. A placeholder still
+        // opens a sentence (`Hello.^{} World`).
+        let raw_segments = merge_breaks_inside_a_word(&protected, raw_segments);
         // A newline is an Org pre-character and a period is not. Keep a
         // break that would arm `~` / `=` only on the next pass.
         let raw_segments =
@@ -3543,6 +3548,57 @@ fn continuation_opens_sentence(after_placeholder: &str) -> bool {
         return true;
     }
     starts_sentence_after_closers(trimmed)
+}
+
+/// Drop a UAX break that lands inside a word.
+///
+/// A sentence cut after whitespace stays (`Done? Next`). `?` and `!`
+/// also break when the next letter is lowercase and there is no space
+/// (`path?q`). That cut is still one word. `http` and `https` tokens
+/// hide their query string. Any other word does not. A closer then a
+/// capital stays split (`(. aA.)A`). So does `?` before `=` or `~`.
+fn merge_breaks_inside_a_word<'a>(text: &'a str, segments: Vec<&'a str>) -> Vec<&'a str> {
+    if segments.len() < 2 {
+        return segments;
+    }
+    let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(segments.len());
+    for seg in segments {
+        let start = byte_offset(text, seg);
+        let end = start + seg.len();
+        if let Some(prev) = ranges.last_mut()
+            && prev.1 == start
+            && break_is_inside_a_word(&text[prev.0..prev.1], &text[start..end])
+        {
+            prev.1 = end;
+            continue;
+        }
+        ranges.push((start, end));
+    }
+    ranges.into_iter().map(|(s, e)| &text[s..e]).collect()
+}
+
+fn break_is_inside_a_word(prev: &str, next: &str) -> bool {
+    if prev.ends_with(char::is_whitespace) || next.starts_with(char::is_whitespace) {
+        return false;
+    }
+    // Only `?` and `!` break before a lowercase letter. A closer then a
+    // capital stays a new sentence (`(. aA.)A`).
+    let Some(term) = prev.chars().last() else {
+        return false;
+    };
+    if term != '?' && term != '!' {
+        return false;
+    }
+    let Some(next_c) = next.chars().next() else {
+        return false;
+    };
+    // `?="`=!a`` keeps the break. A newline there is Org PRE, and `=`
+    // would close on the equals inside the code span.
+    if matches!(next_c, '=' | '~') {
+        return false;
+    }
+    next_c.is_alphanumeric()
+        || matches!(next_c, '_' | '-' | '%' | '&' | '/' | '+' | '.' | '$' | '#')
 }
 
 /// Drop a UAX break that exists only because the next pass would see a newline.
