@@ -823,6 +823,20 @@ fn period_then_control_byte_stays_one_token() {
     assert_eq!(at, ".@W", "out={at:?}");
 }
 
+/// A bare line feed beside a CRLF pair keeps its own bytes.
+///
+/// `\n\r\n` is two blank lines. Turning every line feed into CRLF
+/// rewrites the first one.
+#[test]
+fn mixed_blank_line_endings_keep_their_bytes() {
+    let out = assert_idempotent_oracle(Format::Plaintext, "\n\r\n");
+    assert_eq!(out, "\n\r\n", "out={out:?}");
+    let swapped = assert_idempotent_oracle(Format::Plaintext, "\r\n\n");
+    assert_eq!(swapped, "\r\n\n", "out={swapped:?}");
+    let pure = assert_idempotent_oracle(Format::Plaintext, "\r\n\r\n");
+    assert_eq!(pure, "\r\n\r\n", "out={pure:?}");
+}
+
 /// A tab after an Org bullet is the item gap.
 ///
 /// `-\t. S` is one item. The next sentence must stay in that item.

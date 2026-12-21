@@ -336,7 +336,10 @@ pub fn format_text_with_splitter(
         None => ("", input),
     };
     let had_trailing_newline = input.ends_with('\n');
-    let uses_crlf = input.contains("\r\n");
+    // A bare LF next to a CRLF is its own blank (`\n\r\n`). Upgrading
+    // every LF would change those bytes. A file of only CRLF still
+    // comes back as CRLF.
+    let uses_crlf = file_uses_crlf(input);
 
     // Normalize to LF for processing, restore CRLF at the end if needed.
     let normalized;
@@ -428,6 +431,22 @@ pub fn format_text_with_splitter(
     }
 
     Ok(output)
+}
+
+/// True when every LF in `input` is the second byte of a CRLF pair.
+fn file_uses_crlf(input: &str) -> bool {
+    let bytes = input.as_bytes();
+    let mut saw_crlf = false;
+    for (i, byte) in bytes.iter().enumerate() {
+        if *byte != b'\n' {
+            continue;
+        }
+        if i == 0 || bytes[i - 1] != b'\r' {
+            return false;
+        }
+        saw_crlf = true;
+    }
+    saw_crlf
 }
 
 /// Paragraph separators parked at the end of `input`.
