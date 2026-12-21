@@ -2,6 +2,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.13.5 - 2026-12-21
+
+### Fixed
+
+- Harden sentence splitting, reflow, and parser edge cases across Org, Markdown, LaTeX, and Typst (bare carriage returns, line endings, tabbed bullets, inline enumerators, definition markers, Org spans and strikes, Typst escapes, control bytes, and quote probing).
+- Compare Linux inode generation safely and zero the generation field before the ioctl (`4e161bf9`, `60d562f9`).
+- Count lines in `--check` consistently with the parser (`79c6aaeb`).
+- Pin the Meerkat workflow action to a full commit SHA (`dea6f67a`) and remove production `.expect()` calls in the Unicode sentence splitter (`7221b73f`).
+
+### Performance
+
+- Skip redundant quote planning, blank-line tail scans, repeated wrapped-word tail joins, and extra protected-text copies in sentence splitting and reflow (`ce66cafe`, `93fb327e`, `25b597f9`, `1ff57a3c`, `5a8bcc76`).
+
 ## v0.13.4 - 2026-12-20
 
 ### Fixed
