@@ -687,7 +687,7 @@ fn eof_hard_break_never_fails_the_render_check() {
 /// A real render change at end of file still fails the check.
 #[test]
 fn render_check_still_rejects_eof_list_word_change() {
-    let input = "- A. a0.A.";
+    let input = "- (. aA.)A.";
     let out = pipe_stdin(input, &["--stdin-filepath", "x.md"]);
     assert!(out.status.success(), "{:?}", out.stderr);
     assert_eq!(String::from_utf8(out.stdout).unwrap(), input);
@@ -706,7 +706,7 @@ fn render_check_still_rejects_eof_list_word_change() {
 /// The whole-file warning is one line that still names the lines.
 #[test]
 fn render_check_unchanged_file_warns_in_one_line() {
-    let input = "- A. a0.A.";
+    let input = "- (. aA.)A.";
     let out = pipe_stdin(input, &["--stdin-filepath", "x.md"]);
     assert!(out.status.success(), "{:?}", out.stderr);
     assert_eq!(String::from_utf8(out.stdout).unwrap(), input);
@@ -725,7 +725,7 @@ fn render_check_unchanged_file_names_the_bad_lines() {
     let mut paragraphs: Vec<String> = (0..12)
         .map(|i| format!("Paragraph {i} is fine.\nIt has two sentences.\n"))
         .collect();
-    paragraphs[7] = "Bad paragraph here. A. a0.A.\n".to_string();
+    paragraphs[7] = "Bad paragraph here. (. aA.)A.\n".to_string();
     let input = paragraphs.join("\n");
     for path in ["x.org", "x.md"] {
         let out = pipe_stdin(&input, &["--stdin-filepath", path]);
@@ -745,8 +745,8 @@ fn render_check_unchanged_file_names_the_bad_lines() {
 #[test]
 fn quiet_flag_silences_the_render_check_warning() {
     for input in [
-        "- A. a0.A.",
-        "**Note.** Next sentence here. Third one.\n\nA. a0.A.\n",
+        "- (. aA.)A.",
+        "**Note.** Next sentence here. Third one.\n\n(. aA.)A.\n",
     ] {
         let loud = pipe_stdin(input, &["--stdin-filepath", "x.md"]);
         let quiet = pipe_stdin(input, &["--stdin-filepath", "x.md", "--quiet"]);
@@ -770,7 +770,7 @@ fn quiet_flag_silences_the_render_check_warning() {
 /// `--no-salvage-window` is accepted and keeps the same output.
 #[test]
 fn no_salvage_window_flag_keeps_the_output() {
-    let mut input = String::from("A. a0.A.\n\n");
+    let mut input = String::from("(. aA.)A.\n\n");
     for i in 0..6 {
         input.push_str(&format!(
             "Paragraph {i} opens with a claim. The second sentence adds a detail.\n\n"
@@ -816,7 +816,7 @@ fn trailing_org_bracket_link_does_not_fail_the_render_check() {
 
 #[test]
 fn render_mismatch_warns_and_keeps_the_good_paragraph() {
-    let input = "**Note.** Next sentence here. Third one.\n\nA. a0.A.\n";
+    let input = "**Note.** Next sentence here. Third one.\n\n(. aA.)A.\n";
     let out = pipe_stdin(input, &["--format", "markdown"]);
     assert!(out.status.success(), "{:?}", out.stderr);
     let stdout = String::from_utf8(out.stdout).unwrap();
@@ -824,7 +824,7 @@ fn render_mismatch_warns_and_keeps_the_good_paragraph() {
         stdout.starts_with("**Note.**\nNext sentence here.\nThird one.\n\n"),
         "{stdout}"
     );
-    assert!(stdout.ends_with("A. a0.A.\n"), "{stdout}");
+    assert!(stdout.ends_with("(. aA.)A.\n"), "{stdout}");
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(
         err.contains("render check failed") && err.contains("left lines") && err.contains("3-3"),

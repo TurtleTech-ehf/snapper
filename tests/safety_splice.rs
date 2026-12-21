@@ -268,11 +268,11 @@ fn invalid_utf8_is_a_hard_error() {
     );
 }
 
-/// A mid-token period+capital (`a0.A.`) changes the prose word sequence if
-/// split. Production backstops must fail closed to the original.
+/// A closer then a capital (`(. aA.)A.`) changes the prose word sequence
+/// if split. Production backstops must fail closed to the original.
 #[test]
 fn render_backstop_keeps_mid_token_period_capital() {
-    let input = "A. a0.A.";
+    let input = "(. aA.)A.";
     let out = format_text(
         input,
         &FormatConfig {

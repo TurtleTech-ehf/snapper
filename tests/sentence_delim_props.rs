@@ -780,6 +780,25 @@ fn rst_inline_enumerator_stays_on_its_line() {
     assert_eq!(item, "See.\n1.\nNext.\n", "out={item:?}");
 }
 
+/// A period with no letter before it is still one token.
+///
+/// `-\t.S` is a list marker and then `.S`. A sentence break puts `S`
+/// on the next line. The source has no space there. A newline that is
+/// already present stays.
+#[test]
+fn org_bare_period_before_a_capital_stays_one_token() {
+    let out = assert_idempotent_oracle(Format::Org, "-\t.S");
+    assert_eq!(out, "-\t.S", "out={out:?}");
+    let bare = assert_idempotent_oracle(Format::Plaintext, ".S");
+    assert_eq!(bare, ".S", "out={bare:?}");
+    let digit = assert_idempotent_oracle(Format::Org, "1.S");
+    assert_eq!(digit, "1.S", "out={digit:?}");
+    let kept = assert_idempotent_oracle(Format::Org, ".\nS\n");
+    assert_eq!(kept, ".\nS\n", "out={kept:?}");
+    let spaced = assert_idempotent_oracle(Format::Org, ". S");
+    assert_eq!(spaced, ".\nS", "out={spaced:?}");
+}
+
 fn format_plain(input: &str) -> String {
     let mut s = input.to_string();
     if !s.ends_with('\n') {

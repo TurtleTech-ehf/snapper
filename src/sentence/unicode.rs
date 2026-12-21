@@ -3554,9 +3554,11 @@ fn continuation_opens_sentence(after_placeholder: &str) -> bool {
 ///
 /// A sentence cut after whitespace stays (`Done? Next`). `?` and `!`
 /// also break when the next letter is lowercase and there is no space
-/// (`path?q`). That cut is still one word. `http` and `https` tokens
-/// hide their query string. Any other word does not. A closer then a
-/// capital stays split (`(. aA.)A`). So does `?` before `=` or `~`.
+/// (`path?q`). A period with no letter before it does the same before
+/// an uppercase letter (`.S`, `1.S`). That cut is still one word.
+/// `http` and `https` tokens hide their query string. Any other word
+/// does not. A closer then a capital stays split (`(. aA.)A`). So does
+/// `?` before `=` or `~`.
 fn merge_breaks_inside_a_word<'a>(text: &'a str, segments: Vec<&'a str>) -> Vec<&'a str> {
     if segments.len() < 2 {
         return segments;
@@ -3581,12 +3583,13 @@ fn break_is_inside_a_word(prev: &str, next: &str) -> bool {
     if prev.ends_with(char::is_whitespace) || next.starts_with(char::is_whitespace) {
         return false;
     }
-    // Only `?` and `!` break before a lowercase letter. A closer then a
-    // capital stays a new sentence (`(. aA.)A`).
+    // `?` and `!` break before a lowercase letter. A period breaks
+    // before an uppercase letter when no letter sits in front of it
+    // (`.S`). A closer then a capital stays a new sentence (`(. aA.)A`).
     let Some(term) = prev.chars().last() else {
         return false;
     };
-    if term != '?' && term != '!' {
+    if term != '?' && term != '!' && term != '.' {
         return false;
     }
     let Some(next_c) = next.chars().next() else {
@@ -3596,6 +3599,9 @@ fn break_is_inside_a_word(prev: &str, next: &str) -> bool {
     // would close on the equals inside the code span.
     if matches!(next_c, '=' | '~') {
         return false;
+    }
+    if term == '.' {
+        return next_c.is_alphanumeric();
     }
     next_c.is_alphanumeric()
         || matches!(next_c, '_' | '-' | '%' | '&' | '/' | '+' | '.' | '$' | '#')
