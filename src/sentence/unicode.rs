@@ -3476,8 +3476,7 @@ impl UnicodeSentenceSplitter {
             self.extra_pattern.as_ref(),
         );
         let merged = merge_quoted_punct_splits(merged);
-        let merged = merge_splits_inside_delimiters(merged, tail);
-        split_double_bang_then_letter(merged)
+        merge_splits_inside_delimiters(merged, tail)
     }
 }
 
@@ -4329,15 +4328,6 @@ fn merge_quoted_punct_splits(segments: Vec<String>) -> Vec<String> {
     }
 
     result
-}
-
-/// `!!a` stays one word.
-///
-/// A newline between `!!` and the letter is a new word, so the render
-/// oracle rejects it (`'a!!A.d'A`). Both passes leave the fragment intact,
-/// including when outer delimiters are still open (`"""(!!a(')!!a'`).
-fn split_double_bang_then_letter(segments: Vec<String>) -> Vec<String> {
-    segments
 }
 
 /// Append `` `Capital `` onto a segment that already ends in `.!?`.
