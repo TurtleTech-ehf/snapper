@@ -873,22 +873,41 @@ fn displayed_first_word<'a>(
 /// A letter, digit, or apostrophe cannot grow into a block start when
 /// later words are joined with spaces, so that line does not build the
 /// whole tail. Shape `e` is `'d'A ` repeated; joining every suffix is
-/// quadratic. A marker (`-`, `[`, `#`, `\`) still joins, because the
-/// rest of the line can open or close the construct.
+/// quadratic. An alphabetic enumerator is the exception: `a.` alone is
+/// prose, and `a. Item` is an RST enumerator, so the next word is enough.
+/// A marker (`-`, `[`, `#`, `\`) still joins, because the rest of the
+/// line can open or close the construct.
 fn joined_opens_block(words: &[&str], format: Format) -> bool {
     if format == Format::Plaintext || words.is_empty() {
         return false;
     }
     let first = words[0];
     let opened = line_opens_block(format, first);
-    if words.len() > 1 && !later_words_can_change_block(first) {
+    if words.len() == 1 {
         return opened;
     }
-    if words.len() == 1 {
+    if follower_can_arm_enumerator(first) {
+        let probe = format!("{first} {}", words[1]);
+        return line_opens_block(format, &probe);
+    }
+    if !later_words_can_change_block(first) {
         return opened;
     }
     let candidate = words.join(" ");
     line_opens_block(format, &candidate)
+}
+
+/// `a.` and `iv.` become RST enumerators only once a word follows.
+fn follower_can_arm_enumerator(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let Some((&last, head)) = bytes.split_last() else {
+        return false;
+    };
+    if last != b'.' && last != b')' {
+        return false;
+    }
+    let head = head.strip_prefix(b"(").unwrap_or(head);
+    !head.is_empty() && head.iter().all(|byte| byte.is_ascii_alphabetic())
 }
 
 /// Later words change a block decision only for a marker-like first byte.
@@ -1919,6 +1938,14 @@ mod tests {
             (&["[^a]:", "body"], Format::Markdown),
             (&[">", "quote"], Format::Markdown),
             (&["\\begin{equation}"], Format::Latex),
+            (&["NOTE:", "Keep", "the", "warning"], Format::AsciiDoc),
+            (&["WARNING:", "Careful"], Format::AsciiDoc),
+            (&["CAUTION:", "Stop"], Format::AsciiDoc),
+            (&["1.", "Next"], Format::Rst),
+            (&["(1)", "Next"], Format::Rst),
+            (&["a.", "Item"], Format::Rst),
+            (&["#.", "Item"], Format::Rst),
+            (&["i.", "Step"], Format::Rst),
         ];
         for (words, format) in samples {
             let joined = words.join(" ");
