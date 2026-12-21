@@ -250,6 +250,63 @@ fn reflow_one(
     output
 }
 
+/// Text after this paragraph, for the quote probe only.
+///
+/// A paragraph with no apostrophe does not ask. The copy stops at the
+/// first quote or at the raw cap, so a closer past a blank line is visible
+/// and a long document is not copied once per paragraph.
+fn quote_tail_after(text: &str, regions: &[Region], idx: usize) -> String {
+    if !text.as_bytes().contains(&b'\'') {
+        return String::new();
+    }
+    let mut tail = String::new();
+    for region in regions.iter().skip(idx + 1) {
+        let stop = match region {
+            Region::Prose(text) | Region::Structure(text) | Region::BlankLines(text) => {
+                append_until_quote(&mut tail, text)
+            }
+            Region::Code {
+                header,
+                body,
+                footer,
+                ..
+            } => {
+                append_until_quote(&mut tail, header)
+                    || append_until_quote(&mut tail, body)
+                    || append_until_quote(&mut tail, footer)
+            }
+        };
+        if stop {
+            break;
+        }
+    }
+    tail
+}
+
+fn append_until_quote(tail: &mut String, piece: &str) -> bool {
+    let room = crate::sentence::unicode::LOOKAHEAD_RAW_MAX.saturating_sub(tail.len());
+    if room == 0 {
+        return true;
+    }
+    let bytes = piece.as_bytes();
+    let scan = bytes.len().min(room);
+    if let Some(at) = bytes[..scan].iter().position(|byte| *byte == b'\'') {
+        let end = at + 1;
+        tail.push_str(&piece[..end]);
+        return true;
+    }
+    if piece.len() <= room && piece.is_char_boundary(piece.len()) {
+        tail.push_str(piece);
+        return false;
+    }
+    let mut end = room.min(piece.len());
+    while end > 0 && !piece.is_char_boundary(end) {
+        end -= 1;
+    }
+    tail.push_str(&piece[..end]);
+    true
+}
+
 fn reflow_prose(
     text: &str,
     idx: usize,
@@ -263,7 +320,8 @@ fn reflow_prose(
         _ => String::new(),
     };
     let hanging = hang.chars().count();
-    let mut sentences = splitter.split(text);
+    let tail = quote_tail_after(text, regions, idx);
+    let mut sentences = splitter.split_with_tail(text, &tail);
     if config.format == Format::Markdown {
         if hanging > 0 {
             glue_md_same_line_ol_opener(&mut sentences, text);

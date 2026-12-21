@@ -939,6 +939,39 @@ fn plaintext_apostrophe_on_the_probe_cap_keeps_one_line() {
     }
 }
 
+/// A blank line hides the closer from the paragraph that holds the name
+/// letter. Develop keeps `today. He left.` on one line. The two shapes
+/// with the closer before the blank line also stay as written.
+#[test]
+fn blank_line_inside_the_quotation_keeps_today_with_he_left() {
+    let input = "'See d'Artagnan today. He left.\n\nTail sentence.'\n";
+    let closed = "'See d'Artagnan today. He left.'\n\nTail sentence.\n";
+    let closer_after = "'See d'Artagnan today.'\n\nHe left.'\n";
+    let one_newline = "'See d'Artagnan today. He left.\nTail sentence.'\n";
+    let no_name = "'See the town today. He left.\n\nTail sentence.'\n";
+    for sample in [input, closed, closer_after, one_newline, no_name] {
+        for width in [0usize, 40, 80] {
+            for backstop in [false, true] {
+                let out = format_at(sample, Format::Plaintext, width, backstop);
+                assert_eq!(
+                    format_at(&out, Format::Plaintext, width, backstop),
+                    out,
+                    "second pass width {width} backstop {backstop} {sample:?}"
+                );
+                if width == 0 {
+                    assert_eq!(out, sample, "width 0 backstop {backstop} {sample:?}");
+                }
+                if sample == input {
+                    assert!(
+                        out.contains("today. He left."),
+                        "split after today\n width {width} backstop {backstop}\n {out:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// A blank line between a closed quotation and the next sentence ends the
 /// paragraph, so each side is formatted alone and a newline in its place
 /// puts the sentences in one paragraph. A quotation that the blank line
