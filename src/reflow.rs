@@ -287,6 +287,9 @@ fn reflow_prose(
         // link with the words before it.
         glue_org_trailing_bracket_link(&mut sentences);
     }
+    if hang.is_empty() {
+        split_lone_marker_first_word(&mut sentences, config.format);
+    }
     // A later sentence whose first emitted line would open a block stays
     // on the previous sentence. Width 0 never calls skip-cut.
     glue_column0_hazard_sentences(&mut sentences, config.format, &hang);
@@ -1030,6 +1033,46 @@ fn sentence_join_kind(kind: crate::line_start::LineStart) -> bool {
             | TypstHeading
             | AdocAdmonition
     )
+}
+
+/// Keep a lone first word on its own line when a space after it would
+/// open a block.
+///
+/// The parsers join the physical lines of a paragraph with a space, so
+/// a source line that is only `-` reaches the splitter as `- %` and the
+/// first emitted line becomes a list item. A source line holding both
+/// words would have been that block already, so the break was in the
+/// source. Cut the first sentence after the word. Both the sentence
+/// path and the wrap path then print the word alone. A rest that
+/// opens a block itself, or a word that is already a block opener,
+/// leaves the sentence as it is.
+fn split_lone_marker_first_word(sentences: &mut Vec<String>, format: Format) {
+    let Some(first) = sentences.first() else {
+        return;
+    };
+    // A paragraph that does not open a block never splits here. The
+    // word scan walks the whole sentence, so it stays behind this check.
+    let line = first.lines().next().unwrap_or("");
+    if !line_opens_block(format, line) {
+        return;
+    }
+    let words = split_atomic_words(first, format);
+    if words.len() < 2 || line_opens_block(format, words[0]) {
+        return;
+    }
+    let Some(offset) = (words[1].as_ptr() as usize).checked_sub(first.as_ptr() as usize) else {
+        return;
+    };
+    let Some(rest) = first.get(offset..) else {
+        return;
+    };
+    if line_opens_block(format, rest.lines().next().unwrap_or("")) {
+        return;
+    }
+    let head = words[0].to_string();
+    let rest = rest.to_string();
+    sentences[0] = head;
+    sentences.insert(1, rest);
 }
 
 /// Join a later sentence when the line that would be emitted opens a block.
