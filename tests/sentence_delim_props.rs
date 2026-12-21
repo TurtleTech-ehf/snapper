@@ -204,6 +204,47 @@ fn plaintext_query_inside_a_word_stays_one_token() {
     assert!(oracle::matches(Format::Plaintext, https, &https_out));
 }
 
+/// Fuzzer idempotence class. A bare carriage return is a sentence break
+/// for UAX #29 and not a line break for the parser. The first pass emits
+/// a newline. The next pass joins that newline with a space (`t\rs`).
+/// U+0085, U+2028, and U+2029 are the same class. A carriage return
+/// before a real sentence end stays a break (`Done.\rNext`).
+#[test]
+fn bare_carriage_return_is_idempotent() {
+    use snapper_fmt::oracle;
+    let formats = [
+        Format::Plaintext,
+        Format::Markdown,
+        Format::Org,
+        Format::Latex,
+        Format::Rst,
+        Format::Typst,
+    ];
+    for input in ["t\rs", "t\u{85}s", "t\u{2028}s", "t\u{2029}s", "t\r\ns"] {
+        for format in formats {
+            let cfg = FormatConfig {
+                format,
+                ..Default::default()
+            }
+            .without_safety_backstops();
+            let out = format_text(input, &cfg).unwrap_or_else(|e| panic!("{format:?} {e}"));
+            let again = format_text(&out, &cfg).unwrap();
+            assert_eq!(again, out, "{format:?}\n in={input:?}\n out={out:?}");
+            assert_eq!(out, "t s", "{format:?} in={input:?} out={out:?}");
+            assert!(
+                oracle::matches(format, input, &out),
+                "{format:?}\n in={input:?}\n out={out:?}"
+            );
+        }
+    }
+    let kept = "t\rs\n";
+    assert_eq!(format_plain(kept), "t s\n");
+    let sentence = "Done.\rNext";
+    let sentence_out = format_plain(sentence);
+    assert_eq!(sentence_out, "Done.\nNext\n");
+    assert_eq!(format_plain(&sentence_out), sentence_out);
+}
+
 /// Fuzzer oracle class. `d'` is a name apostrophe, so the quote stays
 /// open. Breaking `!!` before `A` invents a word the render oracle
 /// rejects. The fragment stays one word.
