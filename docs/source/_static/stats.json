@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_utc": "2026-12-15T00:35:56Z",
+  "updated_utc": "2026-12-21T14:17:01Z",
   "project": {
     "name": "Snapper",
     "slug": "snapper",
@@ -10,27 +10,27 @@
   "crates": {
     "snapper-fmt": {
       "name": "snapper-fmt",
-      "latest_version": "0.12.0",
-      "downloads": 21758,
-      "recent_downloads": 21277,
-      "versions": 24,
+      "latest_version": "0.13.4",
+      "downloads": 24494,
+      "recent_downloads": 24058,
+      "versions": 29,
       "url": "https://crates.io/crates/snapper-fmt",
       "status": "ok",
-      "fetched_at": "2026-12-15T00:35:56Z"
+      "fetched_at": "2026-12-21T14:17:01Z"
     }
   },
   "pypi": {
     "snapper-fmt": {
       "name": "snapper-fmt",
       "url": "https://pypi.org/project/snapper-fmt/",
-      "latest_version": "0.12.0",
-      "releases": 28,
-      "last_day": 251,
-      "last_week": 31740,
-      "last_month": 82102,
-      "downloads": 335068,
+      "latest_version": "0.13.4",
+      "releases": 33,
+      "last_day": 742,
+      "last_week": 22409,
+      "last_month": 91253,
+      "downloads": 357429,
       "status": "ok",
-      "fetched_at": "2026-12-15T00:35:56Z"
+      "fetched_at": "2026-12-21T14:17:01Z"
     }
   },
   "conda_forge": {},
@@ -42,13 +42,13 @@
     "stars": 14,
     "forks": 3,
     "watchers": 0,
-    "open_issues": 2,
-    "release_count": 34,
-    "latest_tag": "v0.12.0",
-    "release_downloads": 11407,
-    "contributors": 3,
+    "open_issues": 3,
+    "release_count": 38,
+    "latest_tag": "v0.13.4",
+    "release_downloads": 12792,
+    "contributors": 4,
     "status": "ok",
-    "fetched_at": "2026-12-15T00:35:56Z"
+    "fetched_at": "2026-12-21T14:17:01Z"
   },
   "scholarly": {
     "works": [],
@@ -57,7 +57,7 @@
     "zenodo_downloads": 0,
     "zenodo_views": 0,
     "status": "ok",
-    "fetched_at": "2026-12-15T00:35:56Z"
+    "fetched_at": "2026-12-21T14:17:01Z"
   },
   "antics": {
     "mode": "dashboard",
@@ -71,15 +71,15 @@
     "top_sources": [],
     "top_countries": [],
     "status": "ok",
-    "fetched_at": "2026-12-15T00:35:56Z"
+    "fetched_at": "2026-12-21T14:17:01Z"
   },
   "ecosystems": [],
   "totals": {
-    "all_downloads": 368233,
-    "crates_downloads": 21758,
-    "pypi_downloads": 335068,
+    "all_downloads": 394715,
+    "crates_downloads": 24494,
+    "pypi_downloads": 357429,
     "conda_forge_downloads": 0,
-    "github_release_downloads": 11407,
+    "github_release_downloads": 12792,
     "zenodo_downloads": 0,
     "citations": 0
   },
@@ -103,6 +103,18 @@
       "pypi_downloads": 335068,
       "conda_forge_downloads": 0,
       "github_releases": 11407,
+      "github_stars": 14,
+      "citations": 0,
+      "antics_visitor_days": 0,
+      "antics_pageviews": 0
+    },
+    {
+      "date": "2026-12-21",
+      "all_downloads": 394715,
+      "crates_downloads": 24494,
+      "pypi_downloads": 357429,
+      "conda_forge_downloads": 0,
+      "github_releases": 12792,
       "github_stars": 14,
       "citations": 0,
       "antics_visitor_days": 0,

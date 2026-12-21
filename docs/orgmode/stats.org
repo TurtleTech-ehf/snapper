@@ -21,11 +21,11 @@ Machine-readable snapshot (including longitudinal history): [[https://snapper.tu
      - Value
      - Scope
    * - **Total Downloads**
-     - **368,233**
+     - **394,715**
      - crates.io + PyPI + GitHub
    * - **GitHub Community**
      - **14 stars | 3 forks**
-     - 34 releases (v0.12.0)
+     - 38 releases (v0.13.4)
    * - **Scholarly Citations**
      - **0**
      - 0 tracked DOI(s)
@@ -38,16 +38,16 @@ Machine-readable snapshot (including longitudinal history): [[https://snapper.tu
    :align: center
    :width: 100%
 
-   Cumulative tracked downloads as of 2026-12-15 UTC (updated weekly via GitHub Actions).
+   Cumulative tracked downloads as of 2026-12-21 UTC (updated weekly via GitHub Actions).
 #+end_export
 
 * Package Registries & Releases
 
 | Channel | Package / Artifact | Latest | Total Downloads | Recent / Notes |
 |---------+--------------------+--------+-----------------+----------------|
-| [[https://crates.io/crates/snapper-fmt][crates.io]] | =snapper-fmt= | =0.12.0= | 21,758 | 21,277 (90d), 24 versions |
-| [[https://pypi.org/project/snapper-fmt/][PyPI]] | =snapper-fmt= | =0.12.0= | 335,068 | 82,102 (30d), 28 releases |
-| [[https://github.com/TurtleTech-ehf/snapper/releases][GitHub Releases]] | =Release assets & installers= | =v0.12.0= | 11,407 | 34 tagged releases |
+| [[https://crates.io/crates/snapper-fmt][crates.io]] | =snapper-fmt= | =0.13.4= | 24,494 | 24,058 (90d), 29 versions |
+| [[https://pypi.org/project/snapper-fmt/][PyPI]] | =snapper-fmt= | =0.13.4= | 357,429 | 91,253 (30d), 33 releases |
+| [[https://github.com/TurtleTech-ehf/snapper/releases][GitHub Releases]] | =Release assets & installers= | =v0.13.4= | 12,792 | 38 tagged releases |
 
 * Documentation Traffic
 
@@ -56,4 +56,4 @@ Documentation pages on =snapper.turtletech.us= use cookieless, privacy-respectin
 * Updating These Statistics
 
 This page and =docs/source/_static/stats.json= are regenerated automatically each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
-Last updated: *2026-12-15T00:35:56Z*.
+Last updated: *2026-12-21T14:17:01Z*.
