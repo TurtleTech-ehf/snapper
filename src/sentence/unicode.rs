@@ -3603,8 +3603,9 @@ fn break_is_inside_a_word(prev: &str, next: &str) -> bool {
     if term == '.' {
         return next_c.is_alphanumeric();
     }
-    next_c.is_alphanumeric()
-        || matches!(next_c, '_' | '-' | '%' | '&' | '/' | '+' | '.' | '$' | '#')
+    // No space, so `!` or `?` and the next byte are one token.
+    // A control byte is not a new sentence (`!\0s`).
+    true
 }
 
 /// Drop a UAX break that exists only because the next pass would see a newline.

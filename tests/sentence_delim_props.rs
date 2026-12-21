@@ -799,6 +799,18 @@ fn org_bare_period_before_a_capital_stays_one_token() {
     assert_eq!(spaced, ".\nS", "out={spaced:?}");
 }
 
+/// A bang and a following control byte are one token.
+///
+/// `!` then NUL then `s` has no space. A sentence break would split
+/// that token.
+#[test]
+fn bang_then_control_byte_stays_one_token() {
+    let out = assert_idempotent_oracle(Format::Plaintext, "!\0s");
+    assert_eq!(out, "!\0s", "out={out:?}");
+    let at = assert_idempotent_oracle(Format::Plaintext, "!@s");
+    assert_eq!(at, "!@s", "out={at:?}");
+}
+
 /// A tab after an Org bullet is the item gap.
 ///
 /// `-\t. S` is one item. The next sentence must stay in that item.
