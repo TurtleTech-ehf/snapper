@@ -172,14 +172,22 @@ fn read_snapshot_unix(path: &Path) -> Result<Snapshot> {
 /// a new generation, so a replace of the same bytes is still visible.
 #[cfg(target_os = "linux")]
 fn inode_generation(file: &std::fs::File) -> u64 {
-    use rustix::ioctl::{self, Getter};
+    use rustix::ioctl::{self, Updater};
     use std::os::raw::c_long;
     const OPCODE: rustix::ioctl::Opcode = rustix::ioctl::opcode::read::<c_long>(b'v', 1);
-    // SAFETY: FS_IOC_GETVERSION writes one long and has no other effect.
+    // The header declares a long, but ext4, btrfs, and f2fs write only an
+    // int into it. The buffer starts at zero so the bytes the kernel
+    // leaves alone read the same on every call.
+    let mut generation: c_long = 0;
+    // SAFETY: FS_IOC_GETVERSION writes at most one long into `generation`
+    // and has no other effect.
     unsafe {
-        let ctl = Getter::<OPCODE, c_long>::new();
-        ioctl::ioctl(file, ctl).map(|v| v as u64).unwrap_or(0)
+        let ctl = Updater::<OPCODE, c_long>::new(&mut generation);
+        if ioctl::ioctl(file, ctl).is_err() {
+            return 0;
+        }
     }
+    generation as u64
 }
 
 #[cfg(not(unix))]
@@ -314,6 +322,27 @@ mod tests {
             "{err}"
         );
         assert_eq!(std::fs::read_to_string(&tmp).unwrap(), later);
+    }
+
+    /// Ext4 writes a 32-bit generation. Stale stack bytes must not show up
+    /// in the upper half, or two reads of one file would disagree.
+    #[cfg(all(target_os = "linux", target_endian = "little"))]
+    #[test]
+    fn inode_generation_reads_only_the_bytes_the_kernel_wrote() {
+        #[inline(never)]
+        fn dirty_the_stack() {
+            let junk = [0xA5u8; 4096];
+            std::hint::black_box(&junk);
+        }
+        let scratch = Scratch::new("generation");
+        let tmp = scratch.path("generation.md");
+        std::fs::write(&tmp, "Hello world.\n").unwrap();
+        let file = std::fs::File::open(&tmp).unwrap();
+        for _ in 0..8 {
+            dirty_the_stack();
+            let generation = inode_generation(&file);
+            assert!(generation <= u64::from(u32::MAX), "{generation:#x}");
+        }
     }
 
     #[cfg(unix)]
