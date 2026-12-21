@@ -241,6 +241,29 @@ pub fn classify_line_start(format: Format, line: &str) -> Option<LineStart> {
     }
 }
 
+/// True when a space between `prose` and `next_line` would open a block.
+///
+/// A line that is only `-` is prose. The next line joined with a space
+/// is `- %`, which Typst and AsciiDoc read as a list. The newline has
+/// to stay. A line that already opens a block is left to the parser.
+pub(crate) fn space_join_opens_block(format: Format, prose: &str, next_line: &str) -> bool {
+    if prose.is_empty() {
+        return false;
+    }
+    let Some(last) = prose.rsplit(['\n', '\r']).next() else {
+        return false;
+    };
+    if last.is_empty() || classify_line_start(format, last).is_some() {
+        return false;
+    }
+    let next = next_line.trim();
+    if next.is_empty() {
+        return false;
+    }
+    let joined = format!("{last} {next}");
+    classify_line_start(format, &joined).is_some()
+}
+
 /// True when each output token that opens a construct opened that
 /// construct in `original`.
 ///

@@ -117,7 +117,21 @@ pub(crate) fn region_rewrites(
                 if sr.line_preserving {
                     continue;
                 }
-                let replacement = reflow_prose(text, idx, &regions, splitter, config);
+                let mut replacement = reflow_prose(text, idx, &regions, splitter, config);
+                // A mid-line `%` is a LaTeX comment. The prose span stops
+                // before that byte. A newline here makes the comment a
+                // line-start construct the source did not have.
+                if config.format == Format::Latex
+                    && source.as_bytes().get(span.end) == Some(&b'%')
+                    && (span.end == 0 || !matches!(source.as_bytes()[span.end - 1], b'\n' | b'\r'))
+                    && replacement.ends_with('\n')
+                    && !source[span.start..span.end].ends_with(['\n', '\r'])
+                {
+                    replacement.pop();
+                    if replacement.ends_with('\r') {
+                        replacement.pop();
+                    }
+                }
                 if source.get(span.start..span.end) != Some(replacement.as_str()) {
                     rewrites.push((span.start, span.end, replacement));
                 }

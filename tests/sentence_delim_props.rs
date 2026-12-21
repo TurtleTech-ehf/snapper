@@ -429,6 +429,66 @@ fn plaintext_bang_inside_backtick_span_is_idempotent() {
     );
 }
 
+fn assert_idempotent_oracle(format: Format, input: &str) -> String {
+    use snapper_fmt::oracle;
+    let cfg = FormatConfig {
+        format,
+        ..Default::default()
+    }
+    .without_safety_backstops();
+    let out = format_text(input, &cfg).unwrap();
+    let again = format_text(&out, &cfg).unwrap();
+    assert_eq!(
+        again, out,
+        "idempotence\n in={input:?}\n out={out:?}\n again={again:?}"
+    );
+    assert!(
+        oracle::matches(format, input, &out),
+        "oracle\n in={input:?}\n out={out:?}"
+    );
+    out
+}
+
+/// A bare `-` is not a Typst or AsciiDoc list. Joining the next line with
+/// a space makes `- %`, which is a list. The newline stays.
+#[test]
+fn bare_dash_percent_stays_two_lines() {
+    for format in [Format::Typst, Format::AsciiDoc] {
+        let input = "-\n%\n";
+        let out = assert_idempotent_oracle(format, input);
+        assert_eq!(out, input, "{format:?} out={out:?}");
+    }
+}
+
+/// AsciiDoc front matter and a joined table row. Recorded so a cycle
+/// in either shape fails this file instead of only the fuzzer.
+#[test]
+fn asciidoc_front_matter_and_table_row_are_idempotent() {
+    let cases = [
+        "---\ntitle: Sample Document\nauthor: Dr. Smith\n---\n\n# Introduction\n\nThis is fine. Really.\n",
+        "---\n",
+        "| Status  |\n|---\n",
+        "|===\n| A | B\n| C | D\n|===\n",
+        "---\ntitle: Sample Document\nauthor: Dr. Smith\n---\n\n",
+    ];
+    for input in cases {
+        let out = assert_idempotent_oracle(Format::AsciiDoc, input);
+        let _ = out;
+    }
+}
+
+/// Fuzzer oracle class. `\u{5}-A%'` has a mid-line LaTeX comment. A
+/// newline before `%` is a line-start comment the source did not have.
+#[test]
+fn latex_midline_percent_stays_on_its_line() {
+    let input = "\u{5}-A%'";
+    let out = assert_idempotent_oracle(Format::Latex, input);
+    assert_eq!(out, input, "out={out:?}");
+    let kept = "Words.\n% a comment\n";
+    let kept_out = assert_idempotent_oracle(Format::Latex, kept);
+    assert_eq!(kept_out, kept, "out={kept_out:?}");
+}
+
 fn format_plain(input: &str) -> String {
     let mut s = input.to_string();
     if !s.ends_with('\n') {

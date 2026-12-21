@@ -550,7 +550,15 @@ impl FormatParser for TypstParser {
                     &mut regions,
                 );
             }
-            push_prose_line(&mut prose, &mut prose_span, &line, true, true);
+            let join = !crate::line_start::space_join_opens_block(
+                crate::format::Format::Typst,
+                prose.as_str(),
+                line.text,
+            );
+            if !join {
+                prose.push('\n');
+            }
+            push_prose_line(&mut prose, &mut prose_span, &line, join, true);
             term = None;
             carry = line_carry(line.text.trim(), None, false);
             i += 1;
