@@ -875,6 +875,22 @@ fn mixed_blank_line_endings_keep_their_bytes() {
     assert_eq!(pure, "\r\n\r\n", "out={pure:?}");
 }
 
+/// A tight equals sign is the same class as a tight tilde.
+///
+/// `Yes.=Y=[ z` has no space before `=`. A break there would arm an
+/// Org span on the next pass.
+#[test]
+fn plaintext_tight_equals_stays_on_its_line() {
+    let input = "Yes.=Y=[ z";
+    let out = format_plain(input);
+    assert!(
+        !out.contains(".\n="),
+        "must not break before a tight equals\n out={out:?}"
+    );
+    assert_eq!(format_plain(&out), out, "out={out:?}");
+}
+
+
 /// A tab after an Org bullet is the item gap.
 ///
 /// `-\t. S` is one item. The next sentence must stay in that item.
