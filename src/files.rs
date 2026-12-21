@@ -14,6 +14,11 @@ struct Snapshot {
     dev: u64,
     #[cfg(unix)]
     ino: u64,
+    /// Ext4 can hand the same inode number back after unlink and create.
+    /// The generation changes on that reuse. Zero means the filesystem
+    /// did not report one.
+    #[cfg(target_os = "linux")]
+    generation: u64,
 }
 
 /// Format a file on disk, returning the formatted text.
@@ -94,7 +99,16 @@ fn confirm_snapshot(path: &Path, snap: &Snapshot) -> Result<()> {
             true
         }
     };
-    if now.text != snap.text || now.len != snap.len || now.modified != snap.modified || !same_id {
+    #[cfg(target_os = "linux")]
+    let same_gen = now.generation == snap.generation;
+    #[cfg(not(target_os = "linux"))]
+    let same_gen = true;
+    if now.text != snap.text
+        || now.len != snap.len
+        || now.modified != snap.modified
+        || !same_id
+        || !same_gen
+    {
         bail!("{} changed while formatting", path.display());
     }
     Ok(())
@@ -149,7 +163,23 @@ fn read_snapshot_unix(path: &Path) -> Result<Snapshot> {
         modified: meta.modified().ok(),
         dev: meta.dev(),
         ino: meta.ino(),
+        #[cfg(target_os = "linux")]
+        generation: inode_generation(&file),
     })
+}
+
+/// Linux `FS_IOC_GETVERSION`. A recycled inode keeps its number and gets
+/// a new generation, so a replace of the same bytes is still visible.
+#[cfg(target_os = "linux")]
+fn inode_generation(file: &std::fs::File) -> u64 {
+    use rustix::ioctl::{self, Getter};
+    use std::os::raw::c_long;
+    const OPCODE: rustix::ioctl::Opcode = rustix::ioctl::opcode::read::<c_long>(b'v', 1);
+    // SAFETY: FS_IOC_GETVERSION writes one long and has no other effect.
+    unsafe {
+        let ctl = Getter::<OPCODE, c_long>::new();
+        ioctl::ioctl(file, ctl).map(|v| v as u64).unwrap_or(0)
+    }
 }
 
 #[cfg(not(unix))]
@@ -289,22 +319,26 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn format_in_place_refuses_when_inode_changes() {
-        let scratch = Scratch::new("inode");
-        let tmp = scratch.path("inode.md");
-        let original = "Hello world. This is a test.\n";
-        std::fs::write(&tmp, original).unwrap();
-        let hook_path = tmp.clone();
-        let rewritten = original.to_string();
-        arm_before_commit(move || {
-            std::fs::remove_file(&hook_path).unwrap();
-            std::fs::write(&hook_path, &rewritten).unwrap();
-        });
-        let err = format_in_place(tmp.to_str().unwrap(), 0).unwrap_err();
-        assert!(
-            err.to_string().contains("changed while formatting"),
-            "{err}"
-        );
-        assert_eq!(std::fs::read_to_string(&tmp).unwrap(), original);
+        // Ext4 often reuses the inode number and the timestamp. Repeat so
+        // a generation that did not change would fail the run.
+        for n in 0..16 {
+            let scratch = Scratch::new(&format!("inode-{n}"));
+            let tmp = scratch.path("inode.md");
+            let original = "Hello world. This is a test.\n";
+            std::fs::write(&tmp, original).unwrap();
+            let hook_path = tmp.clone();
+            let rewritten = original.to_string();
+            arm_before_commit(move || {
+                std::fs::remove_file(&hook_path).unwrap();
+                std::fs::write(&hook_path, &rewritten).unwrap();
+            });
+            let err = format_in_place(tmp.to_str().unwrap(), 0).unwrap_err();
+            assert!(
+                err.to_string().contains("changed while formatting"),
+                "{err}"
+            );
+            assert_eq!(std::fs::read_to_string(&tmp).unwrap(), original);
+        }
     }
 
     #[test]
