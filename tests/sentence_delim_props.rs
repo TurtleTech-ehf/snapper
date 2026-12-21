@@ -450,13 +450,40 @@ fn assert_idempotent_oracle(format: Format, input: &str) -> String {
 }
 
 /// A bare `-` is not a Typst or AsciiDoc list. Joining the next line with
-/// a space makes `- %`, which is a list. The newline stays.
+/// a space makes `- %`, which is a list. The newline stays, including
+/// when a wrap or a clause break would otherwise join the two words.
 #[test]
 fn bare_dash_percent_stays_two_lines() {
+    use snapper_fmt::line_start::line_starts_preserved;
+    use snapper_fmt::oracle;
     for format in [Format::Typst, Format::AsciiDoc] {
-        let input = "-\n%\n";
-        let out = assert_idempotent_oracle(format, input);
-        assert_eq!(out, input, "{format:?} out={out:?}");
+        for input in ["-\n%\n", "-\nword and more words here.\n"] {
+            for width in [0usize, 40, 80] {
+                for clause_breaks in [false, true] {
+                    let cfg = FormatConfig {
+                        format,
+                        max_width: width,
+                        clause_breaks,
+                        ..Default::default()
+                    }
+                    .without_safety_backstops();
+                    let out = format_text(input, &cfg).unwrap();
+                    assert_eq!(
+                        out, input,
+                        "{format:?} w={width} clause={clause_breaks} out={out:?}"
+                    );
+                    assert_eq!(format_text(&out, &cfg).unwrap(), out);
+                    assert!(
+                        oracle::matches(format, input, &out),
+                        "{format:?} w={width} clause={clause_breaks}"
+                    );
+                    assert!(
+                        line_starts_preserved(format, input, &out),
+                        "{format:?} w={width} clause={clause_breaks} out={out:?}"
+                    );
+                }
+            }
+        }
     }
 }
 

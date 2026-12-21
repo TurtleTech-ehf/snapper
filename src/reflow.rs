@@ -1333,6 +1333,7 @@ fn break_at_clause_punct(text: &str, format: Format, layout: WrapLayout<'_>) -> 
         break_at = keep_word_after_org_line_break(&words, start, break_at, format);
         break_at = keep_word_with_org_rule(&words, start, break_at, format);
         break_at = keep_word_after_rst_literal(&words, start, break_at, format);
+        break_at = cut_before_newline_that_opens_block(text, &words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,
         ));
@@ -1411,12 +1412,51 @@ fn wrap_atomic_words(
         break_at = keep_word_after_org_line_break(&words, start, break_at, format);
         break_at = keep_word_with_org_rule(&words, start, break_at, format);
         break_at = keep_word_after_rst_literal(&words, start, break_at, format);
+        break_at = cut_before_newline_that_opens_block(text, &words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,
         ));
         start = break_at;
     }
     lines
+}
+
+/// Keep a newline when a space in its place would open a block.
+///
+/// Typst and AsciiDoc leave a lone dash on its own line. A wrap or a
+/// clause break splits on that newline and would join the next word
+/// with a space. `- %` is a list the source did not have. Cut before
+/// the second word. A gap that is only a space stays a wrap point.
+fn cut_before_newline_that_opens_block(
+    text: &str,
+    words: &[&str],
+    start: usize,
+    break_at: usize,
+    format: Format,
+) -> usize {
+    let end = break_at.min(words.len());
+    if start + 1 >= end {
+        return break_at;
+    }
+    let base = text.as_ptr() as usize;
+    for at in (start + 1)..end {
+        let prev = words[at - 1];
+        let next = words[at];
+        let prev_end = prev.as_ptr() as usize + prev.len();
+        let next_at = next.as_ptr() as usize;
+        if prev_end < base || next_at < prev_end || next_at > base + text.len() {
+            continue;
+        }
+        let gap = &text[prev_end - base..next_at - base];
+        if !gap.contains('\n') {
+            continue;
+        }
+        let left = words[start..at].join(" ");
+        if crate::line_start::space_join_opens_block(format, &left, next) {
+            return at;
+        }
+    }
+    break_at
 }
 
 /// Repeat list/quote hang after source newlines left inside one sentence.
