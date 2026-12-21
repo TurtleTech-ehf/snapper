@@ -1,4 +1,5 @@
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
 /// Matches segments ending with sentence punctuation followed by closing quotes/parens,
@@ -339,8 +340,12 @@ fn protect_inline_tokens_in_format(
 /// prose. The search then starts again at that closer, so a real
 /// strike later on the line is still masked. The border is not part
 /// of the match: consuming it would glue the next word on.
-fn mask_inline_tokens(text: &str, token_regex: &Regex, placeholders: &mut Vec<String>) -> String {
-    let mut out = String::with_capacity(text.len());
+fn mask_inline_tokens<'a>(
+    text: &'a str,
+    token_regex: &Regex,
+    placeholders: &mut Vec<String>,
+) -> Cow<'a, str> {
+    let mut out: Option<String> = None;
     let mut from = 0;
     while from < text.len() {
         let Some(m) = token_regex.find_at(text, from) else {
@@ -352,11 +357,13 @@ fn mask_inline_tokens(text: &str, token_regex: &Regex, placeholders: &mut Vec<St
         }
         if !inline_match_is_kept(text, start, end) {
             let closer = end - 1;
-            out.push_str(&text[from..closer]);
-            from = closer;
+            let next = if closer > from { closer } else { end };
+            if let Some(buf) = out.as_mut() {
+                buf.push_str(&text[from..next]);
+            }
+            from = next;
             continue;
         }
-        out.push_str(&text[from..start]);
         let token = m.as_str();
         // org-element leftover: `$…$` closer must be followed by
         // whitespace / punctuation / open-close paren / `"` `'` / EOL.
@@ -365,17 +372,33 @@ fn mask_inline_tokens(text: &str, token_regex: &Regex, placeholders: &mut Vec<St
             && !token.starts_with("$$")
             && !dollar_closer_post_context(text[end..].chars().next())
         {
-            out.push_str(token);
+            if let Some(buf) = out.as_mut() {
+                buf.push_str(&text[from..end]);
+            }
             from = end;
             continue;
         }
+        let fresh = out.is_none();
+        let buf = out.get_or_insert_with(|| {
+            let mut owned = String::with_capacity(text.len());
+            owned.push_str(&text[..start]);
+            owned
+        });
+        if !fresh {
+            buf.push_str(&text[from..start]);
+        }
         let idx = placeholders.len();
         placeholders.push(token.to_string());
-        out.push_str(&format!("\x00PH{idx}\x00"));
+        buf.push_str(&format!("\x00PH{idx}\x00"));
         from = end;
     }
-    out.push_str(&text[from..]);
-    out
+    match out {
+        Some(mut owned) => {
+            owned.push_str(&text[from..]);
+            Cow::Owned(owned)
+        }
+        None => Cow::Borrowed(text),
+    }
 }
 
 /// Org strike-through (`+text+`) needs a border after the closer.
@@ -3441,12 +3464,20 @@ impl SentenceSplitter for UnicodeSentenceSplitter {
         // UAX SB8 will not break after ATerm when the next letter is
         // lowercase. Split same-line `iCloud` starts before abbreviation
         // merge so `e.g. iCloud` can rejoin.
-        let expanded = split_before_lowercase_proper_nouns(raw_segments.iter().copied());
-        // SB8 also keeps `stopped. 3 tests` joined; a number opens a
-        // sentence, and the abbreviation merge below rejoins `Fig. 3`.
-        let expanded = split_before_sentence_starts(&expanded, self.lowercase_starts);
-        let refs: Vec<&str> = expanded.iter().map(String::as_str).collect();
-        let merged = self.refine_segments_from_strs(&refs, tail);
+        // The protected text and the raw slices exist for that merge.
+        // Later passes own their strings. Drop the pair before those
+        // copies so a long paragraph does not keep both buffers beside
+        // the sentence list.
+        let merged = {
+            let expanded = split_before_lowercase_proper_nouns(raw_segments.iter().copied());
+            // SB8 also keeps `stopped. 3 tests` joined; a number opens a
+            // sentence, and the abbreviation merge below rejoins `Fig. 3`.
+            let expanded = split_before_sentence_starts(&expanded, self.lowercase_starts);
+            let refs: Vec<&str> = expanded.iter().map(String::as_str).collect();
+            self.refine_segments_from_strs(&refs, tail)
+        };
+        drop(raw_segments);
+        drop(protected);
         // Reattach while trailing newlines are still on the segments.
         // A `*` after a line break is a bullet, not a closer torn off `.`.
         let merged = reattach_leading_closer_runs(merged);
