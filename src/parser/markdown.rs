@@ -721,6 +721,16 @@ fn append_piece(
     regions: &mut Vec<SpannedRegion>,
 ) {
     let piece = &line.text[piece_from..];
+    // A line whose first non-space is `:` is a definition. A space
+    // before it turns that definition into a paragraph.
+    let keep_def = piece_from == 0
+        && join_space
+        && !acc.text.is_empty()
+        && crate::line_start::markdown_definition_line(line.text);
+    if keep_def {
+        acc.text.push('\n');
+    }
+    let join_space = join_space && !keep_def;
     if let Some((content_end, hard_at)) = hard_break_rel(piece) {
         let raw = &piece[..content_end];
         let trimmed = raw.trim_start();
@@ -3817,66 +3827,96 @@ impl FormatParser for MarkdownParser {
 
             // `\begin{name}` for a LaTeX non-prose or code environment. `$$`
             // and `\[` already returned above. Prose outside the body splits.
+            // A begin glued to the previous byte stays in that paragraph
+            // (`n\begin{equation}`). A newline there is a soft break.
             if !in_list_item && let Some(hit) = first_kept_begin(line_text) {
                 let raw = crate::parser::latex::is_builtin_code_env(&hit.name);
                 let prefix = line_text.get(..hit.start).unwrap_or("");
-                if !prefix.trim().is_empty() {
-                    push_trimmed_prose(
+                let glued = !prefix.is_empty() && !prefix.ends_with([' ', '\t']);
+                if glued {
+                    if crate::parser::latex::matching_env_end(line_text, hit.end, &hit.name, 1, raw)
+                        .is_none()
+                    {
+                        latex_env = Some(LatexEnvOpen {
+                            name: hit.name,
+                            depth: 1,
+                            raw,
+                        });
+                    } else {
+                        close_list_item(
+                            &mut in_list_item,
+                            &mut list_hang,
+                            &mut current_prose,
+                            &mut prose_span,
+                            &mut list_term,
+                            &mut in_definition_list,
+                            input,
+                            &mut regions,
+                        );
+                        flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
+                        regions.push(SpannedRegion::structure(input, line.span()));
+                        i += 1;
+                        continue;
+                    }
+                } else {
+                    if !prefix.trim().is_empty() {
+                        push_trimmed_prose(
+                            &mut current_prose,
+                            &mut prose_span,
+                            prefix,
+                            line.start,
+                            line.start + hit.start,
+                        );
+                    }
+                    close_list_item(
+                        &mut in_list_item,
+                        &mut list_hang,
                         &mut current_prose,
                         &mut prose_span,
-                        prefix,
-                        line.start,
-                        line.start + hit.start,
+                        &mut list_term,
+                        &mut in_definition_list,
+                        input,
+                        &mut regions,
                     );
-                }
-                close_list_item(
-                    &mut in_list_item,
-                    &mut list_hang,
-                    &mut current_prose,
-                    &mut prose_span,
-                    &mut list_term,
-                    &mut in_definition_list,
-                    input,
-                    &mut regions,
-                );
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                if let Some(end_at) =
-                    crate::parser::latex::matching_env_end(line_text, hit.end, &hit.name, 1, raw)
-                {
-                    let tail = line_text.get(end_at..).unwrap_or("");
-                    if tail.trim().is_empty() {
+                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
+                    if let Some(end_at) = crate::parser::latex::matching_env_end(
+                        line_text, hit.end, &hit.name, 1, raw,
+                    ) {
+                        let tail = line_text.get(end_at..).unwrap_or("");
+                        if tail.trim().is_empty() {
+                            regions.push(SpannedRegion::structure(
+                                input,
+                                ByteSpan::new(line.start + hit.start, line.end),
+                            ));
+                        } else {
+                            let lead = tail.len() - tail.trim_start().len();
+                            let struct_end = end_at + lead;
+                            regions.push(SpannedRegion::structure(
+                                input,
+                                ByteSpan::new(line.start + hit.start, line.start + struct_end),
+                            ));
+                            push_trimmed_prose(
+                                &mut current_prose,
+                                &mut prose_span,
+                                tail,
+                                line.start + struct_end,
+                                line.end,
+                            );
+                        }
+                    } else {
                         regions.push(SpannedRegion::structure(
                             input,
                             ByteSpan::new(line.start + hit.start, line.end),
                         ));
-                    } else {
-                        let lead = tail.len() - tail.trim_start().len();
-                        let struct_end = end_at + lead;
-                        regions.push(SpannedRegion::structure(
-                            input,
-                            ByteSpan::new(line.start + hit.start, line.start + struct_end),
-                        ));
-                        push_trimmed_prose(
-                            &mut current_prose,
-                            &mut prose_span,
-                            tail,
-                            line.start + struct_end,
-                            line.end,
-                        );
+                        latex_env = Some(LatexEnvOpen {
+                            name: hit.name,
+                            depth: 1,
+                            raw,
+                        });
                     }
-                } else {
-                    regions.push(SpannedRegion::structure(
-                        input,
-                        ByteSpan::new(line.start + hit.start, line.end),
-                    ));
-                    latex_env = Some(LatexEnvOpen {
-                        name: hit.name,
-                        depth: 1,
-                        raw,
-                    });
+                    i += 1;
+                    continue;
                 }
-                i += 1;
-                continue;
             }
 
             // Regular prose (also serves as list-item continuation when in_list_item)

@@ -2432,11 +2432,30 @@ impl<'a> ParseState<'a> {
             };
             if env_first {
                 let hit = env.expect("env_first implies find_env_at");
-                self.append_item_or_prose(line.start + i, &code[i..hit.start]);
+                // `n\begin{n}` is one token. A newline in front of `\begin`
+                // makes a line start the source did not have. A space in
+                // front stays a space (`inducing \begin{equation}`).
+                let prefix = &code[i..hit.start];
+                let glued = hit.is_begin && !prefix.is_empty() && !prefix.ends_with([' ', '\t']);
+                let lead_ws = if hit.is_begin && prefix.ends_with([' ', '\t']) {
+                    prefix.len() - prefix.trim_end().len()
+                } else {
+                    0
+                };
+                if !glued {
+                    self.append_item_or_prose(line.start + i, prefix);
+                }
+                let begin_at = if glued {
+                    line.start + i
+                } else if lead_ws > 0 {
+                    line.start + i + prefix.len() - lead_ws
+                } else {
+                    line.start + hit.start
+                };
                 if hit.is_begin && self.parser.is_code_env(&hit.name) {
                     self.flush();
                     if let Some(end_at) = find_matching_raw_end(line.text, hit.end, &hit.name, 1) {
-                        let header = ByteSpan::new(line.start + hit.start, line.start + end_at);
+                        let header = ByteSpan::new(begin_at, line.start + end_at);
                         let empty = ByteSpan::new(line.start + end_at, line.start + end_at);
                         self.regions
                             .push(SpannedRegion::code(self.input, None, header, empty, empty));
@@ -2451,7 +2470,7 @@ impl<'a> ParseState<'a> {
                 if hit.is_begin && is_float_env(&hit.name) {
                     self.flush();
                     let begin_end = thru_eol_if_blank_rest(line, hit.end);
-                    self.push_structure(ByteSpan::new(line.start + hit.start, begin_end));
+                    self.push_structure(ByteSpan::new(begin_at, begin_end));
                     self.in_float_env = Some(hit.name);
                     self.float_depth = 1;
                     if !line.text[hit.end..].trim().is_empty() {
@@ -2475,7 +2494,7 @@ impl<'a> ParseState<'a> {
                         };
                         self.regions.push(SpannedRegion::structure(
                             self.input,
-                            ByteSpan::new(line.start + hit.start, end),
+                            ByteSpan::new(begin_at, end),
                         ));
                         i = end_at;
                         continue;
@@ -2484,12 +2503,12 @@ impl<'a> ParseState<'a> {
                     self.non_prose_depth = 1;
                     self.regions.push(SpannedRegion::structure(
                         self.input,
-                        ByteSpan::new(line.start + hit.start, line.end),
+                        ByteSpan::new(begin_at, line.end),
                     ));
                     return true;
                 }
                 let cmd_end = thru_eol_if_blank_rest(line, hit.end);
-                self.push_structure(ByteSpan::new(line.start + hit.start, cmd_end));
+                self.push_structure(ByteSpan::new(begin_at, cmd_end));
                 i = hit.end;
                 continue;
             }

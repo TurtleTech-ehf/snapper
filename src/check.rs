@@ -6,7 +6,7 @@
 use serde::Serialize;
 
 use crate::format::Format;
-use crate::parser::source_line_payloads;
+use crate::parser::{iter_lines, source_line_payloads};
 use crate::sentence::SentenceSplitter;
 use crate::{FormatConfig, format_text};
 
@@ -82,7 +82,13 @@ pub fn collect_diagnostics(
     config: Option<&FormatConfig>,
 ) -> Vec<LineDiagnostic> {
     let input = input.strip_prefix('\u{feff}').unwrap_or(input);
-    let lines: Vec<&str> = input.lines().collect();
+    // The payload map breaks lines on a bare `\r` and on U+0085, U+2028,
+    // and U+2029 before a word. `str::lines` does not, so the two counts
+    // drift after the first such break.
+    let lines: Vec<&str> = iter_lines(input)
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
     let payloads = source_line_payloads(input, format, config);
     debug_assert_eq!(
         payloads.len(),
@@ -674,6 +680,26 @@ mod tests {
     fn no_fused(input: &str, format: Format) -> Vec<LineDiagnostic> {
         let splitter = UnicodeSentenceSplitter::new();
         collect_diagnostics(input, format, &splitter, DEFAULT_LONG_THRESHOLD, None)
+    }
+
+    #[test]
+    fn a_bare_carriage_return_keeps_each_payload_on_its_line() {
+        for sep in ["\r", "\u{2028}"] {
+            let input = format!("One. Two.{sep}Three. Four.\nNext.\n");
+            let found = no_fused(&input, Format::Markdown);
+            let lines: Vec<(usize, DiagnosticKind, &str)> = found
+                .iter()
+                .map(|d| (d.line, d.kind, d.excerpt.as_str()))
+                .collect();
+            assert_eq!(
+                lines,
+                vec![
+                    (1, DiagnosticKind::Fused, "One. Two."),
+                    (2, DiagnosticKind::Fused, "Three. Four."),
+                ],
+                "{sep:?}"
+            );
+        }
     }
 
     #[test]

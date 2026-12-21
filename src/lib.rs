@@ -336,7 +336,10 @@ pub fn format_text_with_splitter(
         None => ("", input),
     };
     let had_trailing_newline = input.ends_with('\n');
-    let uses_crlf = input.contains("\r\n");
+    // A bare LF next to a CRLF is its own blank (`\n\r\n`). Upgrading
+    // every LF would change those bytes. A file of only CRLF still
+    // comes back as CRLF.
+    let uses_crlf = file_uses_crlf(input);
 
     // Normalize to LF for processing, restore CRLF at the end if needed.
     let normalized;
@@ -346,6 +349,11 @@ pub fn format_text_with_splitter(
     } else {
         input
     };
+    // U+0085, U+2028, and U+2029 at the end of a paragraph are
+    // characters. The line trim drops them. Markdown's render check
+    // keeps them (`a\u{85}`). A separator between two words is a real
+    // break and is not in this run (`t\u{85}s`).
+    let trailing_seps = trailing_paragraph_seps(work_input);
 
     // The pandoc writer is not a native splice: it normalizes markup, so
     // the native region-tree oracle and byte fixpoint would veto a correct
@@ -411,6 +419,8 @@ pub fn format_text_with_splitter(
         }
     }
 
+    restore_trailing_paragraph_seps(&mut output, &trailing_seps);
+
     // Restore CRLF if the input used it.
     if uses_crlf {
         output = output.replace('\n', "\r\n");
@@ -421,6 +431,78 @@ pub fn format_text_with_splitter(
     }
 
     Ok(output)
+}
+
+/// True when every LF in `input` is the second byte of a CRLF pair.
+fn file_uses_crlf(input: &str) -> bool {
+    let bytes = input.as_bytes();
+    let mut saw_crlf = false;
+    for (i, byte) in bytes.iter().enumerate() {
+        if *byte != b'\n' {
+            continue;
+        }
+        if i == 0 || bytes[i - 1] != b'\r' {
+            return false;
+        }
+        saw_crlf = true;
+    }
+    saw_crlf
+}
+
+/// Paragraph separators parked at the end of `input`.
+///
+/// `newline` is the file's final `\n`, already stripped from `seps`.
+struct TrailingSeps {
+    seps: String,
+    newline: bool,
+}
+
+fn is_paragraph_sep(c: char) -> bool {
+    matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+/// Separators after the last word. A final `\n` is not part of the run.
+fn trailing_paragraph_seps(input: &str) -> TrailingSeps {
+    let (body, newline) = match input.strip_suffix('\n') {
+        Some(rest) => (rest, true),
+        None => (input, false),
+    };
+    let mut end = body.len();
+    while let Some(c) = body[..end].chars().next_back() {
+        if is_paragraph_sep(c) {
+            end -= c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    TrailingSeps {
+        seps: body[end..].to_string(),
+        newline,
+    }
+}
+
+/// Put `trailing.seps` back where the trim removed them.
+fn restore_trailing_paragraph_seps(output: &mut String, trailing: &TrailingSeps) {
+    if trailing.seps.is_empty() {
+        return;
+    }
+    let already = if trailing.newline {
+        output
+            .strip_suffix('\n')
+            .is_some_and(|body| body.ends_with(trailing.seps.as_str()))
+    } else {
+        output.ends_with(trailing.seps.as_str())
+    };
+    if already {
+        return;
+    }
+    if trailing.newline && output.ends_with('\n') {
+        output.pop();
+        output.push_str(&trailing.seps);
+        output.push('\n');
+    } else {
+        output.push_str(&trailing.seps);
+    }
 }
 
 struct NativePass {
@@ -1819,7 +1901,7 @@ Delta, epsilon stands here. Zeta follows.\r\n";
 
     #[test]
     fn rejected_paragraph_does_not_revert_the_file() {
-        let input = "**Note.** Next sentence here. Third one.\n\nA. a0.A.\n";
+        let input = "**Note.** Next sentence here. Third one.\n\n(. aA.)A.\n";
         let out = format_text(
             input,
             &FormatConfig {
@@ -1833,7 +1915,7 @@ Delta, epsilon stands here. Zeta follows.\r\n";
             "first paragraph must split, got:\n{out}"
         );
         assert!(
-            out.ends_with("A. a0.A.\n"),
+            out.ends_with("(. aA.)A.\n"),
             "rejected paragraph must stay unchanged, got:\n{out}"
         );
     }
@@ -2164,10 +2246,10 @@ mod eof_newline_render_check_tests {
 
     #[test]
     fn render_check_keeps_a_real_difference_at_eof() {
-        // Splitting `a0.A.` changes the prose words. The missing final
+        // Splitting `(. aA.)A.` changes the prose words. The missing final
         // newline must not make the check accept that.
-        assert_eq!(format_md("- A. a0.A."), "- A. a0.A.");
-        assert_eq!(format_md("- A. a0.A.\n"), "- A. a0.A.\n");
+        assert_eq!(format_md("- (. aA.)A."), "- (. aA.)A.");
+        assert_eq!(format_md("- (. aA.)A.\n"), "- (. aA.)A.\n");
     }
 
     #[test]
@@ -2417,7 +2499,7 @@ mod salvage_window_tests {
     }
 
     fn plain_org() -> String {
-        let mut text = String::from("A. a0.A.\n\n");
+        let mut text = String::from("(. aA.)A.\n\n");
         for i in 0..24 {
             text.push_str(&format!(
                 "Paragraph {i} opens with a short claim about the river. The second sentence adds a detail.\n\n"
@@ -2436,7 +2518,7 @@ mod salvage_window_tests {
             ),
             (
                 cfg(Format::Markdown, 40),
-                "Hello. World is a sentence. Another one follows it.\n\nA. a0.A.\n".to_string(),
+                "Hello. World is a sentence. Another one follows it.\n\n(. aA.)A.\n".to_string(),
             ),
             (
                 cfg(Format::Org, 40),
