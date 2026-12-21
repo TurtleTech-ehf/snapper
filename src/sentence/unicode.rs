@@ -4846,18 +4846,16 @@ fn merge_splits_inside_delimiters(segments: Vec<String>, tail: &str) -> Vec<Stri
     if segments.len() != 1 && !paragraph_needs_a_joined_copy(&segments) {
         return merge_splits_piece_by_piece(segments);
     }
-    let (mut full, lengths) = if segments.len() == 1 {
-        let only = segments.into_iter().next().expect("one segment");
-        let lengths = vec![u32::try_from(only.len()).expect("segment length fits u32")];
-        (only, lengths)
+    // Lengths are u32 so a hundred thousand pieces do not keep a pair of
+    // machine words beside the joined text. A piece of 4 GiB or more has
+    // no u32 length, so its paragraph is fed piece by piece.
+    let Some(lengths) = piece_lengths(segments.iter().map(String::len)) else {
+        return merge_splits_piece_by_piece(segments);
+    };
+    let mut full = if segments.len() == 1 {
+        segments.into_iter().next().expect("one segment")
     } else {
-        // Lengths are u32 so a hundred thousand pieces do not keep a
-        // pair of machine words beside the joined text.
         let tracked = SegmentVec::new(segments);
-        let mut lengths = Vec::with_capacity(tracked.0.len());
-        for segment in &tracked.0 {
-            lengths.push(u32::try_from(segment.len()).expect("segment length fits u32"));
-        }
         // The tail joins the paragraph below, so reserve it here. A push on
         // an exactly sized copy would grow it to twice its size.
         let total: usize = lengths.iter().map(|len| *len as usize).sum();
@@ -4870,7 +4868,7 @@ fn merge_splits_inside_delimiters(segments: Vec<String>, tail: &str) -> Vec<Stri
         SEGMENT_VEC_DEAD_BEFORE_RESULT.with(|flag| {
             flag.set(SEGMENT_VECS_LIVE.with(|live| live.get() == 0));
         });
-        (joined, lengths)
+        joined
     };
     if !tail.is_empty() {
         full.reserve_exact(tail.len());
@@ -4929,6 +4927,15 @@ fn merge_splits_inside_delimiters(segments: Vec<String>, tail: &str) -> Vec<Stri
     }
 
     result
+}
+
+/// The length of each piece as a u32, or `None` when one does not fit.
+fn piece_lengths(lengths: impl ExactSizeIterator<Item = usize>) -> Option<Vec<u32>> {
+    let mut out = Vec::with_capacity(lengths.len());
+    for len in lengths {
+        out.push(u32::try_from(len).ok()?);
+    }
+    Some(out)
 }
 
 /// Merge pieces that never ask the closer window or the quote plan.
@@ -6274,6 +6281,15 @@ mod tests {
             SEGMENT_VEC_DEAD_BEFORE_RESULT.with(|flag| flag.get()),
             "the segment vector was still alive when result was built"
         );
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn a_piece_with_no_u32_length_is_not_indexed() {
+        let too_long = u32::MAX as usize + 1;
+        assert_eq!(piece_lengths([3, 5].into_iter()), Some(vec![3, 5]));
+        assert_eq!(piece_lengths([3, too_long].into_iter()), None);
+        assert_eq!(piece_lengths([too_long].into_iter()), None);
     }
 
     #[test]
