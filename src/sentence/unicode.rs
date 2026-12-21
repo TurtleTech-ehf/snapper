@@ -6587,7 +6587,7 @@ mod tests {
             }
             layer = next;
         }
-        assert!(shortcuts > 900, "{shortcuts}");
+        assert_eq!(shortcuts, 932);
     }
 
     #[test]
