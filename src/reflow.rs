@@ -256,7 +256,7 @@ fn reflow_one(
 /// first quote or at the raw cap, so a closer past a blank line is visible
 /// and a long document is not copied once per paragraph.
 fn quote_tail_after(text: &str, regions: &[Region], idx: usize) -> String {
-    if !text.as_bytes().contains(&b'\'') {
+    if !tail_can_change_the_split(text) {
         return String::new();
     }
     let mut tail = String::new();
@@ -281,6 +281,29 @@ fn quote_tail_after(text: &str, regions: &[Region], idx: usize) -> String {
         }
     }
     tail
+}
+
+/// True when the text after this paragraph can change how it splits.
+///
+/// The probe reads the tail for a closer. A paragraph whose last
+/// non-space byte is a `'` after an ASCII byte that is not a letter, a
+/// digit, `'` or a backslash ends on a quote event in every window, so a
+/// closer past the blank line adds nothing. A backtick keeps the tail, as
+/// the closer count of the paragraph reads it. Skipping the copy means a
+/// document of short closed quotations pays no allocation per paragraph.
+fn tail_can_change_the_split(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if !bytes.contains(&b'\'') {
+        return false;
+    }
+    if bytes.contains(&b'`') {
+        return true;
+    }
+    let trimmed = text.trim_end().as_bytes();
+    let [.., before, b'\''] = trimmed else {
+        return true;
+    };
+    !(before.is_ascii() && !before.is_ascii_alphanumeric() && *before != b'\'' && *before != b'\\')
 }
 
 fn append_until_quote(tail: &mut String, piece: &str) -> bool {
@@ -1628,6 +1651,58 @@ fn suppress_prose_trailing_newline(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_quote_at_the_paragraph_end_asks_for_no_tail() {
+        for text in [
+            "'See d'Artagnan today. He left.'",
+            "'See d'Artagnan today. He left.'\n",
+            "He said (l'Homme!)'  \n",
+        ] {
+            assert!(!tail_can_change_the_split(text), "{text:?}");
+        }
+        for text in [
+            "No apostrophe here.",
+            "'See d'Artagnan today. He left.",
+            "Ask l'Homme",
+            "'a d'A''",
+            "it's d'A\\'",
+            "`x` and 'See d'Artagnan.'",
+            "'",
+            "caf\u{e9}'",
+        ] {
+            let want = text.contains('\'');
+            assert_eq!(tail_can_change_the_split(text), want, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_tail_changes_nothing_when_the_paragraph_ends_on_a_plain_quote() {
+        use crate::sentence::SentenceSplitter;
+        let splitter = crate::sentence::unicode::UnicodeSentenceSplitter::new();
+        let long = "x".repeat(9000);
+        for text in [
+            "'See d'Artagnan today. He left.'",
+            "'Come at six o'clock sharp. He left.'",
+            "'Ask l'Homme once. He left.'",
+            "'See d'Artagnan today. 'He left.'",
+        ] {
+            assert!(!tail_can_change_the_split(text), "{text:?}");
+            for tail in [
+                "",
+                "\n\n'",
+                "\n\nTail sentence.'",
+                "\n\nNext d'Artagnan.",
+                long.as_str(),
+            ] {
+                assert_eq!(
+                    splitter.split_with_tail(text, tail),
+                    splitter.split(text),
+                    "{text:?} tail {tail:?}"
+                );
+            }
+        }
+    }
     use crate::sentence::unicode::UnicodeSentenceSplitter;
 
     fn reflow_text(input: &str) -> String {
