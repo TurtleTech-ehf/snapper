@@ -4140,6 +4140,41 @@ pub(crate) const LOOKAHEAD_RAW_MAX: usize = LOOKAHEAD_TAIL_MAX * 8;
 /// or out of it.
 const APOSTROPHE_CUT: usize = 21;
 
+/// Bytes of a probe window that [`plain_quote_event_ahead`] reads.
+const EVENT_SCAN: usize = 64;
+
+/// True when a quote event sits in the first [`EVENT_SCAN`] bytes of
+/// [`bytes[start..end]`] and every reading counts it.
+///
+/// A `'` is an event unless it is half of a LaTeX `''` or an escaped `\'`, or
+/// letters touch it on both sides. This one is none of those: the bytes
+/// around it are not `'` or a backslash, and one side is ASCII and not
+/// alphanumeric (or the window ends there). The plan and the two-reading
+/// probe both answer "keep" for a window that holds an event, so the
+/// answer is known without building the plan. The byte at `start` is
+/// skipped because its neighbour is outside the window.
+fn plain_quote_event_ahead(bytes: &[u8], start: usize, end: usize) -> bool {
+    let end = end.min(bytes.len());
+    let stop = end.min(start.saturating_add(EVENT_SCAN));
+    let mut at = start.saturating_add(1);
+    while at < stop {
+        if bytes[at] == b'\'' {
+            let prev = bytes[at - 1];
+            let next = bytes.get(at + 1).copied();
+            let side = |byte: u8| byte.is_ascii() && !byte.is_ascii_alphanumeric();
+            if prev != b'\''
+                && prev != b'\\'
+                && next != Some(b'\'')
+                && (side(prev) || next.is_none_or(side))
+            {
+                return true;
+            }
+        }
+        at += 1;
+    }
+    false
+}
+
 /// What `ch` spends of the lookahead budget.
 ///
 /// A wrap, a join and a trim rewrite whitespace and nothing else: a run
@@ -5394,6 +5429,11 @@ impl DelimState {
         if let Some(anchor) = anchor {
             let start = anchor.abs + anchor.chunk_len - rest.len();
             let end = anchor.abs + anchor.chunk_len + tail.len();
+            // A quote event close by keeps the apostrophe. Most paragraphs
+            // end that way, and they never pay for a plan.
+            if plain_quote_event_ahead(anchor.full.as_bytes(), start, end) {
+                return false;
+            }
             if let Some(answer) = self.balances_planned(anchor.full, start, end) {
                 return answer;
             }
@@ -6476,6 +6516,75 @@ mod tests {
             asked += assert_plan_matches_slow(text);
         }
         assert!(asked > 100, "{asked}");
+    }
+
+    #[test]
+    fn plain_event_shortcut_agrees_with_the_plan_and_the_slow_probe() {
+        let alphabet = ["'", " ", "d", "A", "\\", "`"];
+        let mut layer = vec![String::new()];
+        let mut shortcuts = 0usize;
+        for _ in 0..5 {
+            let mut next = Vec::with_capacity(layer.len() * alphabet.len());
+            for prefix in &layer {
+                for symbol in alphabet {
+                    let mut text = prefix.clone();
+                    text.push_str(symbol);
+                    next.push(text);
+                }
+            }
+            for text in &next {
+                let bytes = text.as_bytes();
+                let budget = DelimState::for_text(text).latex_closers_budget;
+                let plan = ProbePlan::build(text, budget);
+                for index in 0..bytes.len() {
+                    if bytes[index] != b'\'' {
+                        continue;
+                    }
+                    let prev_byte = index.checked_sub(1).map(|at| bytes[at]);
+                    let next_byte = bytes.get(index + 1).copied();
+                    if prev_byte == Some(b'\'')
+                        || prev_byte == Some(b'\\')
+                        || next_byte == Some(b'\'')
+                    {
+                        continue;
+                    }
+                    let start = index + 1;
+                    let mut state = DelimState::for_text(text);
+                    state.feed(&text[..index]);
+                    state.ascii_single_open = true;
+                    for end in start..=text.len() {
+                        if !plain_quote_event_ahead(bytes, start, end) {
+                            continue;
+                        }
+                        shortcuts += 1;
+                        assert!(
+                            !state.balances_slow(&text[start..end]),
+                            "slow at {start}..{end} in {text:?}"
+                        );
+                        assert_ne!(
+                            plan.balances(text, start, end),
+                            Some(true),
+                            "plan at {start}..{end} in {text:?}"
+                        );
+                    }
+                }
+            }
+            layer = next;
+        }
+        assert!(shortcuts > 1_000, "{shortcuts}");
+    }
+
+    #[test]
+    fn plain_event_shortcut_reads_only_the_first_bytes_of_the_window() {
+        let mut far = "Artagnan today ".to_string();
+        far.push_str(&"x".repeat(EVENT_SCAN));
+        far.push_str(" now.'");
+        assert!(!plain_quote_event_ahead(far.as_bytes(), 0, far.len()));
+        assert!(plain_quote_event_ahead(b"Art. He left.'", 0, 14));
+        assert!(!plain_quote_event_ahead(b"'Art", 0, 4));
+        assert!(!plain_quote_event_ahead(b"A d'A", 0, 5));
+        assert!(!plain_quote_event_ahead(b"A ''", 0, 4));
+        assert!(!plain_quote_event_ahead(b"A \\' x", 0, 6));
     }
 
     #[test]
