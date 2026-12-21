@@ -1787,6 +1787,11 @@ fn suppress_prose_trailing_newline(s: &str) -> bool {
     }
     // Islands may carry a leading space for glue after reflow trims prose.
     let t = s.trim();
+    // `inducing \begin{equation}` keeps the space. A newline would make
+    // `\begin` a line start the source did not have.
+    if s.starts_with([' ', '\t']) && t.starts_with("\\begin{") {
+        return true;
+    }
     // Mid-line `\[` / `\[ ... \]` (snapper-ep2t). Start-of-line `\[` has
     // no glue space, so a preceding sentence still gets its newline.
     if s.starts_with([' ', '\t']) && s.trim_start().starts_with("\\[") {

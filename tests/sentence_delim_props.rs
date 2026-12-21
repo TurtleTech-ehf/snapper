@@ -823,6 +823,44 @@ fn period_then_control_byte_stays_one_token() {
     assert_eq!(at, ".@W", "out={at:?}");
 }
 
+/// A begin glued to the previous byte stays in that paragraph.
+///
+/// `n` then `\begin{equation}` has no space. A new line there is a
+/// soft break.
+#[test]
+fn markdown_glued_begin_stays_in_the_paragraph() {
+    let out = assert_idempotent_oracle(Format::Markdown, "n\\begin{equation}");
+    assert_eq!(out, "n\\begin{equation}", "out={out:?}");
+    let kept = assert_idempotent_oracle(Format::Markdown, "Before.\n\\begin{equation}\n");
+    assert!(
+        kept.contains("Before.\n\\begin{equation}\n"),
+        "out={kept:?}"
+    );
+}
+
+
+/// A begin glued to the previous byte stays on that line.
+///
+/// `n` then `\begin{n}` has no space. A new line there starts an
+/// environment the source did not start. A space before the begin
+/// stays a space.
+#[test]
+fn latex_glued_begin_stays_on_its_line() {
+    let out = assert_idempotent_oracle(Format::Latex, "n\\begin{n}");
+    assert_eq!(out, "n\\begin{n}", "out={out:?}");
+    let spaced = assert_idempotent_oracle(Format::Latex, "inducing \\begin{equation}");
+    assert_eq!(spaced, "inducing \\begin{equation}", "out={spaced:?}");
+    let kept = assert_idempotent_oracle(
+        Format::Latex,
+        "Before.\n\\begin{equation}\nE = mc^2\n\\end{equation}\n",
+    );
+    assert!(
+        kept.contains("Before.\n\\begin{equation}\n"),
+        "out={kept:?}"
+    );
+}
+
+
 /// A bare line feed beside a CRLF pair keeps its own bytes.
 ///
 /// `\n\r\n` is two blank lines. Turning every line feed into CRLF
