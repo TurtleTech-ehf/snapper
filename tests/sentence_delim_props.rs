@@ -799,6 +799,16 @@ fn org_bare_period_before_a_capital_stays_one_token() {
     assert_eq!(spaced, ".\nS", "out={spaced:?}");
 }
 
+/// A tab after an Org bullet is the item gap.
+///
+/// `-\t. S` is one item. The next sentence must stay in that item.
+/// A line that is only `S` has left the item.
+#[test]
+fn org_tab_after_a_bullet_keeps_the_next_sentence() {
+    let out = assert_idempotent_oracle(Format::Org, "-\t. S");
+    assert_eq!(out, "-\t.\n  S", "out={out:?}");
+}
+
 fn format_plain(input: &str) -> String {
     let mut s = input.to_string();
     if !s.ends_with('\n') {

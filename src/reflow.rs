@@ -1595,7 +1595,9 @@ fn is_quote_marker(s: &str) -> bool {
 /// Column width of a list marker that continuation lines hang at with
 /// spaces. Zero for quotes and non-markers.
 fn hanging_indent_width(s: &str) -> usize {
-    if s.is_empty() || s.contains('\n') || !s.ends_with(' ') {
+    // A tab is the same item gap as a space (`-\t`). Without a hang the
+    // next sentence starts at column 0 and leaves the item.
+    if s.is_empty() || s.contains('\n') || !s.ends_with([' ', '\t']) {
         return 0;
     }
     let trimmed = s.trim_start();
