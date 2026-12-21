@@ -9,7 +9,7 @@
 use libfuzzer_sys::fuzz_target;
 use snapper_fmt::format::Format;
 use snapper_fmt::oracle;
-use snapper_fmt::{format_bytes, FormatConfig, InvalidUtf8Error};
+use snapper_fmt::{FormatConfig, InvalidUtf8Error, format_bytes};
 
 fn cfg(format: Format) -> FormatConfig {
     FormatConfig {
@@ -21,19 +21,20 @@ fn cfg(format: Format) -> FormatConfig {
 }
 
 fn format_of(b: u8) -> Format {
-    match b % 6 {
+    match b % 7 {
         0 => Format::Plaintext,
         1 => Format::Markdown,
         2 => Format::Org,
         3 => Format::Latex,
         4 => Format::Rst,
-        _ => Format::Typst,
+        5 => Format::Typst,
+        _ => Format::AsciiDoc,
     }
 }
 
 fuzz_target!(|data: &[u8]| {
     // Fixture corpus files are raw document bytes. Drive every Format.
-    for tag in 0u8..6 {
+    for tag in 0u8..7 {
         let format = format_of(tag);
         let c = cfg(format);
         match format_bytes(data, &c) {
