@@ -52,12 +52,26 @@ fn formats_for(width: usize) -> Vec<Format> {
     }
 }
 
+/// The values of `full` that a grid walks.
+///
+/// The full grid is about 90000 formats a pair, which takes hours
+/// without optimization. A debug build walks both ends and the middle,
+/// and `cargo test --release` walks every value.
+fn axis(full: std::ops::RangeInclusive<usize>) -> Vec<usize> {
+    let (lo, hi) = (*full.start(), *full.end());
+    if cfg!(debug_assertions) {
+        vec![lo, lo + 1, lo + (hi - lo) / 2, hi - 1, hi]
+    } else {
+        full.collect()
+    }
+}
+
 fn grid(pair: &str) {
     let mut unstable = 0u32;
     let mut cells = 0u32;
     let mut default_is_input = 0u32;
-    for spaces in 1..=60usize {
-        for dist in 17..=62usize {
+    for spaces in axis(1..=60) {
+        for dist in axis(17..=62) {
             let input = cap_edge_dist(pair, spaces, dist);
             for width in [0usize, 79, 80, 81, 100] {
                 for format in formats_for(width) {
