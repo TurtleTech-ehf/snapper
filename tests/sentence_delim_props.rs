@@ -245,6 +245,51 @@ fn bare_carriage_return_is_idempotent() {
     assert_eq!(format_plain(&sentence_out), sentence_out);
 }
 
+/// Fuzzer oracle class. A list marker keeps the line break as its own
+/// structure. That break may be a carriage return, U+0085, U+2028, or
+/// U+2029. A newline in front of the break is a blank line (`- r\rs`).
+#[test]
+fn list_line_break_stays_the_terminator() {
+    use snapper_fmt::oracle;
+    let cases = [
+        (Format::Markdown, "- r\r"),
+        (Format::Org, "- r\r"),
+        (Format::Org, "- r\rs"),
+        (Format::Typst, "- r\r"),
+        (Format::Typst, "- r\rs"),
+        (Format::Typst, " r\r"),
+        (Format::Org, "- r\u{85}s"),
+        (Format::Org, "- r\u{2028}s"),
+        (Format::Org, "- r\u{2029}s"),
+        (Format::Typst, "- r\u{85}s"),
+        (Format::Typst, "- r\u{2028}s"),
+        (Format::Typst, "- r\u{2029}s"),
+        (Format::Org, "- Alpha.\rBeta\n"),
+        (Format::Typst, "- Alpha.\rBeta\n"),
+    ];
+    for (format, input) in cases {
+        let cfg = FormatConfig {
+            format,
+            ..Default::default()
+        }
+        .without_safety_backstops();
+        let out = format_text(input, &cfg).unwrap_or_else(|e| panic!("{format:?} {e}"));
+        let again = format_text(&out, &cfg).unwrap();
+        assert_eq!(again, out, "{format:?}\n in={input:?}\n out={out:?}");
+        assert!(
+            oracle::matches(format, input, &out),
+            "{format:?}\n in={input:?}\n out={out:?}"
+        );
+        assert!(
+            !out.contains("\n\r")
+                && !out.contains("\n\u{85}")
+                && !out.contains("\n\u{2028}")
+                && !out.contains("\n\u{2029}"),
+            "{format:?}\n in={input:?}\n out={out:?}"
+        );
+    }
+}
+
 /// Fuzzer oracle class. `d'` is a name apostrophe, so the quote stays
 /// open. Breaking `!!` before `A` invents a word the render oracle
 /// rejects. The fragment stays one word.

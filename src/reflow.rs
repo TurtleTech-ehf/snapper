@@ -1694,8 +1694,17 @@ fn is_asciidoc_hard_break(s: &str) -> bool {
     body == " +" || body == "\t+"
 }
 
+/// True when `s` is only a line break.
+///
+/// `\n` is the usual break. A bare carriage return, a CRLF pair,
+/// U+0085, U+2028, and U+2029 are the same break. A newline in front
+/// of that structure is a blank line (`- r\rs`).
+fn is_only_line_break(s: &str) -> bool {
+    matches!(s, "\n" | "\r" | "\r\n" | "\u{85}" | "\u{2028}" | "\u{2029}")
+}
+
 fn suppress_prose_trailing_newline(s: &str) -> bool {
-    if s == "\n" || s.starts_with('}') || s.starts_with(']') || s.starts_with(')') {
+    if is_only_line_break(s) || s.starts_with('}') || s.starts_with(']') || s.starts_with(')') {
         return true;
     }
     if is_hard_break_structure(s) {
