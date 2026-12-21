@@ -319,6 +319,26 @@ fn markdown_trailing_separator_stays_in_the_paragraph() {
     }
 }
 
+/// Fuzzer idempotence class. One space before a newline sits inside the
+/// list item (`- n. P al. \n}`). The first pass keeps the space. The next
+/// parse trims a line ending, so the space has to go on the first pass.
+#[test]
+fn markdown_space_before_newline_in_a_list_is_idempotent() {
+    use snapper_fmt::oracle;
+    let input = "- n. P al. \n}";
+    let cfg = FormatConfig {
+        format: Format::Markdown,
+        ..Default::default()
+    }
+    .without_safety_backstops();
+    let out = format_text(input, &cfg).unwrap();
+    let again = format_text(&out, &cfg).unwrap();
+    assert_eq!(again, out, "in={input:?}\n out={out:?}\n again={again:?}");
+    assert_eq!(out, "- n.\n  P al.\n  }", "out={out:?}");
+    assert!(oracle::matches(Format::Markdown, input, &out));
+    assert!(out.lines().all(|line| !line.ends_with(' ')));
+}
+
 /// Fuzzer oracle class. `d'` is a name apostrophe, so the quote stays
 /// open. Breaking `!!` before `A` invents a word the render oracle
 /// rejects. The fragment stays one word.

@@ -393,11 +393,11 @@ fn reflow_prose(
         // A space at the end of a sentence becomes a line ending. The next
         // parse drops that space, so the first pass must not write it.
         // A mid-line TeX space is put back below when no newline follows.
-        let sentence = sentence.trim_end_matches([' ', '\t']);
+        let sentence = drop_space_before_newline(sentence.trim_end_matches([' ', '\t']));
         // A Typst comment or hash expression owns its newline. Wrapping
         // after it would be a new region on the next parse.
         let typst_closed = config.format == Format::Typst
-            && crate::parser::typst::typst_line_owns_its_newline(sentence);
+            && crate::parser::typst::typst_line_owns_its_newline(&sentence);
         if !typst_closed && (config.max_width > 0 || config.clause_breaks) {
             let layout = WrapLayout {
                 initial_column: if i == 0 { hanging } else { 0 },
@@ -405,7 +405,7 @@ fn reflow_prose(
                 subsequent_indent: hang.as_str(),
             };
             let wrapped = wrap_prose(
-                sentence,
+                &sentence,
                 config.max_width,
                 config.clause_breaks,
                 config.format,
@@ -417,9 +417,9 @@ fn reflow_prose(
                 output.push_str(&hang);
             }
             if hanging > 0 {
-                output.push_str(&hang_internal_newlines(sentence, &hang, config.format));
+                output.push_str(&hang_internal_newlines(&sentence, &hang, config.format));
             } else {
-                output.push_str(sentence);
+                output.push_str(&sentence);
             }
         }
         if i + 1 < nsent {
@@ -1692,6 +1692,26 @@ fn is_asciidoc_hard_break(s: &str) -> bool {
     let body = s.strip_suffix('\n').unwrap_or(s);
     let body = body.strip_suffix('\r').unwrap_or(body);
     body == " +" || body == "\t+"
+}
+
+/// Drop spaces and tabs that sit immediately before a newline.
+///
+/// The next parse trims a line ending, so the first pass must not write
+/// that space (`- n. P al. \n}`).
+fn drop_space_before_newline(sentence: &str) -> String {
+    if !sentence.contains('\n') {
+        return sentence.to_string();
+    }
+    let mut out = String::with_capacity(sentence.len());
+    let mut rest = sentence;
+    while let Some(at) = rest.find('\n') {
+        let (head, tail) = rest.split_at(at);
+        out.push_str(head.trim_end_matches([' ', '\t']));
+        out.push('\n');
+        rest = &tail[1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// True when `s` is only a line break.
