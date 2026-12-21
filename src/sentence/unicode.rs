@@ -4823,7 +4823,13 @@ fn merge_splits_inside_delimiters(segments: Vec<String>, tail: &str) -> Vec<Stri
         for segment in &tracked.0 {
             lengths.push(u32::try_from(segment.len()).expect("segment length fits u32"));
         }
-        let joined = tracked.0.concat();
+        // The tail joins the paragraph below, so reserve it here. A push on
+        // an exactly sized copy would grow it to twice its size.
+        let total: usize = lengths.iter().map(|len| *len as usize).sum();
+        let mut joined = String::with_capacity(total + tail.len());
+        for segment in &tracked.0 {
+            joined.push_str(segment);
+        }
         drop(tracked);
         #[cfg(test)]
         SEGMENT_VEC_DEAD_BEFORE_RESULT.with(|flag| {
@@ -4832,6 +4838,7 @@ fn merge_splits_inside_delimiters(segments: Vec<String>, tail: &str) -> Vec<Stri
         (joined, lengths)
     };
     if !tail.is_empty() {
+        full.reserve_exact(tail.len());
         full.push_str(tail);
     }
     let mut result: Vec<String> = Vec::with_capacity(lengths.len());
