@@ -81,3 +81,92 @@ test("an unavailable formatter leaves a working JavaScript reader", async t => {
   await page.waitForSelector('html[data-sembr-active-engine="js"]');
   assert.equal(await page.locator("p").innerText(), "One?\nTwo.");
 });
+
+// A page script that made the text holds on to its text node.
+const keep = "<script>window.kept = document.querySelector('p').lastChild;</script>";
+
+test("text updated by the page replaces all of its old sentences", async t => {
+  const page = await example(t, `<p><b>Nota.</b> Hola. Adiós.</p>${keep}`);
+  const p = page.locator("p");
+  const toggle = page.locator("button");
+  const write = value => page.evaluate(value => { window.kept.data = value; }, value);
+  assert.equal(await p.innerText(), "Nota.\nHola.\nAdiós.");
+  await write(" Hello. Goodbye. Thanks.");
+  assert.equal(await p.innerText(), "Nota.\nHello.\nGoodbye.\nThanks.");
+  await toggle.click();
+  await write(" Hallo. Danke.");
+  assert.equal(await p.innerText(), "Nota. Hallo. Danke.");
+  await toggle.click();
+  assert.equal(await p.innerText(), "Nota.\nHallo.\nDanke.");
+  await write("");
+  assert.equal(await p.innerText(), "Nota.");
+});
+
+test("text moved by the page takes its sentences along", async t => {
+  const page = await example(t, `<p>One. Two.</p>${keep}`);
+  const p = page.locator("p");
+  await page.evaluate(() => { window.kept.remove(); });
+  assert.equal(await p.textContent(), "");
+  assert.equal(await page.evaluate(() => window.kept.data), "One. Two.");
+  await page.evaluate(() => { document.querySelector("p").append(window.kept); });
+  assert.equal(await p.innerText(), "One.\nTwo.");
+
+  // A placeholder stands in for the text, for a while or only for a moment.
+  await page.evaluate(() => { document.querySelector("p").replaceChildren("Loading"); });
+  assert.equal(await p.innerText(), "Loading");
+  await page.evaluate(() => { document.querySelector("p").replaceChildren(window.kept); });
+  assert.equal(await p.innerText(), "One.\nTwo.");
+  await page.evaluate(() => {
+    const p = document.querySelector("p");
+    p.replaceChildren("Loading");
+    p.replaceChildren(window.kept);
+  });
+  assert.equal(await p.innerText(), "One.\nTwo.");
+  await page.evaluate(() => {
+    const p = document.querySelector("p");
+    const all = [...p.childNodes];
+    p.replaceChildren("Loading");
+    p.replaceChildren(...all);
+  });
+  assert.equal(await p.innerText(), "One.\nTwo.");
+
+  await page.evaluate(() => {
+    const next = document.createElement("b");
+    next.textContent = " Three.";
+    window.kept.after(next);
+  });
+  assert.equal(await p.innerText(), "One.\nTwo.\nThree.");
+  await page.evaluate(() => { window.kept.replaceWith("Four. Five."); });
+  assert.equal(await p.innerText(), "Four.\nFive.\nThree.");
+});
+
+test("scripts that go through the text of a page lose no sentence", async t => {
+  const page = await example(t, `<p>One. Two. Three.</p>${keep}`);
+  const p = page.locator("p");
+  await page.evaluate(() => { document.querySelector("p").normalize(); });
+  assert.equal(await p.innerText(), "One.\nTwo.\nThree.");
+
+  // Translators write into the text nodes that they find or replace them.
+  await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector("p"), NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode;
+      text.data = text.data.replace(/\w+/, "[$&]");
+    }
+  });
+  assert.equal(await p.innerText(), "[One].\n[Two].\n[Three].");
+  await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector("p"), NodeFilter.SHOW_TEXT);
+    const texts = [];
+    while (walker.nextNode()) texts.push(walker.currentNode);
+    for (const text of texts.filter(text => text.data.trim())) {
+      const font = document.createElement("font");
+      font.textContent = `(${text.data})`;
+      text.replaceWith(font);
+    }
+  });
+  assert.equal(await p.innerText(), "([One].)\n([Two].)\n([Three].)");
+
+  await page.evaluate(() => { window.kept.data = "New. Text."; });
+  assert.equal(await p.innerText(), "New.\nText.");
+});
