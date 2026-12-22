@@ -22,6 +22,8 @@ mod code_block_format;
 mod code_block_reflow;
 #[path = "code_span_nested_backticks.rs"]
 mod code_span_nested_backticks;
+#[path = "free_standing_marker.rs"]
+mod free_standing_marker;
 #[path = "init_hook.rs"]
 mod init_hook;
 #[path = "latex_enumerate_hang.rs"]

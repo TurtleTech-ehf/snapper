@@ -3479,8 +3479,8 @@ impl SentenceSplitter for UnicodeSentenceSplitter {
         };
         drop(raw_segments);
         drop(protected);
-        // Reattach while trailing newlines are still on the segments.
-        // A `*` after a line break is a bullet, not a closer torn off `.`.
+        // Reattach while the segments still carry their blanks. A `*` after
+        // one is a marker of its own, not a closer torn off `.`.
         let merged = reattach_leading_closer_runs(merged);
         let restored = restore_inline_tokens(merged, &placeholders);
         self.split_markup_sentences(restored)
@@ -4018,21 +4018,23 @@ fn piece_starts_sentence_after_ticks(piece: &str) -> bool {
     rest.len() < piece.len() && rest.starts_with(|c: char| c.is_uppercase())
 }
 
-/// A segment that begins with `*`, `_`, `~`, or backticks and then
-/// whitespace is a closer that belongs on the previous sentence.
-/// A closer after a line break is a bullet (`* item`) and stays put.
+/// Give a closer that was torn off its sentence back to it.
+///
+/// A segment right behind the previous one that begins with `*`, `_`,
+/// `~`, or backticks and then whitespace closes that sentence
+/// (`It works.** Next`). A run with a blank or a line break before it
+/// (`2 s. ~ 5`, `* item`) stands alone and keeps the blank.
 pub(crate) fn reattach_leading_closer_runs(segments: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(segments.len());
-    let mut prev_broke = false;
+    let mut after_blank = false;
     for seg in segments {
-        let broke = seg.trim_end_matches([' ', '\t']).ends_with('\n');
-        let line_before = prev_broke || seg.trim_start_matches([' ', '\t']).starts_with('\n');
+        let attached = !after_blank && !seg.starts_with(char::is_whitespace);
+        after_blank = seg.ends_with(char::is_whitespace);
         let trimmed = seg.trim();
-        prev_broke = broke || (trimmed.is_empty() && seg.contains('\n'));
         if trimmed.is_empty() {
             continue;
         }
-        if !line_before
+        if attached
             && let Some((run, rest)) = leading_closer_run(trimmed)
             && let Some(prev) = out.last_mut()
         {

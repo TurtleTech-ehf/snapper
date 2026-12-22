@@ -275,7 +275,7 @@ impl SentenceSplitter for NeuralSentenceSplitter {
                 .filter(|s| !s.trim().is_empty())
                 .collect()
         };
-        // Same newline rule as the Unicode path: a line-leading `*` is a bullet.
+        // Same rule as the Unicode path: a `*` after a blank is not a closer.
         let raw = crate::sentence::unicode::reattach_leading_closer_runs(raw);
 
         let restored = restore_inline_tokens(raw, &placeholders);
