@@ -531,6 +531,68 @@ fn starts_block(row: &str) -> bool {
             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// One entry of a code body as the render check compares it.
+#[derive(Debug, PartialEq, Eq)]
+enum CodeToken<'a> {
+    /// A source line the comment pass has to copy.
+    Line(&'a str),
+    /// A run of line comments under one indent and marker.
+    Comment {
+        indent: &'a str,
+        marker: &'a str,
+        words: Vec<&'a str>,
+    },
+}
+
+/// True when `output` differs from `original` only in where the words of a
+/// line comment break. Everything the configured `line_comment` marker does
+/// not open is code, whatever character it starts with.
+pub(crate) fn only_comment_breaks_moved(original: &str, output: &str, cfg: &CodeLang) -> bool {
+    code_tokens(original, cfg) == code_tokens(output, cfg)
+}
+
+fn code_tokens<'a>(body: &'a str, cfg: &CodeLang) -> Vec<CodeToken<'a>> {
+    let mut tokens: Vec<CodeToken<'a>> = Vec::new();
+    let mut frozen = false;
+    for line in crate::parser::iter_lines(body) {
+        let pragma = check_pragma_for(line.text, cfg);
+        if let Some(on) = pragma {
+            frozen = !on;
+        }
+        let comment = cfg
+            .line_comment
+            .as_deref()
+            .filter(|_| !frozen && pragma.is_none())
+            .and_then(|marker| strip_line_comment(line.text, marker));
+        let Some((indent, marker, text)) = comment else {
+            tokens.push(CodeToken::Line(&body[line.start..line.end]));
+            continue;
+        };
+        let mut words: Vec<&str> = text.split_whitespace().collect();
+        // An empty comment line separates two paragraphs, so it neither
+        // continues a run nor lets one continue across it.
+        if let Some(CodeToken::Comment {
+            indent: run_indent,
+            marker: run_marker,
+            words: run,
+        }) = tokens.last_mut()
+            && *run_indent == indent
+            && *run_marker == marker
+            && !run.is_empty()
+            && !words.is_empty()
+        {
+            run.append(&mut words);
+        } else {
+            tokens.push(CodeToken::Comment {
+                indent,
+                marker,
+                words,
+            });
+        }
+    }
+    tokens
+}
+
 /// Pipe `body` through the formatter `argv` via stdin/stdout.
 /// Returns the formatter's stdout on success. Returns `Err(message)` on
 /// any failure mode (binary missing, non-zero exit, timeout, I/O); the
@@ -817,6 +879,38 @@ mod tests {
             let body = format!("{marker} snapper:off\n// One. Two.\n{marker} snapper:on\n");
             assert_eq!(settled(&body, &rust_cfg()), body);
         }
+    }
+
+    #[test]
+    fn render_check_accepts_moved_comment_breaks_and_nothing_else() {
+        let c = rust_cfg();
+        let moved = |a: &str, b: &str| only_comment_breaks_moved(a, b, &c);
+        assert!(moved(
+            "  // One. Two.\nint x;\n",
+            "  // One.\n  // Two.\nint x;\n"
+        ));
+        for (original, output) in [
+            ("// One. Two.\n", "// One.\n"),
+            ("// One. Two.\n", "// One.\n/// Two.\n"),
+            ("// One.\n//\n// Two.\n", "// One. Two.\n"),
+            ("#include <a.h>\n", "#include <b.h>\n"),
+            ("*ptr = 1;\n", "*ptr = 2;\n"),
+            ("* ptr = 1;\nint x;\n", "int x;\n"),
+            ("--i;\n", "--j;\n"),
+            (";stmt();\n", ";\n"),
+            ("/* */ int x = 1;\n", "/*\n*/\n"),
+            (
+                "// snapper:off\n// One. Two.\n",
+                "// snapper:off\n// One.\n// Two.\n",
+            ),
+        ] {
+            assert!(!moved(original, output), "{original:?} -> {output:?}");
+        }
+        assert!(only_comment_breaks_moved(
+            "% One. Two.\nx = 1;\n",
+            "% One.\n% Two.\nx = 1;\n",
+            &marker_cfg("%")
+        ));
     }
 
     #[test]

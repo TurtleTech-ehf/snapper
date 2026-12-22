@@ -12,17 +12,23 @@
 //! trailing terminator from each tree before it compares. A newline
 //! inside another structure token (a heading, a section) is not a
 //! terminator, and neither is a blank line. Code headers and footers
-//! must be identical. Code bodies may change only in comment lines.
+//! must be identical. A code body may change only in where the words of a
+//! line comment break, and only for a language whose `[code.<lang>]` entry
+//! names the comment marker.
 //! Prose may only move inter-word whitespace. A line-start construct on
 //! an output token must be the construct that token opened in the source.
 //! Markdown also compares
 //! pulldown-cmark HTML (including `<pre>` contents unless the only
 //! delta is a comment reflow already allowed by the code-byte check).
 
+use crate::config::CodeLang;
 use crate::format::Format;
 use crate::parser::{Region, parser_for_format, parser_for_format_config};
 
 /// True when `output` is a render-safe reflow of `original`.
+///
+/// No configuration means no comment markers, so every code body has to come
+/// back byte for byte.
 pub fn matches(format: Format, original: &str, output: &str) -> bool {
     matches_ex(format, original, output, false, None)
 }
@@ -31,7 +37,8 @@ pub fn matches(format: Format, original: &str, output: &str) -> bool {
 /// replace a code body. Comment-only reflow does not need it.
 ///
 /// `config` supplies `[latex]` extras so the oracle parses with the same
-/// region kinds as `format_once`. `None` keeps the built-in lists.
+/// region kinds as `format_once`, and the `[code.<lang>]` comment markers.
+/// `None` keeps the built-in lists and accepts no change to a code body.
 pub fn matches_ex(
     format: Format,
     original: &str,
@@ -106,7 +113,10 @@ fn structure_tree_ok(
                 if la != lb || ha != hb || fa != fb {
                     return false;
                 }
-                if !allow_code_body_rewrite && !code_body_ok(ba, bb) {
+                let markers = la
+                    .as_deref()
+                    .and_then(|lang| config.and_then(|c| c.code.get(lang)));
+                if !allow_code_body_rewrite && !code_body_ok(ba, bb, markers) {
                     return false;
                 }
             }
@@ -220,27 +230,15 @@ fn coalesce_hang_items(regions: &[Region]) -> Vec<Region> {
     out
 }
 
-/// Code bodies stay slices except rewritten comment lines.
-fn code_body_ok(original: &str, output: &str) -> bool {
-    if original == output {
-        return true;
-    }
-    non_comment_lines(original) == non_comment_lines(output)
-}
-
-fn non_comment_lines(body: &str) -> Vec<&str> {
-    body.lines().filter(|l| !looks_like_comment(l)).collect()
-}
-
-fn looks_like_comment(line: &str) -> bool {
-    let t = line.trim_start();
-    t.starts_with("//")
-        || t.starts_with('#')
-        || t.starts_with("--")
-        || t.starts_with(';')
-        || t.starts_with("/*")
-        || t.starts_with('*')
-        || t.starts_with("*/")
+/// Code bodies stay slices except for the breaks inside line comments.
+///
+/// `#`, `;`, `--` and `*` open a comment in one language and an attribute, a
+/// statement, an operator or a pointer write in the next, so only the marker
+/// configured for this block's language counts.
+fn code_body_ok(original: &str, output: &str, markers: Option<&CodeLang>) -> bool {
+    original == output
+        || markers
+            .is_some_and(|cfg| crate::code_block::only_comment_breaks_moved(original, output, cfg))
 }
 
 fn md_html_ok(original: &str, output: &str) -> bool {
@@ -522,6 +520,39 @@ mod tests {
             !matches(Format::Markdown, "", "\n"),
             "an empty file and a blank line are not the same document"
         );
+    }
+
+    #[test]
+    fn code_body_changes_only_where_a_configured_comment_breaks() {
+        let cfg = crate::FormatConfig {
+            format: Format::Markdown,
+            code: std::collections::HashMap::from([(
+                "c".to_string(),
+                CodeLang {
+                    line_comment: Some("//".to_string()),
+                    ..Default::default()
+                },
+            )]),
+            ..Default::default()
+        };
+        let block = |body: &str| format!("```c\n{body}\n```\n");
+        let source = block("// One. Two.\nint x;");
+        let split = block("// One.\n// Two.\nint x;");
+        let accepts = |a: &str, b: &str| matches_ex(Format::Markdown, a, b, false, Some(&cfg));
+        assert!(accepts(&source, &split));
+        assert!(
+            !matches(Format::Markdown, &source, &split),
+            "no entry names a comment marker, so the body is all code"
+        );
+        for (a, b) in [
+            ("#include <stdio.h>", "#include <stdlib.h>"),
+            ("*ptr = 1;", "*ptr = 2;"),
+            ("--i;", "--j;"),
+            (";stmt();", ";other();"),
+        ] {
+            assert!(!accepts(&block(a), &block(b)), "{a} -> {b}");
+            assert!(!accepts(&block(&format!("{a}\nint x;")), &block("int x;")));
+        }
     }
 
     #[test]
