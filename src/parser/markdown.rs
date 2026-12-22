@@ -879,6 +879,9 @@ fn md_leaf_rest(line: &str) -> Option<&str> {
 /// (`ENABLE_DEFINITION_LIST`): 0–3 spaces, `:`, then following spaces.
 /// Five or more spaces after `:` keep only one (same padding rule as
 /// list markers). Hang width is the whole marker, including the colon.
+///
+/// Pandoc also takes `~`, and only with a blank behind it. `~5 GB` and
+/// `~~strike~~` are text.
 pub(crate) fn md_definition_list_marker_len(line: &str) -> Option<usize> {
     // `:::` is a pandoc div fence. One colon plus zero spaces would
     // otherwise mark it, and the line above would become a title.
@@ -887,14 +890,11 @@ pub(crate) fn md_definition_list_marker_len(line: &str) -> Option<usize> {
     }
     let rest = md_leaf_rest(line)?;
     let indent = line.len() - rest.len();
-    // pulldown `:` plus compact leftover `~` (Pandoc / extra DL marker).
-    // `~~` is GFM strike, not a definition.
-    let after = if let Some(a) = rest.strip_prefix(':') {
-        a
-    } else if rest.starts_with("~~") {
-        return None;
-    } else {
-        rest.strip_prefix('~')?
+    let after = match rest.strip_prefix(':') {
+        Some(after) => after,
+        None => rest
+            .strip_prefix('~')
+            .filter(|after| after.is_empty() || after.starts_with([' ', '\t']))?,
     };
     let spaces = after.bytes().take_while(|&b| b == b' ').count();
     let consumed = if spaces >= 5 { 1 } else { spaces };
@@ -8531,7 +8531,10 @@ mod tests {
         assert_eq!(md_definition_list_marker_len("~ This is"), Some(2));
         assert_eq!(md_definition_list_marker_len("  ~ def"), Some(4));
         assert_eq!(md_definition_list_marker_len("~"), Some(1));
+        assert_eq!(md_definition_list_marker_len("~\tdef"), Some(1));
+        assert_eq!(md_definition_list_marker_len("~5 GB free."), None);
         assert_eq!(md_definition_list_marker_len("~~strike"), None);
+        assert_eq!(md_definition_list_marker_len(":def"), Some(1));
         assert_eq!(md_definition_list_marker_len("    : def"), None);
         assert_eq!(md_definition_list_marker_len("Term"), None);
         assert_eq!(md_definition_list_marker_len("[foo]: /url"), None);

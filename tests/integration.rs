@@ -132,6 +132,8 @@ mod md_ref_link_interior_punct;
 mod md_shortcut_ref_label;
 #[path = "md_spanning_lrd_title.rs"]
 mod md_spanning_lrd_title;
+#[path = "md_tilde_prose.rs"]
+mod md_tilde_prose;
 #[path = "md_unclosed_double_backtick.rs"]
 mod md_unclosed_double_backtick;
 #[path = "md_yaml_front_matter.rs"]
@@ -310,6 +312,8 @@ mod same_line_lowercase_proper_noun;
 mod sentence_delim_props;
 #[path = "snapper_19jf.rs"]
 mod snapper_19jf;
+#[path = "support.rs"]
+mod support;
 #[path = "typst_format.rs"]
 mod typst_format;
 #[cfg(all(feature = "wasm", feature = "cli"))]
