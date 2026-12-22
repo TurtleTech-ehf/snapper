@@ -497,23 +497,13 @@ fn normalized_ignore_pattern(pattern: &str) -> std::borrow::Cow<'_, str> {
 
 /// Path of `path` relative to `root`, after joining a relative `path` onto `cwd`.
 ///
-/// `.` and `..` are collapsed without reading the filesystem. `None` means
+/// Both are resolved the way the kernel opens them, so a path through a
+/// symlink still matches the rule for the file it reaches. `None` means
 /// `path` is `root` itself or lives outside it.
 pub(crate) fn path_relative_to_config(root: &Path, cwd: &Path, path: &Path) -> Option<String> {
-    let absolute = if path.is_absolute() {
-        normalize_lex(path)
-    } else {
-        normalize_lex(&cwd.join(path))
-    };
-    let root = if root.is_absolute() {
-        normalize_lex(root)
-    } else {
-        normalize_lex(&cwd.join(root))
-    };
-    // A symlink and its target are the same file. Compare the canonical
-    // paths when they exist so an absolute path through a link still matches.
-    let absolute = canonicalize_existing(&absolute);
-    let root = canonicalize_existing(&root);
+    // `join` keeps an absolute path as it is.
+    let absolute = resolve_existing(&cwd.join(path));
+    let root = resolve_existing(&cwd.join(root));
     let rel = absolute.strip_prefix(&root).ok()?;
     if rel.as_os_str().is_empty() {
         return None;
@@ -523,42 +513,29 @@ pub(crate) fn path_relative_to_config(root: &Path, cwd: &Path, path: &Path) -> O
     if text.is_empty() { None } else { Some(text) }
 }
 
-fn canonicalize_existing(path: &Path) -> PathBuf {
-    if let Ok(canonical) = path.canonicalize() {
-        return canonical;
-    }
-    let mut cur = path.to_path_buf();
-    let mut tail = Vec::new();
-    while !cur.as_os_str().is_empty() && !cur.exists() {
-        let Some(name) = cur.file_name().map(|name| name.to_os_string()) else {
-            break;
-        };
-        tail.push(name);
-        if !cur.pop() {
-            break;
-        }
-    }
-    if let Ok(canonical) = cur.canonicalize() {
-        let mut out = canonical;
-        for name in tail.into_iter().rev() {
-            out.push(name);
-        }
-        return out;
-    }
-    path.to_path_buf()
-}
-
-fn normalize_lex(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
+/// Canonicalize the longest prefix of `path` that exists and append the rest.
+///
+/// `..` after a symlink leaves the directory the link points at, not the one
+/// that holds the link. Only in the part that does not exist, where there is
+/// no link to follow, is `..` taken off by name.
+fn resolve_existing(path: &Path) -> PathBuf {
+    let parts: Vec<Component> = path.components().collect();
+    let (mut out, resolved) = (1..=parts.len())
+        .rev()
+        .find_map(|n| {
+            let prefix: PathBuf = parts[..n].iter().collect();
+            prefix.canonicalize().ok().map(|prefix| (prefix, n))
+        })
+        .unwrap_or_default();
+    for part in &parts[resolved..] {
+        match part {
             Component::CurDir => {}
             Component::ParentDir => {
                 if !out.pop() && !out.has_root() {
                     out.push("..");
                 }
             }
-            other => out.push(other.as_os_str()),
+            other => out.push(other),
         }
     }
     out
@@ -726,6 +703,32 @@ mod tests {
         assert_eq!(via_link.as_deref(), Some("docs/note.md"));
         let via_real = path_relative_to_config(&link, dir.path(), &real.join("docs/note.md"));
         assert_eq!(via_real.as_deref(), Some("docs/note.md"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parent_dir_after_a_symlink_leaves_the_link_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(repo.join("nested/deep")).unwrap();
+        std::fs::write(repo.join("nested/a.md"), "x").unwrap();
+        std::os::unix::fs::symlink(repo.join("nested/deep"), repo.join("sub")).unwrap();
+        for path in [
+            repo.join("sub/../a.md"),
+            PathBuf::from("repo/sub/../a.md"),
+            repo.join("sub/../a.md/"),
+        ] {
+            let rel = path_relative_to_config(&repo, dir.path(), &path);
+            assert_eq!(rel.as_deref(), Some("nested/a.md"), "{}", path.display());
+        }
+        // The file does not exist yet, the directory it goes to does.
+        let rel = path_relative_to_config(&repo, dir.path(), &repo.join("sub/../new/./b.md"));
+        assert_eq!(rel.as_deref(), Some("nested/new/b.md"));
+        let mut config =
+            ProjectConfig::parse("[[path]]\nglob = \"nested/a.md\"\nignore = true\n").unwrap();
+        config.root = Some(repo.clone());
+        assert!(config.path_ignored(&repo.join("sub/../a.md")));
+        assert!(!config.path_ignored(&repo.join("a.md")));
     }
 
     #[test]
