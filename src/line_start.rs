@@ -804,8 +804,8 @@ mod tests {
 
     #[test]
     fn preserved_rejects_a_new_column0_footnote() {
-        let source = "works well [fn:: now managed by chezmoi] today.\n";
-        let broken = "works well\n[fn:: now managed by chezmoi] today.\n";
+        let source = "works well [fn:: now managed by hand] today.\n";
+        let broken = "works well\n[fn:: now managed by hand] today.\n";
         assert!(line_starts_preserved(Format::Org, source, source));
         assert!(!line_starts_preserved(Format::Org, source, broken));
     }
