@@ -1,3 +1,9 @@
+//! Prints the command-line reference as Markdown:
+//!
+//! ```sh
+//! cargo run --example gen-docs > docs/source/cli-reference.md
+//! ```
+
 use clap::CommandFactory;
 use snapper_fmt::cli::Cli;
 

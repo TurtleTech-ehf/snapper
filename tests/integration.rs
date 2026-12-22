@@ -316,6 +316,8 @@ mod same_line_lowercase_proper_noun;
 mod sentence_block_openers;
 #[path = "sentence_delim_props.rs"]
 mod sentence_delim_props;
+#[path = "shipped_binaries.rs"]
+mod shipped_binaries;
 #[path = "snapper_19jf.rs"]
 mod snapper_19jf;
 #[path = "support.rs"]
