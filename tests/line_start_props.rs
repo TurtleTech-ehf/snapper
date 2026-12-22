@@ -6,6 +6,7 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config, FileFailurePersistence, RngSeed};
 use snapper_fmt::format::Format;
 use snapper_fmt::line_start::{aligned_token_text, line_starts_preserved};
+use snapper_fmt::oracle;
 use snapper_fmt::{FormatConfig, format_text};
 
 const PLAIN: &[&str] = &["alpha", "beta", "gamma", "delta.", "end."];
@@ -257,5 +258,65 @@ proptest! {
     ) {
         let words = pool(ORG);
         prop_assert_eq!(check(Format::Plaintext, &paragraph(&words, &idxs), width), Ok(()));
+    }
+}
+
+/// A paragraph whose first line is one marker word must stay idempotent.
+///
+/// Typst and AsciiDoc read `-` plus a following word as a list. The
+/// other marker words are the same class. Width 0, a normal wrap, and
+/// clause breaks all have to keep the source tokens.
+#[test]
+fn lone_marker_first_line_stays_prose() {
+    const MARKERS: &[&str] = &["-", "%", "+", "1.", "#", "="];
+    const FORMATS: &[Format] = &[
+        Format::Plaintext,
+        Format::Markdown,
+        Format::Org,
+        Format::Latex,
+        Format::Rst,
+        Format::Typst,
+        Format::AsciiDoc,
+    ];
+    let bodies = ["word", "%", "hello, there"];
+    for format in FORMATS {
+        for marker in MARKERS {
+            for body in bodies {
+                for width in [0usize, 40, 80] {
+                    for clause_breaks in [false, true] {
+                        let input = format!("{marker}\n{body}\n");
+                        let cfg = FormatConfig {
+                            format: *format,
+                            max_width: width,
+                            clause_breaks,
+                            ..Default::default()
+                        }
+                        .without_safety_backstops();
+                        let out = format_text(&input, &cfg).unwrap_or_else(|err| {
+                            panic!("format {format:?} w={width} clause={clause_breaks} {input:?}: {err}")
+                        });
+                        let again = format_text(&out, &cfg)
+                            .unwrap_or_else(|err| panic!("second {format:?} {input:?}: {err}"));
+                        assert_eq!(
+                            again, out,
+                            "idempotence format={format:?} w={width} clause={clause_breaks}\n in={input:?}\n out={out:?}"
+                        );
+                        assert!(
+                            oracle::matches(*format, &input, &out),
+                            "oracle format={format:?} w={width} clause={clause_breaks}\n in={input:?}\n out={out:?}"
+                        );
+                        assert_eq!(
+                            aligned_token_text(*format, &input),
+                            aligned_token_text(*format, &out),
+                            "tokens format={format:?} w={width} clause={clause_breaks}\n in={input:?}\n out={out:?}"
+                        );
+                        assert!(
+                            line_starts_preserved(*format, &input, &out),
+                            "line start format={format:?}\n in={input:?}\n out={out:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

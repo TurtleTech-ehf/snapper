@@ -1133,6 +1133,9 @@ msgstr ""
 msgid "Typst equals headings join the prior clause after a period."
 msgstr ""
 
+msgid "A Typst marker keeps its line when the next word would open a block."
+msgstr ""
+
 #: ../../source/reference/formats.rst:472
 msgid "Math ``$E = m c^2$``"
 msgstr ""
@@ -1281,6 +1284,9 @@ msgstr ""
 msgid "Admonition labels such as NOTE stay inside the paragraph above them."
 msgstr ""
 
+msgid "AsciiDoc splits a marker off when the joined line would open a block and the marker alone does not."
+msgstr ""
+
 #: ../../source/reference/formats.rst:575
 msgid ""
 "Extensions: ``.adoc``, ``.asciidoc``. A path with one of those extensions is "
@@ -1339,6 +1345,22 @@ msgstr ""
 msgid ""
 "Apostrophes in contractions (``don't``, ``it's``) are not treated as "
 "dialogue openers."
+msgstr ""
+
+msgid ""
+"After d, o, or l, a quote stays an apostrophe when another quote follows "
+"within 8192 bytes. "
+"A run of whitespace counts as one byte. "
+"A wrap does not move that limit. "
+"A window that ends on an apostrophe stays open. "
+"An apostrophe in the last 21 bytes of the window stays open. "
+"The quote closes when no other quote follows and the window reaches the end "
+"of the text. "
+"A window that the limit cut keeps the apostrophe. "
+"A blank line does not end that window. "
+"A contraction closes only when no later quote sits in the window. "
+"Examples are don't and it's. "
+"A bare n't closes when the current sentence has no closer."
 msgstr ""
 
 #: ../../source/reference/formats.rst:610

@@ -117,7 +117,21 @@ pub(crate) fn region_rewrites(
                 if sr.line_preserving {
                     continue;
                 }
-                let replacement = reflow_prose(text, idx, &regions, splitter, config);
+                let mut replacement = reflow_prose(text, idx, &regions, splitter, config);
+                // A mid-line `%` is a LaTeX comment. The prose span stops
+                // before that byte. A newline here makes the comment a
+                // line-start construct the source did not have.
+                if config.format == Format::Latex
+                    && source.as_bytes().get(span.end) == Some(&b'%')
+                    && (span.end == 0 || !matches!(source.as_bytes()[span.end - 1], b'\n' | b'\r'))
+                    && replacement.ends_with('\n')
+                    && !source[span.start..span.end].ends_with(['\n', '\r'])
+                {
+                    replacement.pop();
+                    if replacement.ends_with('\r') {
+                        replacement.pop();
+                    }
+                }
                 if source.get(span.start..span.end) != Some(replacement.as_str()) {
                     rewrites.push((span.start, span.end, replacement));
                 }
@@ -250,6 +264,86 @@ fn reflow_one(
     output
 }
 
+/// Text after this paragraph, for the quote probe only.
+///
+/// A paragraph with no apostrophe does not ask. The copy stops at the
+/// first quote or at the raw cap, so a closer past a blank line is visible
+/// and a long document is not copied once per paragraph.
+fn quote_tail_after(text: &str, regions: &[Region], idx: usize) -> String {
+    if !tail_can_change_the_split(text) {
+        return String::new();
+    }
+    let mut tail = String::new();
+    for region in regions.iter().skip(idx + 1) {
+        let stop = match region {
+            Region::Prose(text) | Region::Structure(text) | Region::BlankLines(text) => {
+                append_until_quote(&mut tail, text)
+            }
+            Region::Code {
+                header,
+                body,
+                footer,
+                ..
+            } => {
+                append_until_quote(&mut tail, header)
+                    || append_until_quote(&mut tail, body)
+                    || append_until_quote(&mut tail, footer)
+            }
+        };
+        if stop {
+            break;
+        }
+    }
+    tail
+}
+
+/// True when the text after this paragraph can change how it splits.
+///
+/// The probe reads the tail for a closer. A paragraph whose last
+/// non-space byte is a `'` after an ASCII byte that is not a letter, a
+/// digit, `'` or a backslash ends on a quote event in every window, so a
+/// closer past the blank line adds nothing. A backtick keeps the tail, as
+/// the closer count of the paragraph reads it. Skipping the copy means a
+/// document of short closed quotations pays no allocation per paragraph.
+fn tail_can_change_the_split(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if !bytes.contains(&b'\'') {
+        return false;
+    }
+    if bytes.contains(&b'`') {
+        return true;
+    }
+    let trimmed = text.trim_end().as_bytes();
+    let [.., before, b'\''] = trimmed else {
+        return true;
+    };
+    !(before.is_ascii() && !before.is_ascii_alphanumeric() && *before != b'\'' && *before != b'\\')
+}
+
+fn append_until_quote(tail: &mut String, piece: &str) -> bool {
+    let room = crate::sentence::unicode::LOOKAHEAD_RAW_MAX.saturating_sub(tail.len());
+    if room == 0 {
+        return true;
+    }
+    let bytes = piece.as_bytes();
+    let scan = bytes.len().min(room);
+    if let Some(at) = bytes[..scan].iter().position(|byte| *byte == b'\'') {
+        let end = at + 1;
+        tail.push_str(&piece[..end]);
+        return true;
+    }
+    if piece.len() <= room && piece.is_char_boundary(piece.len()) {
+        tail.push_str(piece);
+        return false;
+    }
+    let mut end = room.min(piece.len());
+    while end > 0 && !piece.is_char_boundary(end) {
+        end -= 1;
+    }
+    tail.push_str(&piece[..end]);
+    true
+}
+
 fn reflow_prose(
     text: &str,
     idx: usize,
@@ -263,7 +357,8 @@ fn reflow_prose(
         _ => String::new(),
     };
     let hanging = hang.chars().count();
-    let mut sentences = splitter.split(text);
+    let tail = quote_tail_after(text, regions, idx);
+    let mut sentences = splitter.split_with_tail(text, &tail);
     if config.format == Format::Markdown {
         if hanging > 0 {
             glue_md_same_line_ol_opener(&mut sentences, text);
@@ -287,15 +382,27 @@ fn reflow_prose(
         // link with the words before it.
         glue_org_trailing_bracket_link(&mut sentences);
     }
+    if hang.is_empty() {
+        split_lone_marker_first_word(&mut sentences, config.format);
+    }
     // A later sentence whose first emitted line would open a block stays
     // on the previous sentence. Width 0 never calls skip-cut.
     glue_column0_hazard_sentences(&mut sentences, config.format, &hang);
+    if config.format == Format::Rst {
+        // `in. 3)` is one line. A sentence break would put `3)` at
+        // column 0, and that column is an enumerator.
+        glue_inline_rst_enumerator(&mut sentences, text);
+    }
     let nsent = sentences.len();
     for (i, sentence) in sentences.iter().enumerate() {
+        // A space at the end of a sentence becomes a line ending. The next
+        // parse drops that space, so the first pass must not write it.
+        // A mid-line TeX space is put back below when no newline follows.
+        let sentence = drop_space_before_newline(sentence.trim_end_matches([' ', '\t']));
         // A Typst comment or hash expression owns its newline. Wrapping
         // after it would be a new region on the next parse.
         let typst_closed = config.format == Format::Typst
-            && crate::parser::typst::typst_line_owns_its_newline(sentence);
+            && crate::parser::typst::typst_line_owns_its_newline(&sentence);
         if !typst_closed && (config.max_width > 0 || config.clause_breaks) {
             let layout = WrapLayout {
                 initial_column: if i == 0 { hanging } else { 0 },
@@ -303,7 +410,7 @@ fn reflow_prose(
                 subsequent_indent: hang.as_str(),
             };
             let wrapped = wrap_prose(
-                sentence,
+                &sentence,
                 config.max_width,
                 config.clause_breaks,
                 config.format,
@@ -315,9 +422,9 @@ fn reflow_prose(
                 output.push_str(&hang);
             }
             if hanging > 0 {
-                output.push_str(&hang_internal_newlines(sentence, &hang, config.format));
+                output.push_str(&hang_internal_newlines(&sentence, &hang, config.format));
             } else {
-                output.push_str(sentence);
+                output.push_str(&sentence);
             }
         }
         if i + 1 < nsent {
@@ -325,18 +432,6 @@ fn reflow_prose(
         }
     }
     if !sentences.is_empty() {
-        // Splitter trims; keep a mid-line TeX ` % comment` space (not newlines).
-        if text.ends_with([' ', '\t']) && !output.ends_with(char::is_whitespace) {
-            let trail: String = text
-                .chars()
-                .rev()
-                .take_while(|c| *c == ' ' || *c == '\t')
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect();
-            output.push_str(&trail);
-        }
         // No forced paragraph break before inline islands (math/code) or
         // tight punctuation structures — those continue the same line.
         let suppress = match regions.get(idx + 1) {
@@ -356,6 +451,26 @@ fn reflow_prose(
             }
             _ => false,
         };
+        // The splitter drops a trailing space. Put it back when the next
+        // bytes are a LaTeX comment on this line (`word %`). A following
+        // newline would make the space a line ending, and the next parse
+        // would drop it (`- Alpha. Beta `).
+        let restore_tex_space = matches!(
+            regions.get(idx + 1),
+            Some(Region::Structure(s))
+                if s.trim_start().starts_with('%') && text.ends_with([' ', '\t'])
+        );
+        if restore_tex_space && !output.ends_with(char::is_whitespace) {
+            let trail: String = text
+                .chars()
+                .rev()
+                .take_while(|c| *c == ' ' || *c == '\t')
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            output.push_str(&trail);
+        }
         if !suppress {
             output.push('\n');
         }
@@ -435,6 +550,23 @@ fn wrap_prose(
         return break_at_clause_punct(sentence, format, layout).join("\n");
     }
     wrap_atomic_words(sentence, max_width, clause_breaks, format, layout).join("\n")
+}
+
+/// The sentence with each newline read as a space, when that shows a span.
+///
+/// A newline that stays inside one sentence hides an Org emphasis span,
+/// because the span pattern cannot cross it. The wrap then writes a
+/// space, and the next call sees the span. The two calls disagree on
+/// the words. A sentence whose spans do not change keeps its bytes, so
+/// a strike whose closer has no border is left alone.
+fn newlines_as_spaces(text: &str, format: Format) -> Option<String> {
+    if format != Format::Org || !text.contains('\n') {
+        return None;
+    }
+    let flat = text.replace('\n', " ");
+    let same = atomic_inline_spans_in_format(&flat, Some(format))
+        == atomic_inline_spans_in_format(text, Some(format));
+    (!same).then_some(flat)
 }
 
 /// Whitespace words with links, images, inline code, autolinks, math, and
@@ -753,6 +885,56 @@ fn displayed_first_word<'a>(
     }
 }
 
+/// True when the line formed by `words` opens a block.
+///
+/// A letter, digit, or apostrophe cannot grow into a block start when
+/// later words are joined with spaces, so that line does not build the
+/// whole tail. Shape `e` is `'d'A ` repeated; joining every suffix is
+/// quadratic. An alphabetic enumerator is the exception: `a.` alone is
+/// prose, and `a. Item` is an RST enumerator, so the next word is enough.
+/// A marker (`-`, `[`, `#`, `\`) still joins, because the rest of the
+/// line can open or close the construct.
+fn joined_opens_block(words: &[&str], format: Format) -> bool {
+    if format == Format::Plaintext || words.is_empty() {
+        return false;
+    }
+    let first = words[0];
+    let opened = line_opens_block(format, first);
+    if words.len() == 1 {
+        return opened;
+    }
+    if follower_can_arm_enumerator(first) {
+        let probe = format!("{first} {}", words[1]);
+        return line_opens_block(format, &probe);
+    }
+    if !later_words_can_change_block(first) {
+        return opened;
+    }
+    let candidate = words.join(" ");
+    line_opens_block(format, &candidate)
+}
+
+/// `a.` and `iv.` become RST enumerators only once a word follows.
+fn follower_can_arm_enumerator(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let Some((&last, head)) = bytes.split_last() else {
+        return false;
+    };
+    if last != b'.' && last != b')' {
+        return false;
+    }
+    let head = head.strip_prefix(b"(").unwrap_or(head);
+    !head.is_empty() && head.iter().all(|byte| byte.is_ascii_alphabetic())
+}
+
+/// Later words change a block decision only for a marker-like first byte.
+fn later_words_can_change_block(first: &str) -> bool {
+    let Some(&byte) = first.as_bytes().first() else {
+        return false;
+    };
+    !byte.is_ascii_alphanumeric() && byte != b'\'' && byte != b'"'
+}
+
 /// Skip a cut that would make the next line open a new block. Markdown
 /// usually escapes instead; skip-cut still wins when `\` would corrupt
 /// an inline token (autolink, link, code, math).
@@ -763,8 +945,7 @@ fn skip_block_opening_cut(
     format: Format,
 ) -> usize {
     while break_at < words.len() && break_at > start {
-        let candidate = words[break_at..].join(" ");
-        if !line_opens_block(format, &candidate) {
+        if !joined_opens_block(&words[break_at..], format) {
             break;
         }
         if format == Format::Markdown && !escape_would_corrupt_inline(words[break_at]) {
@@ -1032,6 +1213,46 @@ fn sentence_join_kind(kind: crate::line_start::LineStart) -> bool {
     )
 }
 
+/// Keep a lone first word on its own line when a space after it would
+/// open a block.
+///
+/// The parsers join the physical lines of a paragraph with a space, so
+/// a source line that is only `-` reaches the splitter as `- %` and the
+/// first emitted line becomes a list item. A source line holding both
+/// words would have been that block already, so the break was in the
+/// source. Cut the first sentence after the word. Both the sentence
+/// path and the wrap path then print the word alone. A rest that
+/// opens a block itself, or a word that is already a block opener,
+/// leaves the sentence as it is.
+fn split_lone_marker_first_word(sentences: &mut Vec<String>, format: Format) {
+    let Some(first) = sentences.first() else {
+        return;
+    };
+    // A paragraph that does not open a block never splits here. The
+    // word scan walks the whole sentence, so it stays behind this check.
+    let line = first.lines().next().unwrap_or("");
+    if !line_opens_block(format, line) {
+        return;
+    }
+    let words = split_atomic_words(first, format);
+    if words.len() < 2 || line_opens_block(format, words[0]) {
+        return;
+    }
+    let Some(offset) = (words[1].as_ptr() as usize).checked_sub(first.as_ptr() as usize) else {
+        return;
+    };
+    let Some(rest) = first.get(offset..) else {
+        return;
+    };
+    if line_opens_block(format, rest.lines().next().unwrap_or("")) {
+        return;
+    }
+    let head = words[0].to_string();
+    let rest = rest.to_string();
+    sentences[0] = head;
+    sentences.insert(1, rest);
+}
+
 /// Join a later sentence when the line that would be emitted opens a block.
 ///
 /// The first sentence of the paragraph stays. `hang` is the continuation
@@ -1066,6 +1287,54 @@ fn glue_column0_hazard_sentences(sentences: &mut Vec<String>, format: Format, ha
             format!("{prev} {extra}")
         };
     }
+}
+
+/// Keep an RST enumerator on the previous sentence when the source
+/// kept it on that same line.
+///
+/// `in. 3)` is one paragraph. The break puts `3)` at column 0, which
+/// is an enumerator the source line did not open. A newline already
+/// in the gap means the source opened that line, so the break stays.
+fn glue_inline_rst_enumerator(sentences: &mut Vec<String>, text: &str) {
+    let mut from = 0usize;
+    let mut i = 1usize;
+    while i < sentences.len() {
+        let prev = sentences[i - 1].as_str();
+        let next = sentences[i].as_str();
+        if prev.is_empty() || next.is_empty() {
+            i += 1;
+            continue;
+        }
+        let Some(prev_at) = text[from..].find(prev) else {
+            i += 1;
+            continue;
+        };
+        let prev_abs = from + prev_at;
+        let after_prev = prev_abs + prev.len();
+        let Some(rel_next) = text[after_prev..].find(next) else {
+            from = after_prev.min(text.len());
+            i += 1;
+            continue;
+        };
+        let gap = &text[after_prev..after_prev + rel_next];
+        let first = next.lines().next().unwrap_or("");
+        let opens = crate::line_start::classify_line_start(Format::Rst, first)
+            == Some(crate::line_start::LineStart::RstList);
+        if !opens || !gap_is_same_line_space(gap) {
+            from = after_prev + rel_next;
+            i += 1;
+            continue;
+        }
+        let extra = sentences.remove(i);
+        let prev_owned = sentences[i - 1].clone();
+        sentences[i - 1] = format!("{prev_owned}{gap}{extra}");
+        from = prev_abs;
+    }
+}
+
+/// True when `gap` is only spaces or tabs.
+fn gap_is_same_line_space(gap: &str) -> bool {
+    !gap.is_empty() && gap.bytes().all(|b| b == b' ' || b == b'\t')
 }
 
 /// Join a sentence that is only `[[target]]` or `[[target][desc]]`.
@@ -1167,6 +1436,8 @@ fn keep_word_after_rst_literal(
 /// followed by whitespace. A sentence with no such mark stays one line.
 /// Hang and interrupt handling match the `max_width` wrap path.
 fn break_at_clause_punct(text: &str, format: Format, layout: WrapLayout<'_>) -> Vec<String> {
+    let flat = newlines_as_spaces(text, format);
+    let text = flat.as_deref().unwrap_or(text);
     let words = split_atomic_words(text, format);
     if words.is_empty() {
         return Vec::new();
@@ -1195,6 +1466,7 @@ fn break_at_clause_punct(text: &str, format: Format, layout: WrapLayout<'_>) -> 
         break_at = keep_word_after_org_line_break(&words, start, break_at, format);
         break_at = keep_word_with_org_rule(&words, start, break_at, format);
         break_at = keep_word_after_rst_literal(&words, start, break_at, format);
+        break_at = cut_before_newline_that_opens_block(text, &words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,
         ));
@@ -1215,6 +1487,8 @@ fn wrap_atomic_words(
     format: Format,
     layout: WrapLayout<'_>,
 ) -> Vec<String> {
+    let flat = newlines_as_spaces(text, format);
+    let text = flat.as_deref().unwrap_or(text);
     let words = split_atomic_words(text, format);
     if words.is_empty() {
         return Vec::new();
@@ -1240,9 +1514,15 @@ fn wrap_atomic_words(
         let mut end = start;
         let mut line_len = prefix_width;
         while end < words.len() {
-            let rest = words[end..].join(" ");
-            let displayed =
-                displayed_first_word(words[end], may_escape && end == start, &rest, format);
+            // The joined tail is only read when this word would be escaped.
+            // Joining it on every word is quadratic in the paragraph
+            // (`'d'A ` repeated).
+            let displayed = if may_escape && end == start {
+                let rest = words[end..].join(" ");
+                displayed_first_word(words[end], true, &rest, format)
+            } else {
+                Cow::Borrowed(words[end])
+            };
             let wlen = displayed.chars().count();
             let next_len = if end == start {
                 line_len + wlen
@@ -1273,12 +1553,54 @@ fn wrap_atomic_words(
         break_at = keep_word_after_org_line_break(&words, start, break_at, format);
         break_at = keep_word_with_org_rule(&words, start, break_at, format);
         break_at = keep_word_after_rst_literal(&words, start, break_at, format);
+        break_at = cut_before_newline_that_opens_block(text, &words, start, break_at, format);
         lines.push(emit_wrapped_line(
             &words, start, break_at, indent, may_escape, format,
         ));
         start = break_at;
     }
     lines
+}
+
+/// Keep a newline when a space in its place would open a block.
+///
+/// Typst and AsciiDoc leave a lone dash on its own line. A wrap or a
+/// clause break splits on that newline and would join the next word
+/// with a space. `- %` is a list the source did not have. Cut before
+/// the second word. A gap that is only a space stays a wrap point.
+fn cut_before_newline_that_opens_block(
+    text: &str,
+    words: &[&str],
+    start: usize,
+    break_at: usize,
+    format: Format,
+) -> usize {
+    let end = break_at.min(words.len());
+    if start + 1 >= end {
+        return break_at;
+    }
+    let base = text.as_ptr() as usize;
+    for at in (start + 1)..end {
+        let prev = words[at - 1];
+        let next = words[at];
+        let prev_end = prev.as_ptr() as usize + prev.len();
+        let next_at = next.as_ptr() as usize;
+        if prev_end < base || next_at < prev_end || next_at > base + text.len() {
+            continue;
+        }
+        let gap = &text[prev_end - base..next_at - base];
+        if !gap.contains('\n') {
+            continue;
+        }
+        let left = words[start..at].join(" ");
+        // A Markdown definition starts with `:`. A wrap must not pull
+        // that word onto the line above.
+        let definition = format == Format::Markdown && next.starts_with(':');
+        if definition || crate::line_start::space_join_opens_block(format, &left, next) {
+            return at;
+        }
+    }
+    break_at
 }
 
 /// Repeat list/quote hang after source newlines left inside one sentence.
@@ -1349,7 +1671,9 @@ fn is_quote_marker(s: &str) -> bool {
 /// Column width of a list marker that continuation lines hang at with
 /// spaces. Zero for quotes and non-markers.
 fn hanging_indent_width(s: &str) -> usize {
-    if s.is_empty() || s.contains('\n') || !s.ends_with(' ') {
+    // A tab is the same item gap as a space (`-\t`). Without a hang the
+    // next sentence starts at column 0 and leaves the item.
+    if s.is_empty() || s.contains('\n') || !s.ends_with([' ', '\t']) {
         return 0;
     }
     let trimmed = s.trim_start();
@@ -1501,8 +1825,37 @@ fn is_asciidoc_hard_break(s: &str) -> bool {
     body == " +" || body == "\t+"
 }
 
+/// Drop spaces and tabs that sit immediately before a newline.
+///
+/// The next parse trims a line ending, so the first pass must not write
+/// that space (`- n. P al. \n}`).
+fn drop_space_before_newline(sentence: &str) -> String {
+    if !sentence.contains('\n') {
+        return sentence.to_string();
+    }
+    let mut out = String::with_capacity(sentence.len());
+    let mut rest = sentence;
+    while let Some(at) = rest.find('\n') {
+        let (head, tail) = rest.split_at(at);
+        out.push_str(head.trim_end_matches([' ', '\t']));
+        out.push('\n');
+        rest = &tail[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// True when `s` is only a line break.
+///
+/// `\n` is the usual break. A bare carriage return, a CRLF pair,
+/// U+0085, U+2028, and U+2029 are the same break. A newline in front
+/// of that structure is a blank line (`- r\rs`).
+fn is_only_line_break(s: &str) -> bool {
+    matches!(s, "\n" | "\r" | "\r\n" | "\u{85}" | "\u{2028}" | "\u{2029}")
+}
+
 fn suppress_prose_trailing_newline(s: &str) -> bool {
-    if s == "\n" || s.starts_with('}') || s.starts_with(']') || s.starts_with(')') {
+    if is_only_line_break(s) || s.starts_with('}') || s.starts_with(']') || s.starts_with(')') {
         return true;
     }
     if is_hard_break_structure(s) {
@@ -1510,6 +1863,11 @@ fn suppress_prose_trailing_newline(s: &str) -> bool {
     }
     // Islands may carry a leading space for glue after reflow trims prose.
     let t = s.trim();
+    // `inducing \begin{equation}` keeps the space. A newline would make
+    // `\begin` a line start the source did not have.
+    if s.starts_with([' ', '\t']) && t.starts_with("\\begin{") {
+        return true;
+    }
     // Mid-line `\[` / `\[ ... \]` (snapper-ep2t). Start-of-line `\[` has
     // no glue space, so a preceding sentence still gets its newline.
     if s.starts_with([' ', '\t']) && s.trim_start().starts_with("\\[") {
@@ -1527,12 +1885,107 @@ fn suppress_prose_trailing_newline(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_quote_at_the_paragraph_end_asks_for_no_tail() {
+        for text in [
+            "'See d'Artagnan today. He left.'",
+            "'See d'Artagnan today. He left.'\n",
+            "He said (l'Homme!)'  \n",
+        ] {
+            assert!(!tail_can_change_the_split(text), "{text:?}");
+        }
+        for text in [
+            "No apostrophe here.",
+            "'See d'Artagnan today. He left.",
+            "Ask l'Homme",
+            "'a d'A''",
+            "it's d'A\\'",
+            "`x` and 'See d'Artagnan.'",
+            "'",
+            "caf\u{e9}'",
+        ] {
+            let want = text.contains('\'');
+            assert_eq!(tail_can_change_the_split(text), want, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_tail_changes_nothing_when_the_paragraph_ends_on_a_plain_quote() {
+        use crate::sentence::SentenceSplitter;
+        let splitter = crate::sentence::unicode::UnicodeSentenceSplitter::new();
+        let long = "x".repeat(9000);
+        for text in [
+            "'See d'Artagnan today. He left.'",
+            "'Come at six o'clock sharp. He left.'",
+            "'Ask l'Homme once. He left.'",
+            "'See d'Artagnan today. 'He left.'",
+        ] {
+            assert!(!tail_can_change_the_split(text), "{text:?}");
+            for tail in [
+                "",
+                "\n\n'",
+                "\n\nTail sentence.'",
+                "\n\nNext d'Artagnan.",
+                long.as_str(),
+            ] {
+                assert_eq!(
+                    splitter.split_with_tail(text, tail),
+                    splitter.split(text),
+                    "{text:?} tail {tail:?}"
+                );
+            }
+        }
+    }
     use crate::sentence::unicode::UnicodeSentenceSplitter;
 
     fn reflow_text(input: &str) -> String {
         let regions = vec![Region::Prose(input.to_string())];
         let config = ReflowConfig::default();
         reflow(&regions, &UnicodeSentenceSplitter::new(), &config)
+    }
+
+    #[test]
+    fn block_decision_matches_the_joined_line() {
+        let samples: &[(&[&str], Format)] = &[
+            (&["'d'A", "next"], Format::Plaintext),
+            (&["'d'A", "next"], Format::Org),
+            (&["Hello", "there"], Format::Markdown),
+            (&["-", "item"], Format::Markdown),
+            (&["-", "item"], Format::Org),
+            (&["[[link]]", "more"], Format::Org),
+            (&["1.", "Next"], Format::Org),
+            (&["===", "title"], Format::Rst),
+            (&["[^a]:", "body"], Format::Markdown),
+            (&[">", "quote"], Format::Markdown),
+            (&["\\begin{equation}"], Format::Latex),
+            (&["NOTE:", "Keep", "the", "warning"], Format::AsciiDoc),
+            (&["WARNING:", "Careful"], Format::AsciiDoc),
+            (&["CAUTION:", "Stop"], Format::AsciiDoc),
+            (&["1.", "Next"], Format::Rst),
+            (&["(1)", "Next"], Format::Rst),
+            (&["a.", "Item"], Format::Rst),
+            (&["#.", "Item"], Format::Rst),
+            (&["i.", "Step"], Format::Rst),
+        ];
+        for (words, format) in samples {
+            let joined = words.join(" ");
+            let slow = line_opens_block(*format, &joined);
+            let fast = joined_opens_block(words, *format);
+            assert_eq!(fast, slow, "{format:?} {words:?} joined={joined:?}");
+        }
+    }
+
+    #[test]
+    fn a_real_org_span_hidden_by_a_newline_reads_as_a_space() {
+        let text = "See +kept today and several extra words.\nmore+ next";
+        let expected = text.replace('\n', " ");
+        let flat = newlines_as_spaces(text, Format::Org);
+        assert_eq!(flat.as_deref(), Some(expected.as_str()));
+        let hidden = "on't '+it's d'Artagnan today.\nit's \"+it's";
+        assert!(newlines_as_spaces(hidden, Format::Org).is_none());
+        assert!(newlines_as_spaces(text, Format::Markdown).is_none());
+        assert!(newlines_as_spaces("one.\ntwo three", Format::Org).is_none());
     }
 
     #[test]

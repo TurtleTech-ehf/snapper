@@ -408,7 +408,15 @@ impl FormatParser for AsciiDocParser {
                 continue;
             }
 
-            push_prose_line(&mut prose, &mut prose_span, &line, true, true);
+            let join = !crate::line_start::space_join_opens_block(
+                crate::format::Format::AsciiDoc,
+                prose.as_str(),
+                line.text,
+            );
+            if !join {
+                prose.push('\n');
+            }
+            push_prose_line(&mut prose, &mut prose_span, &line, join, true);
             term = None;
             i += 1;
         }

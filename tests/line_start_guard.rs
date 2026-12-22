@@ -395,3 +395,38 @@ fn asciidoc_note_sentence_stays_with_the_previous() {
     let out = format_text(input, &cfg(Format::AsciiDoc, 0)).unwrap();
     assert!(out.lines().all(|line| !line.starts_with("NOTE:")), "{out}");
 }
+
+#[test]
+fn lone_marker_word_keeps_its_own_line() {
+    for format in [Format::Typst, Format::AsciiDoc] {
+        for input in ["-\n%\n", "-\nword and more words here.\n"] {
+            for width in [0, 40, 80] {
+                assert_reflow(input, format, width);
+                let out = format_text(input, &cfg(format, width)).unwrap();
+                assert_eq!(out, input, "{format:?} width {width}");
+            }
+            let clauses = FormatConfig {
+                clause_breaks: true,
+                ..cfg(format, 0)
+            };
+            let out = format_text(input, &clauses).unwrap();
+            assert_eq!(out, input, "{format:?} clause breaks");
+            assert!(
+                snapper_fmt::oracle::matches(format, input, &out),
+                "{format:?} {out:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn marker_word_with_text_on_its_line_is_not_split() {
+    // A source line of "- x" is a list item, not prose. A prose line
+    // that merely starts with a dash word keeps its words together.
+    for format in [Format::Typst, Format::AsciiDoc] {
+        let input = "A dash - then words.\n";
+        assert_reflow(input, format, 0);
+        let out = format_text(input, &cfg(format, 0)).unwrap();
+        assert_eq!(out, input, "{format:?}");
+    }
+}

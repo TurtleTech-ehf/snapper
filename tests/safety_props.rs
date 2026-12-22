@@ -29,11 +29,17 @@ fn format_of(n: u8) -> Format {
     }
 }
 
+/// `PROPTEST_CASES` wins. The built-in count stays 64 when it is unset.
+fn prop_config(default_cases: u32) -> ProptestConfig {
+    let mut cfg = ProptestConfig::default();
+    if std::env::var_os("PROPTEST_CASES").is_none() {
+        cfg.cases = default_cases;
+    }
+    cfg
+}
+
 proptest! {
-    #![proptest_config(ProptestConfig {
-        cases: 64,
-        ..ProptestConfig::default()
-    })]
+    #![proptest_config(prop_config(64))]
 
     #[test]
     fn format_text_idempotent_and_oracle(
