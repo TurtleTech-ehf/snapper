@@ -27,7 +27,7 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::config::CodeLang;
 use crate::parser::check_pragma;
@@ -598,101 +598,97 @@ fn code_tokens<'a>(body: &'a str, cfg: &CodeLang) -> Vec<CodeToken<'a>> {
 /// any failure mode (binary missing, non-zero exit, timeout, I/O); the
 /// caller is expected to log the message and fall back to the input.
 ///
-/// The wait is implemented with a watchdog thread that calls `Child::kill`
-/// after `FORMATTER_TIMEOUT_SECS`. On the happy path the watchdog is
-/// signalled to exit via an mpsc channel and joins immediately.
+/// The formatter has `FORMATTER_TIMEOUT_SECS` to exit and close its output.
 pub fn run_formatter(body: &str, argv: &[String]) -> Result<String, String> {
-    if argv.is_empty() {
+    run_formatter_within(body, argv, Duration::from_secs(FORMATTER_TIMEOUT_SECS))
+}
+
+fn run_formatter_within(body: &str, argv: &[String], budget: Duration) -> Result<String, String> {
+    let Some((program, args)) = argv.split_first() else {
         return Err("formatter argv is empty".to_string());
-    }
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..])
+    };
+    let spawned = Command::new(program)
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                return Err(format!("formatter not found: {}", argv[0]));
-            }
-            return Err(format!("formatter spawn failed: {}: {e}", argv[0]));
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!("formatter not found: {program}"));
         }
+        Err(e) => return Err(format!("formatter spawn failed: {program}: {e}")),
     };
+    let deadline = Instant::now() + budget;
 
-    // Write stdin in a worker thread so the parent can poll for timeout.
+    // Each pipe has its own thread, so a formatter that fills one of them
+    // while the others wait cannot stall the deadline below.
     if let Some(mut stdin) = child.stdin.take() {
-        let body_owned = body.to_string();
-        let _ = thread::spawn(move || {
-            let _ = stdin.write_all(body_owned.as_bytes());
-            // stdin drops at end of scope, signalling EOF to the child.
+        let input = body.to_string();
+        thread::spawn(move || {
+            // A formatter may exit without reading its input. Its status and
+            // output decide the result, so a broken pipe here is not one.
+            let _ = stdin.write_all(input.as_bytes());
         });
     }
+    let stdout = child.stdout.take().map(read_in_background);
+    let stderr = child.stderr.take().map(read_in_background);
 
-    // Watchdog: kill the child after FORMATTER_TIMEOUT_SECS unless told to stop.
-    let (done_tx, done_rx) = mpsc::channel::<()>();
-    let child_id = child.id();
-    let watchdog = thread::spawn(move || {
-        match done_rx.recv_timeout(Duration::from_secs(FORMATTER_TIMEOUT_SECS)) {
-            Ok(_) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                // Normal completion path; nothing to do.
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+            Ok(None) => {
+                // The child has not been reaped, so its handle still names
+                // this process and no other.
+                return Err(match child.kill().and_then(|()| child.wait()) {
+                    Ok(_) => format!("formatter {program} timed out after {budget:?}"),
+                    Err(e) => format!("formatter {program} timed out and did not stop: {e}"),
+                });
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                // Best-effort SIGKILL by PID. On unix this is a kill(2);
-                // we avoid pulling in nix and rely on the platform tool.
-                #[cfg(unix)]
-                unsafe {
-                    libc_kill(child_id as i32);
-                }
-                #[cfg(not(unix))]
-                {
-                    let _ = std::process::Command::new("taskkill")
-                        .args(["/F", "/PID", &child_id.to_string()])
-                        .output();
-                }
-            }
+            Err(e) => return Err(format!("formatter wait failed: {program}: {e}")),
         }
-    });
-
-    // Wait for the child. On timeout the watchdog SIGKILLs and `wait`
-    // returns with a non-zero status.
-    let output = child.wait_with_output();
-    // Signal the watchdog regardless of outcome so it joins promptly.
-    let _ = done_tx.send(());
-    let _ = watchdog.join();
-
-    let output = match output {
-        Ok(o) => o,
-        Err(e) => return Err(format!("formatter wait failed: {}: {e}", argv[0])),
     };
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    if !status.success() {
+        let stderr = collect(stderr, deadline).unwrap_or_default();
         return Err(format!(
-            "formatter {} exited non-zero (status {:?}): {}",
-            argv[0],
-            output.status.code(),
-            stderr.trim()
+            "formatter {program} exited non-zero (status {:?}): {}",
+            status.code(),
+            String::from_utf8_lossy(&stderr).trim()
         ));
     }
 
-    String::from_utf8(output.stdout)
-        .map_err(|e| format!("formatter {} produced non-UTF-8 output: {e}", argv[0]))
+    let stdout =
+        collect(stdout, deadline).map_err(|e| format!("formatter {program} output: {e}"))?;
+    String::from_utf8(stdout)
+        .map_err(|e| format!("formatter {program} produced non-UTF-8 output: {e}"))
 }
 
-/// SIGKILL via libc. The cross-platform stdlib has no `kill_by_pid`, but
-/// `libc::kill` is stable. We declare the extern manually to avoid a new
-/// always-on dependency.
-#[cfg(unix)]
-unsafe fn libc_kill(pid: i32) {
-    // `extern "C"` declarations are unsafe-by-association; we wrap the call.
-    unsafe extern "C" {
-        fn kill(pid: i32, sig: i32) -> i32;
-    }
-    const SIGKILL: i32 = 9;
-    unsafe {
-        let _ = kill(pid, SIGKILL);
+type PipeBytes = mpsc::Receiver<std::io::Result<Vec<u8>>>;
+
+/// Read `pipe` to its end on a thread of its own.
+fn read_in_background(mut pipe: impl Read + Send + 'static) -> PipeBytes {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let read = pipe.read_to_end(&mut bytes).map(|_| bytes);
+        // The receiver is gone once the formatter has timed out.
+        let _ = tx.send(read);
+    });
+    rx
+}
+
+/// Bytes of a pipe, waiting no longer than `deadline`. A process the
+/// formatter left behind can hold the pipe open after the formatter exits.
+fn collect(pipe: Option<PipeBytes>, deadline: Instant) -> Result<Vec<u8>, String> {
+    let Some(pipe) = pipe else {
+        return Ok(Vec::new());
+    };
+    match pipe.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(read) => read.map_err(|e| e.to_string()),
+        Err(_) => Err("still open when the time limit ran out".to_string()),
     }
 }
 
@@ -911,6 +907,39 @@ mod tests {
             "% One.\n% Two.\nx = 1;\n",
             &marker_cfg("%")
         ));
+    }
+
+    #[cfg(unix)]
+    fn shell(script: &str) -> Vec<String> {
+        ["sh", "-c", script].map(String::from).to_vec()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn formatter_is_stopped_when_its_time_is_up() {
+        let start = Instant::now();
+        let argv = shell("exec sleep 60");
+        let err = run_formatter_within("x\n", &argv, Duration::from_millis(200)).unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
+        assert!(start.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn process_left_behind_by_the_formatter_does_not_hold_the_result() {
+        let start = Instant::now();
+        let argv = shell("sleep 60 & exit 0");
+        let err = run_formatter_within("x\n", &argv, Duration::from_secs(2)).unwrap_err();
+        assert!(err.contains("still open"), "{err}");
+        assert!(start.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn formatter_output_larger_than_a_pipe_comes_back_whole() {
+        let body = "fn x() {}\n".repeat(100_000);
+        let out = run_formatter(&body, &["cat".to_string()]).unwrap();
+        assert!(out == body, "{} of {} bytes", out.len(), body.len());
     }
 
     #[test]
