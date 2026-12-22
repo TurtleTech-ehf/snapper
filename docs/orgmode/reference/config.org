@@ -105,6 +105,7 @@ Useful for domain-specific terms your papers use frequently.
 String array of glob patterns.
 Files matching these patterns get skipped during =--in-place= and =--check= operations.
 Does not affect stdin/stdout mode.
+An entry that is not a valid glob, such as an unclosed =[= or a =**= inside a name, is an error when the config is loaded.
 
 ** format
 :PROPERTIES:

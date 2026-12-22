@@ -239,6 +239,12 @@ impl ProjectConfig {
                 "unknown format {name:?} in top-level `format` (expected org, latex, markdown, rst, typst, asciidoc, or plaintext)"
             );
         }
+        #[cfg(any(feature = "cli", feature = "watch"))]
+        for pattern in &config.ignore_patterns {
+            if let Err(err) = ignore_glob(pattern) {
+                bail!("invalid glob {pattern:?} in `ignore`: {err}");
+            }
+        }
         for (index, rule) in config.paths.iter().enumerate() {
             let has_glob = rule.patterns().any(|pattern| !pattern.trim().is_empty());
             if !has_glob {
@@ -453,26 +459,36 @@ impl ProjectConfig {
             .unwrap_or_default()
     }
 
+    /// True when an entry of the top-level `ignore` list matches `path`.
+    ///
+    /// `parse` rejects an entry that is not a glob. One set in code has not
+    /// been checked, and nobody can tell which files it was meant for, so it
+    /// keeps every file out of reach instead of none.
     #[cfg(any(feature = "cli", feature = "watch"))]
     pub fn is_ignored(&self, path: &Path) -> bool {
         let candidates = self.relative_candidates(path);
         self.ignore_patterns.iter().any(|pattern| {
-            let pattern = normalized_ignore_pattern(pattern);
-            Pattern::new(pattern.as_ref()).ok().is_some_and(|compiled| {
-                compiled.matches_path(path)
-                    || candidates
-                        .iter()
-                        .any(|cand| compiled.matches_path(Path::new(cand)))
-                    || std::env::current_dir()
-                        .ok()
-                        .and_then(|cwd| path.strip_prefix(&cwd).ok())
-                        .is_some_and(|relative| compiled.matches_path(relative))
-                    || path
-                        .file_name()
-                        .is_some_and(|name| compiled.matches_path(Path::new(name)))
-            })
+            let Ok(compiled) = ignore_glob(pattern) else {
+                return true;
+            };
+            compiled.matches_path(path)
+                || candidates
+                    .iter()
+                    .any(|cand| compiled.matches_path(Path::new(cand)))
+                || std::env::current_dir()
+                    .ok()
+                    .and_then(|cwd| path.strip_prefix(&cwd).ok())
+                    .is_some_and(|relative| compiled.matches_path(relative))
+                || path
+                    .file_name()
+                    .is_some_and(|name| compiled.matches_path(Path::new(name)))
         })
     }
+}
+
+#[cfg(any(feature = "cli", feature = "watch"))]
+fn ignore_glob(pattern: &str) -> Result<Pattern, glob::PatternError> {
+    Pattern::new(normalized_ignore_pattern(pattern).as_ref())
 }
 
 /// Drop `.` components so `./docs/a.md` and `docs/a.md` are the same pattern.
@@ -1132,6 +1148,24 @@ ignore = true
         std::fs::write(&cfg_path, "ignore = [\"./docs/generated/*\"]\n").unwrap();
         let config = ProjectConfig::load(&cfg_path).unwrap();
         assert!(config.is_ignored(&file));
+    }
+
+    #[cfg(any(feature = "cli", feature = "watch"))]
+    #[test]
+    fn an_ignore_entry_that_is_not_a_glob_is_an_error() {
+        for entry in ["docs/[a", "docs/**.md"] {
+            let err = ProjectConfig::parse(&format!("ignore = [{entry:?}]\n")).unwrap_err();
+            let text = err.to_string();
+            assert!(
+                text.contains(entry) && text.contains("`ignore`"),
+                "got {text}"
+            );
+        }
+        let unchecked = ProjectConfig {
+            ignore_patterns: vec!["docs/[a".to_string()],
+            ..Default::default()
+        };
+        assert!(unchecked.is_ignored(Path::new("docs/a.md")));
     }
 
     #[test]
