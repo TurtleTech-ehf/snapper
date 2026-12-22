@@ -131,7 +131,7 @@ fn quoted_ordered_with_payload_still_period_splits() {
     let input = "> 1. After empty item. Next sentence.\n";
     let out = format_text(input, &md_cfg()).unwrap();
     assert_eq!(
-        out, "> 1. After empty item.\n> Next sentence.\n",
+        out, "> 1. After empty item.\n>    Next sentence.\n",
         "quoted 1. with payload must period-split, got:\n{out}"
     );
     assert_eq!(format_text(&out, &md_cfg()).unwrap(), out);
@@ -142,8 +142,8 @@ fn quoted_nonempty_list_still_hangs() {
     let input = "> - Hello world. Next sentence.\n";
     let out = format_text(input, &md_cfg()).unwrap();
     assert_eq!(
-        out, "> - Hello world.\n> Next sentence.\n",
-        "quoted nonempty list must keep quote hang, got:\n{out}"
+        out, "> - Hello world.\n>   Next sentence.\n",
+        "text of a quoted list item must hang under the item, got:\n{out}"
     );
     assert_eq!(format_text(&out, &md_cfg()).unwrap(), out);
 }

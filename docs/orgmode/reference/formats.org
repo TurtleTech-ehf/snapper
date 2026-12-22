@@ -227,11 +227,15 @@ These tokens within prose are not split across lines:
 :CUSTOM_ID: markdown-prose
 :END:
 - Paragraph text
-- List item text (after the marker); continuation sentences hang at the marker width
+- List item text (after the marker); continuation sentences hang at the marker width.
+  Lists may be nested to any depth and may stand inside quotes.
+  A later paragraph of an item keeps the indentation it has
 - Definition-list body (after the =: = marker); continuation sentences hang at the marker width
 - GFM footnote-definition body (after =[^label]:=); continuation sentences hang at the marker width.
   An ATX heading in that continuation stays one structure line
-- Blockquote inner text (after the =>= marker); continuation sentences repeat the quote prefix
+- Blockquote inner text (after the =>= marker); continuation sentences repeat the quote prefix.
+  A sentence that runs over several quoted lines is joined.
+  A callout title (=> [!type] Title=) stays on its own line
 - Pandoc fences (=:::=) join the clause above the fence.
 
 *** Inline tokens (kept atomic)

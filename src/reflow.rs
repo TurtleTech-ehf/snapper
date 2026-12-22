@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use crate::config::CodeLang;
 use crate::format::Format;
+use crate::parser::markdown::{continuation_prefix, footnote_hang};
 use crate::parser::{Region, RegionOrigin, SpannedRegion};
 use crate::sentence::SentenceSplitter;
 use crate::sentence::unicode::atomic_inline_spans_in_format;
@@ -117,7 +118,9 @@ pub(crate) fn region_rewrites(
                 if sr.line_preserving {
                     continue;
                 }
-                let mut replacement = reflow_prose(text, idx, &regions, splitter, config);
+                let written = source.get(span.start..span.end);
+                let hang = paragraph_hang(&regions, idx, written, config.format);
+                let mut replacement = reflow_prose(text, idx, &hang, &regions, splitter, config);
                 // A mid-line `%` is a LaTeX comment. The prose span stops
                 // before that byte. A newline here makes the comment a
                 // line-start construct the source did not have.
@@ -132,7 +135,7 @@ pub(crate) fn region_rewrites(
                         replacement.pop();
                     }
                 }
-                if source.get(span.start..span.end) != Some(replacement.as_str()) {
+                if written != Some(replacement.as_str()) {
                     rewrites.push((span.start, span.end, replacement));
                 }
             }
@@ -258,7 +261,8 @@ fn reflow_one(
             output.push_str(footer);
         }
         Region::Prose(text) => {
-            output.push_str(&reflow_prose(text, idx, regions, splitter, config));
+            let hang = paragraph_hang(regions, idx, None, config.format);
+            output.push_str(&reflow_prose(text, idx, &hang, regions, splitter, config));
         }
     }
     output
@@ -344,18 +348,30 @@ fn append_until_quote(tail: &mut String, piece: &str) -> bool {
     true
 }
 
+/// What the later lines of the paragraph in region `idx` start with.
+/// `written` is the paragraph as it stands in the source, when that is known.
+fn paragraph_hang(regions: &[Region], idx: usize, written: Option<&str>, format: Format) -> String {
+    let Some(Region::Structure(prefix)) = idx.checked_sub(1).and_then(|i| regions.get(i)) else {
+        return String::new();
+    };
+    if format != Format::Markdown {
+        return hanging_prefix(prefix);
+    }
+    written
+        .and_then(|text| footnote_hang(prefix, text))
+        .or_else(|| continuation_prefix(prefix))
+        .unwrap_or_default()
+}
+
 fn reflow_prose(
     text: &str,
     idx: usize,
+    hang: &str,
     regions: &[Region],
     splitter: &dyn SentenceSplitter,
     config: &ReflowConfig,
 ) -> String {
     let mut output = String::new();
-    let hang = match idx.checked_sub(1).and_then(|i| regions.get(i)) {
-        Some(Region::Structure(s)) => hanging_prefix(s),
-        _ => String::new(),
-    };
     let hanging = hang.chars().count();
     let tail = quote_tail_after(text, regions, idx);
     let mut sentences = splitter.split_with_tail(text, &tail);
@@ -387,7 +403,7 @@ fn reflow_prose(
     }
     // A later sentence whose first emitted line would open a block stays
     // on the previous sentence. Width 0 never calls skip-cut.
-    glue_column0_hazard_sentences(&mut sentences, config.format, &hang);
+    glue_column0_hazard_sentences(&mut sentences, config.format, hang);
     glue_inline_block_openers(&mut sentences, text, config.format);
     let nsent = sentences.len();
     for (i, sentence) in sentences.iter().enumerate() {
@@ -402,8 +418,8 @@ fn reflow_prose(
         if !typst_closed && (config.max_width > 0 || config.clause_breaks) {
             let layout = WrapLayout {
                 initial_column: if i == 0 { hanging } else { 0 },
-                first_indent: if i == 0 { "" } else { hang.as_str() },
-                subsequent_indent: hang.as_str(),
+                first_indent: if i == 0 { "" } else { hang },
+                subsequent_indent: hang,
             };
             let wrapped = wrap_prose(
                 &sentence,
@@ -415,10 +431,10 @@ fn reflow_prose(
             output.push_str(&wrapped);
         } else {
             if hanging > 0 && i > 0 {
-                output.push_str(&hang);
+                output.push_str(hang);
             }
             if hanging > 0 {
-                output.push_str(&hang_internal_newlines(&sentence, &hang, config.format));
+                output.push_str(&hang_internal_newlines(&sentence, hang, config.format));
             } else {
                 output.push_str(&sentence);
             }
@@ -1772,13 +1788,11 @@ fn is_latex_item_core(core: &str) -> bool {
     rest.starts_with('[') && rest.ends_with(']') && !rest[1..rest.len() - 1].contains(['[', ']'])
 }
 
-/// Hard-break Structure payloads: Markdown two-or-more spaces plus
-/// newline, Markdown `\\\n`, or Org `\\\\[ \t]*$` plus the terminator.
 /// Markdown hard break that ends the file, with no `\n` or `\r\n` yet.
 ///
-/// `hard_break_rel` still classifies two trailing spaces or an odd
-/// trailing backslash, and the span stops at EOF. `"  \n"` and `"\\\n"`
-/// stay on [`is_hard_break_structure`].
+/// Two trailing spaces or an odd trailing backslash are a break there, too,
+/// and its span stops at EOF. `"  \n"` and `"\\\n"` stay on
+/// [`is_hard_break_structure`].
 fn markdown_eof_hard_break(s: &str) -> bool {
     if s.contains('\n') || s.contains('\r') {
         return false;
@@ -1789,6 +1803,8 @@ fn markdown_eof_hard_break(s: &str) -> bool {
     s.len() >= 2 && s.bytes().all(|b| b == b' ')
 }
 
+/// Hard-break Structure payloads: Markdown two-or-more spaces plus
+/// newline, Markdown `\\\n`, or Org `\\\\[ \t]*$` plus the terminator.
 fn is_hard_break_structure(s: &str) -> bool {
     if crate::parser::org::is_org_line_break_structure(s) {
         return true;

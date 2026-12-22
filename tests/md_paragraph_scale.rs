@@ -1,6 +1,7 @@
 //! A Markdown paragraph with no blank line must not rescan itself per line.
 //!
-//! `DlLookahead` classifies each line once. Two thousand, eight thousand,
+//! The parser reads each line once, and a search below a line that found
+//! nothing is not repeated for the next one. Two thousand, eight thousand,
 //! and thirty-two thousand sentences in one paragraph have to stay in a
 //! linear band: four times the lines may take up to twelve times as long,
 //! plus a short fixed slack so a busy machine does not fail the check.
@@ -87,6 +88,32 @@ fn long_markdown_paragraph_scales_linearly() {
     }
     assert_linear_step(samples[0], samples[1]);
     assert_linear_step(samples[1], samples[2]);
+}
+
+/// The start of a paragraph and the lines that follow it over and over. Each
+/// of them starts something that ends further down, and nothing does.
+const UNCLOSED: &[(&str, &str)] = &[
+    ("", "text\n    ```a\n"),
+    ("", "a \\[ b\n"),
+    ("", "> \\[ a\n"),
+    ("", "text\n<b>\n"),
+    ("Term\n: definition\n", "text\n"),
+];
+
+#[test]
+fn unclosed_openers_parse_in_linear_time() {
+    for (start, lines) in UNCLOSED {
+        let time = |count: usize| {
+            let input = format!("{start}{}", lines.repeat(count));
+            let started = Instant::now();
+            black_box(MarkdownParser.parse_full(black_box(&input)));
+            started.elapsed()
+        };
+        let _ = time(64);
+        let (smaller, larger) = (time(4_000), time(16_000));
+        eprintln!("lines={lines:?} smaller={smaller:?} larger={larger:?}");
+        assert_linear_step(smaller, larger);
+    }
 }
 
 /// Text that made the splitter read the rest of the paragraph again for

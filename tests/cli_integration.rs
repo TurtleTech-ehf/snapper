@@ -590,23 +590,23 @@ fn lone_hard_break_line_after_an_indented_item_line_still_splits() {
     let cases = [
         (
             "- One only.    \n    indented. code.\n\\\n",
-            "- One only.    \nindented. code.\n\\\n",
+            "- One only.    \n  indented. code.\n\\\n",
         ),
         (
             "- One. Two.  \n    Three. Four.\n\\\n",
-            "- One.\n  Two.  \nThree.\nFour.\n\\\n",
+            "- One.\n  Two.  \n  Three.\n  Four.\n\\\n",
         ),
         (
             "1. One. Two.  \n    Three. Four.\n\\\n",
-            "1. One.\n   Two.  \nThree.\nFour.\n\\\n",
+            "1. One.\n   Two.  \n   Three.\n   Four.\n\\\n",
         ),
         (
             "- a. b.\n  - One only.  \n      Three. Four.\n\\\n",
-            "- a. b.\n  - One only.  \nThree.\nFour.\n\\\n",
+            "- a. b.\n  - One only.  \n    Three.\n    Four.\n\\\n",
         ),
         (
             "- One. Two.  \n    Three. Four.\n\\",
-            "- One.\n  Two.  \nThree.\nFour.\n\\",
+            "- One.\n  Two.  \n  Three.\n  Four.\n\\",
         ),
     ];
     for (input, expected) in cases {

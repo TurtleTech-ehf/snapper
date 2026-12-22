@@ -64,11 +64,17 @@ pub fn source_line_payloads(
     let spanned = parser_for_format_config(format, config).parse_full(input);
     iter_lines(input)
         .into_iter()
-        .map(|line| line_prose_payload(input, line, &spanned))
+        .map(|line| line_prose_payload(input, line, &spanned, format))
         .collect()
 }
 
-fn line_prose_payload(input: &str, line: Line<'_>, spanned: &[SpannedRegion]) -> Option<String> {
+fn line_prose_payload(
+    input: &str,
+    line: Line<'_>,
+    spanned: &[SpannedRegion],
+    format: crate::format::Format,
+) -> Option<String> {
+    use crate::format::Format;
     let lo = line.start;
     let hi = line.start + line.text.len();
     let mut out = String::new();
@@ -83,7 +89,13 @@ fn line_prose_payload(input: &str, line: Line<'_>, spanned: &[SpannedRegion]) ->
         let start = span.start.max(lo);
         let end = span.end.min(hi);
         if start < end {
-            out.push_str(&input[start..end]);
+            let piece = &input[start..end];
+            let text = match format {
+                // A later line of a quoted paragraph starts with its markers.
+                Format::Markdown if span.start < lo => markdown::behind_quote_markers(piece),
+                _ => None,
+            };
+            out.push_str(text.unwrap_or(piece));
         }
     }
     if out.trim().is_empty() {

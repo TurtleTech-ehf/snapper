@@ -292,6 +292,23 @@ mod tests {
     }
 
     #[test]
+    fn wrapped_line_of_a_quote_is_read_without_its_marker() {
+        let splitter = UnicodeSentenceSplitter::new();
+        let found = collect_diagnostics(
+            "> The experiment ran for several\n> weeks using the usual protocol.\n",
+            Format::Markdown,
+            &splitter,
+            DEFAULT_LONG_THRESHOLD,
+            None,
+        );
+        assert_eq!(
+            kinds_on(&found, 2),
+            vec![DiagnosticKind::Wrap],
+            "got {found:?}"
+        );
+    }
+
+    #[test]
     fn wrap_skips_connector_and() {
         let found = diags("The experiment ran for several weeks\nand used the usual protocol.\n");
         assert!(

@@ -58,6 +58,8 @@ mod md_atx_heading_indent;
 mod md_compact_dl_markers;
 #[path = "md_compact_dl_terms.rs"]
 mod md_compact_dl_terms;
+#[path = "md_containers.rs"]
+mod md_containers;
 #[path = "md_definition_lists.rs"]
 mod md_definition_lists;
 #[path = "md_dollar_period.rs"]
@@ -84,6 +86,8 @@ mod md_html_comment_indent;
 mod md_html_type6_close;
 #[path = "md_html_type7_close.rs"]
 mod md_html_type7_close;
+#[path = "md_indented_math.rs"]
+mod md_indented_math;
 #[path = "md_inline_sentence_boundaries.rs"]
 mod md_inline_sentence_boundaries;
 #[path = "md_light_table_interrupt.rs"]
