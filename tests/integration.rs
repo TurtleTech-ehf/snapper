@@ -312,6 +312,8 @@ mod safety_splice;
 mod salvage_fixpoint;
 #[path = "same_line_lowercase_proper_noun.rs"]
 mod same_line_lowercase_proper_noun;
+#[path = "sentence_block_openers.rs"]
+mod sentence_block_openers;
 #[path = "sentence_delim_props.rs"]
 mod sentence_delim_props;
 #[path = "snapper_19jf.rs"]

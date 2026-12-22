@@ -388,11 +388,7 @@ fn reflow_prose(
     // A later sentence whose first emitted line would open a block stays
     // on the previous sentence. Width 0 never calls skip-cut.
     glue_column0_hazard_sentences(&mut sentences, config.format, &hang);
-    if config.format == Format::Rst {
-        // `in. 3)` is one line. A sentence break would put `3)` at
-        // column 0, and that column is an enumerator.
-        glue_inline_rst_enumerator(&mut sentences, text);
-    }
+    glue_inline_block_openers(&mut sentences, text, config.format);
     let nsent = sentences.len();
     for (i, sentence) in sentences.iter().enumerate() {
         // A space at the end of a sentence becomes a line ending. The next
@@ -1289,52 +1285,44 @@ fn glue_column0_hazard_sentences(sentences: &mut Vec<String>, format: Format, ha
     }
 }
 
-/// Keep an RST enumerator on the previous sentence when the source
-/// kept it on that same line.
+/// Keep a sentence that would open a block on the line before it.
 ///
-/// `in. 3)` is one paragraph. The break puts `3)` at column 0, which
-/// is an enumerator the source line did not open. A newline already
-/// in the gap means the source opened that line, so the break stays.
-fn glue_inline_rst_enumerator(sentences: &mut Vec<String>, text: &str) {
-    let mut from = 0usize;
-    let mut i = 1usize;
-    while i < sentences.len() {
-        let prev = sentences[i - 1].as_str();
-        let next = sentences[i].as_str();
-        if prev.is_empty() || next.is_empty() {
-            i += 1;
-            continue;
+/// A break in front of `| x`, `~~~` or `$$` starts a block that `source`
+/// does not have, and so does one in front of `3)` in RST. A line that
+/// already starts there in `source` opened nothing, so that break stays.
+fn glue_inline_block_openers(sentences: &mut Vec<String>, source: &str, format: Format) {
+    let mut rest = source;
+    let mut lines: Vec<String> = Vec::with_capacity(sentences.len());
+    for sentence in sentences.drain(..) {
+        let start = rest.trim_start();
+        let gap = &rest[..rest.len() - start.len()];
+        rest = skip_words(start, &sentence);
+        let first = sentence.lines().next().unwrap_or("");
+        match lines.last_mut() {
+            Some(line)
+                if !gap.contains('\n')
+                    && crate::line_start::classify_line_start(format, first).is_some() =>
+            {
+                line.push_str(gap);
+                line.push_str(&sentence);
+            }
+            _ => lines.push(sentence),
         }
-        let Some(prev_at) = text[from..].find(prev) else {
-            i += 1;
-            continue;
-        };
-        let prev_abs = from + prev_at;
-        let after_prev = prev_abs + prev.len();
-        let Some(rel_next) = text[after_prev..].find(next) else {
-            from = after_prev.min(text.len());
-            i += 1;
-            continue;
-        };
-        let gap = &text[after_prev..after_prev + rel_next];
-        let first = next.lines().next().unwrap_or("");
-        let opens = crate::line_start::classify_line_start(Format::Rst, first)
-            == Some(crate::line_start::LineStart::RstList);
-        if !opens || !gap_is_same_line_space(gap) {
-            from = after_prev + rel_next;
-            i += 1;
-            continue;
-        }
-        let extra = sentences.remove(i);
-        let prev_owned = sentences[i - 1].clone();
-        sentences[i - 1] = format!("{prev_owned}{gap}{extra}");
-        from = prev_abs;
     }
+    *sentences = lines;
 }
 
-/// True when `gap` is only spaces or tabs.
-fn gap_is_same_line_space(gap: &str) -> bool {
-    !gap.is_empty() && gap.bytes().all(|b| b == b' ' || b == b'\t')
+/// What follows in `text` after as many visible characters as `words` has.
+/// Splitting moves blanks and nothing else, so the count finds the place.
+fn skip_words<'a>(text: &'a str, words: &str) -> &'a str {
+    let visible = |c: &char| !c.is_whitespace();
+    let Some(last) = words.chars().filter(visible).count().checked_sub(1) else {
+        return text;
+    };
+    text.char_indices()
+        .filter(|(_, c)| visible(c))
+        .nth(last)
+        .map_or("", |(at, c)| &text[at + c.len_utf8()..])
 }
 
 /// Join a sentence that is only `[[target]]` or `[[target][desc]]`.
