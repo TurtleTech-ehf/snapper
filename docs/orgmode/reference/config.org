@@ -297,6 +297,8 @@ That rule keeps the =//= inside ="// not a comment."= out of the reflow.
 
 String array of length two: open and close markers (for example =["/*", "*/"]=).
 One-line and multi-line block comments are reflowed as prose between the markers.
+Both markers keep their written form, so =/**= and its =*= column survive.
+A comment whose rows already hold one sentence each stays as written, and so does a comment that shares its closing line with code.
 
 ** string_delims
 :PROPERTIES:

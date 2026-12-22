@@ -604,3 +604,67 @@ local n = 1 -- Trailing one. Trailing two.
         "scanner path, got:\n{lua_out}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Production settings: the render check stays on. It has to know the markers
+// the entry configures and treat every other line as code.
+// ---------------------------------------------------------------------------
+
+fn checked(input: &str, code: HashMap<String, CodeLang>) -> String {
+    let cfg = FormatConfig {
+        format: Format::Markdown,
+        code,
+        ..Default::default()
+    };
+    round_trip(input, &cfg)
+}
+
+#[test]
+fn render_check_keeps_code_behind_a_comment_closer() {
+    for body in [
+        "/* keep */ int x = 1;",
+        "/* */ int x = 1;",
+        "/*\n*/ int x = 1;",
+        "/*\n * keep\n */ int x = 1;",
+    ] {
+        let input = format!("```c\n{body}\n```\n");
+        let code = code_map(&[("c", Some("//"), Some(["/*", "*/"]))]);
+        assert_eq!(checked(&input, code), input);
+    }
+}
+
+#[test]
+fn one_sentence_block_comment_does_not_hold_back_the_line_comments() {
+    let input = "```c\n/* One note. */\n// First sentence. Second sentence.\nint x;\n```\n";
+    assert_eq!(
+        checked(input, code_map(&[("c", Some("//"), Some(["/*", "*/"]))])),
+        "```c\n/* One note. */\n// First sentence.\n// Second sentence.\nint x;\n```\n"
+    );
+}
+
+#[test]
+fn decorated_marker_is_repeated_on_every_line() {
+    let input = "```python\n#: First sentence. Second sentence.\nX = 1\n```\n";
+    let cfg = config(Format::Markdown, code_map(&[("python", Some("#"), None)]));
+    assert_eq!(
+        round_trip(input, &cfg),
+        "```python\n#: First sentence.\n#: Second sentence.\nX = 1\n```\n"
+    );
+}
+
+#[test]
+fn comment_the_entry_does_not_name_stays_as_written() {
+    for (lang, marker, comment) in [
+        (
+            "javascript",
+            Some("//"),
+            "/** First sentence. Second sentence. */",
+        ),
+        ("html", None, "<!-- First sentence. Second sentence. -->"),
+        ("rust", None, "// First sentence. Second sentence."),
+    ] {
+        let input = format!("```{lang}\n{comment}\n```\n");
+        let cfg = config(Format::Markdown, code_map(&[(lang, marker, None)]));
+        assert_eq!(round_trip(&input, &cfg), input);
+    }
+}
