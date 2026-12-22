@@ -613,41 +613,52 @@ fn path_glob_match(pattern: &str, path: &str) -> bool {
 fn glob_parts(pattern: &str, path: &str) -> bool {
     let pat: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
     let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    match_parts(&pat, &segs)
-}
-
-fn match_parts(pat: &[&str], segs: &[&str]) -> bool {
-    if pat.is_empty() {
-        return segs.is_empty();
-    }
-    if pat[0] == "**" {
-        if match_parts(&pat[1..], segs) {
-            return true;
-        }
-        return !segs.is_empty() && match_parts(pat, &segs[1..]);
-    }
-    !segs.is_empty() && seg_match(pat[0], segs[0]) && match_parts(&pat[1..], &segs[1..])
+    wildcard_match(&pat, &segs, |p| *p == "**", |p, seg| seg_match(p, seg))
 }
 
 fn seg_match(pattern: &str, segment: &str) -> bool {
-    fn rec(pat: &[char], text: &[char]) -> bool {
-        if pat.is_empty() {
-            return text.is_empty();
-        }
-        if pat[0] == '*' {
-            if rec(&pat[1..], text) {
-                return true;
-            }
-            return !text.is_empty() && rec(pat, &text[1..]);
-        }
-        if text.is_empty() {
-            return false;
-        }
-        (pat[0] == '?' || pat[0] == text[0]) && rec(&pat[1..], &text[1..])
-    }
     let pat: Vec<char> = pattern.chars().collect();
     let text: Vec<char> = segment.chars().collect();
-    rec(&pat, &text)
+    wildcard_match(&pat, &text, |p| *p == '*', |p, c| *p == '?' || p == c)
+}
+
+/// Match `items` against `pattern`. A part `is_star` accepts stands for any
+/// run of items, the empty one included. `matches_one` compares every other
+/// part with a single item.
+///
+/// The parts between two stars have a fixed length, so the first place they
+/// fit leaves the most room for the rest. Only the last star ever has to take
+/// one more item, which bounds the work by `pattern.len() * items.len()`.
+fn wildcard_match<P, T>(
+    pattern: &[P],
+    items: &[T],
+    is_star: impl Fn(&P) -> bool,
+    matches_one: impl Fn(&P, &T) -> bool,
+) -> bool {
+    let (mut p, mut i) = (0, 0);
+    // The part after the last star, and the first item that star left over.
+    let mut retry: Option<(usize, usize)> = None;
+    while i < items.len() {
+        match pattern.get(p) {
+            Some(part) if is_star(part) => {
+                p += 1;
+                retry = Some((p, i));
+            }
+            Some(part) if matches_one(part, &items[i]) => {
+                p += 1;
+                i += 1;
+            }
+            _ => {
+                let Some((after_star, first)) = retry else {
+                    return false;
+                };
+                p = after_star;
+                i = first + 1;
+                retry = Some((p, i));
+            }
+        }
+    }
+    pattern[p..].iter().all(is_star)
 }
 
 #[cfg(test)]
@@ -958,6 +969,41 @@ verbatim_commands = ["Verb"]
         assert!(path_glob_match("*.md", "docs/a.md"));
         assert!(path_glob_match("notes/?.txt", "notes/a.txt"));
         assert!(!path_glob_match("notes/?.txt", "notes/ab.txt"));
+    }
+
+    #[test]
+    fn a_star_gives_back_only_what_the_rest_needs() {
+        for (pattern, path, expected) in [
+            ("docs/*ab*b.md", "docs/aabab.md", true),
+            ("docs/*ab*b.md", "docs/aaba.md", false),
+            ("docs/a*", "docs/a", true),
+            ("docs/a*?", "docs/a", false),
+            ("**/b/c/**/d.md", "a/b/b/c/x/y/d.md", true),
+            ("**/b/c/**/d.md", "b/c/d.md", true),
+            ("**/b/c/**/d.md", "a/b/x/c/d.md", false),
+            ("docs/**", "docs", true),
+            ("docs/*", "docs", false),
+        ] {
+            assert_eq!(
+                path_rule_matches(pattern, path),
+                expected,
+                "{pattern} against {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_of_stars_does_not_hang() {
+        let segment = format!("docs/{}x.md", "*".repeat(64));
+        assert!(!path_rule_matches(
+            &segment,
+            &format!("docs/{}", "a".repeat(64))
+        ));
+        let directories = format!("{}x.md", "**/".repeat(64));
+        assert!(!path_rule_matches(
+            &directories,
+            &format!("{}b.md", "a/".repeat(64))
+        ));
     }
 
     #[test]
