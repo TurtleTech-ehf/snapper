@@ -88,3 +88,28 @@ fn long_markdown_paragraph_scales_linearly() {
     assert_linear_step(samples[0], samples[1]);
     assert_linear_step(samples[1], samples[2]);
 }
+
+/// Text that made the splitter read the rest of the paragraph again for
+/// every sentence in it.
+const REPEATED: &[&str] = &["foo bar. ", "See. iCloud ", "**Bold.** Next "];
+
+#[test]
+fn repeated_text_formats_in_linear_time() {
+    let cfg = FormatConfig {
+        format: Format::Markdown,
+        max_width: 0,
+        ..Default::default()
+    };
+    for pattern in REPEATED {
+        let time = |bytes: usize| {
+            let input = pattern.repeat(bytes / pattern.len());
+            let started = Instant::now();
+            format_text(black_box(&input), &cfg).expect("format repeated text");
+            started.elapsed()
+        };
+        let _ = time(256);
+        let (smaller, larger) = (time(8_000), time(32_000));
+        eprintln!("pattern={pattern:?} smaller={smaller:?} larger={larger:?}");
+        assert_linear_step(smaller, larger);
+    }
+}

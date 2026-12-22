@@ -3895,29 +3895,21 @@ where
 }
 
 fn push_lowercase_proper_noun_splits(out: &mut Vec<String>, seg: &str) {
-    // Match on the trimmed view so leading/trailing wrap space does not
-    // hide `iCloud`. Keep the original bytes when there is no split so
-    // abbreviation merge still sees UAX trailing space before `~` / `$`.
-    if let Some((head, rest)) = take_lowercase_proper_noun_sentence(seg.trim()) {
-        out.push(head);
-        push_lowercase_proper_noun_splits(out, &rest);
-    } else if !seg.is_empty() {
-        out.push(seg.to_string());
-    }
-}
-
-fn take_lowercase_proper_noun_sentence(seg: &str) -> Option<(String, String)> {
-    static CAP: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?s)^(.*?[.!?])\s+([a-z]+[A-Z][A-Za-z0-9]*[\s\S]*)$")
-            .expect("valid lowercase-proper-noun sentence regex")
+    static START: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"[.!?]\s+[a-z]+[A-Z]").expect("valid lowercase-proper-noun sentence regex")
     });
-    let c = CAP.captures(seg)?;
-    let head = c.get(1)?.as_str().trim();
-    let rest = c.get(2)?.as_str().trim();
-    if head.is_empty() || rest.is_empty() {
-        return None;
+    // The last piece keeps its trailing blanks, so the abbreviation merge
+    // still sees the UAX space before `~` / `$`.
+    let mut from = 0usize;
+    for found in START.find_iter(seg) {
+        let end = found.start() + 1;
+        let blanks = seg[end..].len() - seg[end..].trim_start().len();
+        out.push(seg[from..end].trim().to_string());
+        from = end + blanks;
     }
-    Some((head.to_string(), rest.to_string()))
+    if from < seg.len() {
+        out.push(seg[from..].to_string());
+    }
 }
 
 /// Split each segment after a terminator and whitespace when the next word
@@ -3930,14 +3922,12 @@ fn split_before_sentence_starts(segments: &[String], lowercase: bool) -> Vec<Str
     let mut out = Vec::with_capacity(segments.len());
     for seg in segments {
         let chars: Vec<(usize, char)> = seg.char_indices().collect();
+        let mut code = CodeSpans::new(seg);
         let mut from = 0usize;
         let mut i = 0usize;
         while i < chars.len() {
             let (at, c) = chars[i];
-            if !matches!(c, '.' | '!' | '?')
-                || escaped_punct(seg, at)
-                || punct_inside_code_span(seg, at)
-            {
+            if !matches!(c, '.' | '!' | '?') || escaped_punct(seg, at) || code.cover(at) {
                 i += 1;
                 continue;
             }
@@ -4096,46 +4086,30 @@ fn split_after_markup_sentence_end(
 ) -> Vec<String> {
     let mut out = Vec::new();
     for seg in segments {
-        push_markup_sentence_splits(
-            &mut out,
-            seg.trim(),
-            lowercase,
-            abbrev_re,
-            multi_re,
-            extra,
-            format,
-        );
+        let mut rest = seg.trim();
+        while let Some((head, next)) =
+            take_markup_terminal_sentence(rest, lowercase, abbrev_re, multi_re, extra, format)
+        {
+            out.push(head.to_string());
+            rest = next;
+        }
+        if !rest.is_empty() {
+            out.push(rest.to_string());
+        }
     }
-    out.into_iter().filter(|s| !s.is_empty()).collect()
+    out
 }
 
-fn push_markup_sentence_splits(
-    out: &mut Vec<String>,
-    seg: &str,
+/// The first sentence of `seg` that ends at a markup closer, and what
+/// follows it.
+fn take_markup_terminal_sentence<'a>(
+    seg: &'a str,
     lowercase: bool,
     abbrev_re: &Regex,
     multi_re: &Regex,
     extra: Option<&Regex>,
     format: Option<Format>,
-) {
-    if let Some((head, rest)) =
-        take_markup_terminal_sentence(seg, lowercase, abbrev_re, multi_re, extra, format)
-    {
-        out.push(head);
-        push_markup_sentence_splits(out, &rest, lowercase, abbrev_re, multi_re, extra, format);
-    } else if !seg.is_empty() {
-        out.push(seg.to_string());
-    }
-}
-
-fn take_markup_terminal_sentence(
-    seg: &str,
-    lowercase: bool,
-    abbrev_re: &Regex,
-    multi_re: &Regex,
-    extra: Option<&Regex>,
-    format: Option<Format>,
-) -> Option<(String, String)> {
+) -> Option<(&'a str, &'a str)> {
     // Terminal `.!?` immediately before `**` / `*` / `_` / backticks /
     // `~~` / Org `/` `=` `+` / `](url)` / an escaped closer (`\*`), or an
     // RST interpreted-text closer then `.!?`, then whitespace, then a new
@@ -4153,22 +4127,23 @@ fn take_markup_terminal_sentence(
     // (`**e.g.** foo`, `[Example Inc.](url) now`) stays one sentence.
     static CAP: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r#"(?s)^(.*?(?:[.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\)|\\[*_`~"'])+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?]))\s+([A-Z][\s\S]*|["'][A-Z][\s\S]*|`[\s\S]*)$"#,
+            r#"([.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\)|\\[*_`~"'])+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?])\s+([A-Z]|["'][A-Z]|`)"#,
         )
         .expect("valid markup-terminal sentence regex")
     });
     static CAP_LOWER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r#"(?s)^(.*?(?:[.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\)|\\[*_`~"'])+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?]))\s+([A-Za-z][\s\S]*|["'][A-Za-z][\s\S]*|`[\s\S]*)$"#,
+            r#"([.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\)|\\[*_`~"'])+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?])\s+([A-Za-z]|["'][A-Za-z]|`)"#,
         )
         .expect("valid markup-terminal lowercase sentence regex")
     });
     let re = if lowercase { &*CAP_LOWER } else { &*CAP };
+    let mut code = CodeSpans::new(seg);
     let mut offset = 0usize;
     while offset < seg.len() {
         let c = re.captures(&seg[offset..])?;
         let head_end = offset + c.get(1)?.end();
-        let rest = c.get(2)?.as_str().trim();
+        let rest = seg[offset + c.get(2)?.start()..].trim();
         if let Some(at) = markup_terminator_at(&seg[..head_end]) {
             // `**Bold.** Next` and `` `Code.` Next `` stay boundaries:
             // the closer's period still ends a sentence before a capital.
@@ -4178,8 +4153,7 @@ fn take_markup_terminal_sentence(
             let escaped_closer = seg[at..head_end].contains('\\');
             let false_end = escaped_punct(seg, at)
                 || (escaped_closer && format == Some(Format::Org))
-                || (punct_inside_code_span(seg, at)
-                    && (escaped_closer || starts_lowercase_word(rest)))
+                || ((escaped_closer || starts_lowercase_word(rest)) && code.cover(at))
                 || (format == Some(Format::Typst)
                     && crate::parser::typst::typst_byte_in_raw(seg, at));
             if false_end {
@@ -4205,7 +4179,7 @@ fn take_markup_terminal_sentence(
         if markup_head_leaves_delim_span_open(head, rest, format) {
             return None;
         }
-        return Some((head.to_string(), rest.to_string()));
+        return Some((head, rest));
     }
     None
 }
@@ -4265,28 +4239,41 @@ fn starts_lowercase_word(rest: &str) -> bool {
     rest.chars().next().is_some_and(|c| c.is_lowercase())
 }
 
-/// True when byte `at` sits inside a Markdown backtick span.
-/// Emphasis, strike, and Org verbatim stay sentence ends before a capital
-/// (`**Bold.** Next`, `` `Code.` Next ``, `=Verbatim.= Next`).
-fn punct_inside_code_span(text: &str, at: usize) -> bool {
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < text.len() && i <= at {
-        if bytes[i] == b'`'
-            && let Some(end) = find_md_code_span(text, i)
-        {
-            if i < at && at < end {
-                return true;
-            }
-            if end > i {
-                i = end;
-                continue;
-            }
+/// The Markdown backtick spans of a text, read from left to right.
+///
+/// The splitters ask about one full stop after another. Each question
+/// reads on from the last one, so a paragraph is walked once.
+struct CodeSpans<'a> {
+    text: &'a str,
+    read: usize,
+    last: std::ops::Range<usize>,
+}
+
+impl<'a> CodeSpans<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            read: 0,
+            last: 0..0,
         }
-        let ch = text[i..].chars().next().expect("i is in range");
-        i += ch.len_utf8();
     }
-    false
+
+    /// True when byte `at` sits inside a span. `at` never goes back.
+    /// Emphasis, strike, and Org verbatim stay sentence ends before a
+    /// capital (`**Bold.** Next`, `` `Code.` Next ``, `=Verbatim.= Next`).
+    fn cover(&mut self, at: usize) -> bool {
+        while self.read <= at && self.read < self.text.len() {
+            let from = self.read;
+            self.read = match find_md_code_span(self.text, from) {
+                Some(end) => {
+                    self.last = from..end;
+                    end
+                }
+                None => from + 1,
+            };
+        }
+        self.last.start < at && at < self.last.end
+    }
 }
 
 /// True when the word before the closer's period is an abbreviation
@@ -11550,10 +11537,11 @@ mod tests {
     #[test]
     fn paren_space_before_closer_then_capital_splits_like_tight_closer() {
         // GitHub #266: UAX breaks `(. aA. )A` after the space. Glue only
-        // `)`, not `)A`. The tight form already splits after `)`.
+        // `)`, not `)A`, and keep the space: it is part of the text. The
+        // tight form already splits after `)`.
         assert_eq!(
             split("(. aA. )A"),
-            vec!["(. aA.)".to_string(), "A".to_string()]
+            vec!["(. aA. )".to_string(), "A".to_string()]
         );
         assert_eq!(
             split("(. aA.)A"),
@@ -11568,12 +11556,25 @@ mod tests {
         // toggle DelimState back inside.
         assert_eq!(
             split(r#"(. aA. )"A"#),
-            vec![r#"(. aA.)"#.to_string(), r#""A"#.to_string()]
+            vec![r#"(. aA. )"#.to_string(), r#""A"#.to_string()]
         );
         assert_eq!(
             split(r#"(. aA. )'A"#),
-            vec![r#"(. aA.)"#.to_string(), r#"'A"#.to_string()]
+            vec![r#"(. aA. )"#.to_string(), r#"'A"#.to_string()]
         );
+    }
+
+    #[test]
+    fn space_before_closer_survives_a_lowercase_proper_noun() {
+        for word in ["Phone", "iPhone"] {
+            assert_eq!(
+                split(&format!("See (the notes. {word} works. ) Next one.")),
+                vec![
+                    format!("See (the notes. {word} works. )"),
+                    "Next one.".to_string()
+                ]
+            );
+        }
     }
 
     #[test]
@@ -12130,6 +12131,24 @@ mod tests {
             );
             assert_eq!(format_text(&out, &cfg).unwrap(), out);
         }
+    }
+
+    /// One stack frame per sentence would overflow a test thread here.
+    #[test]
+    fn long_paragraphs_split_without_recursion() {
+        let proper_nouns = "See. iCloud ".repeat(30_000);
+        let pieces = split_before_lowercase_proper_nouns([proper_nouns.as_str()]);
+        assert_eq!(pieces.len(), 30_001);
+        assert_eq!(pieces[1], "iCloud See.");
+        assert_eq!(pieces[30_000], "iCloud ", "the last piece keeps its blank");
+
+        let bold = "**Bold.** Next ".repeat(20_000);
+        let pieces = UnicodeSentenceSplitter::new()
+            .with_format(Format::Markdown)
+            .split_markup_sentences(vec![bold]);
+        assert_eq!(pieces.len(), 20_001);
+        assert_eq!(pieces[1], "Next **Bold.**");
+        assert_eq!(pieces[20_000], "Next");
     }
 
     #[test]
