@@ -9,6 +9,7 @@ static QUOTED_PUNCT_END_RE: LazyLock<Regex> =
 
 use crate::abbreviations;
 use crate::format::Format;
+use crate::parser::span::strip_closer_escape;
 use crate::sentence::SentenceSplitter;
 
 const ORG_ITALIC_PATTERN: &str = r"/[^/\s\n](?:[^/\n]*[^/\s\n])?/";
@@ -4136,8 +4137,9 @@ fn take_markup_terminal_sentence(
     format: Option<Format>,
 ) -> Option<(String, String)> {
     // Terminal `.!?` immediately before `**` / `*` / `_` / backticks /
-    // `~~` / Org `/` `=` `+` / `](url)`, or an RST interpreted-text
-    // closer then `.!?`, then whitespace, then a new sentence.
+    // `~~` / Org `/` `=` `+` / `](url)` / an escaped closer (`\*`), or an
+    // RST interpreted-text closer then `.!?`, then whitespace, then a new
+    // sentence.
     // A new sentence is an uppercase word, an opening quote plus an
     // uppercase word, or an opening backtick (a code span).
     // When lowercase starts are on, a lowercase word counts too.
@@ -4151,13 +4153,13 @@ fn take_markup_terminal_sentence(
     // (`**e.g.** foo`, `[Example Inc.](url) now`) stays one sentence.
     static CAP: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r#"(?s)^(.*?(?:[.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\))+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?]))\s+([A-Z][\s\S]*|["'][A-Z][\s\S]*|`[\s\S]*)$"#,
+            r#"(?s)^(.*?(?:[.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\)|\\[*_`~"'])+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?]))\s+([A-Z][\s\S]*|["'][A-Z][\s\S]*|`[\s\S]*)$"#,
         )
         .expect("valid markup-terminal sentence regex")
     });
     static CAP_LOWER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r#"(?s)^(.*?(?:[.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\))+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?]))\s+([A-Za-z][\s\S]*|["'][A-Za-z][\s\S]*|`[\s\S]*)$"#,
+            r#"(?s)^(.*?(?:[.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\)|\\[*_`~"'])+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?]))\s+([A-Za-z][\s\S]*|["'][A-Za-z][\s\S]*|`[\s\S]*)$"#,
         )
         .expect("valid markup-terminal lowercase sentence regex")
     });
@@ -4171,8 +4173,13 @@ fn take_markup_terminal_sentence(
             // `**Bold.** Next` and `` `Code.` Next `` stay boundaries:
             // the closer's period still ends a sentence before a capital.
             // A lowercase word does not, and neither does an escaped period.
+            // A backslash escapes no closer in a code span. In Org `\_ ` is an
+            // entity that needs its blank.
+            let escaped_closer = seg[at..head_end].contains('\\');
             let false_end = escaped_punct(seg, at)
-                || (punct_inside_code_span(seg, at) && starts_lowercase_word(rest))
+                || (escaped_closer && format == Some(Format::Org))
+                || (punct_inside_code_span(seg, at)
+                    && (escaped_closer || starts_lowercase_word(rest)))
                 || (format == Some(Format::Typst)
                     && crate::parser::typst::typst_byte_in_raw(seg, at));
             if false_end {
@@ -4222,8 +4229,10 @@ fn markup_terminator_at(head: &str) -> Option<usize> {
             }
         }
         let ch = head[..end].chars().next_back()?;
-        if matches!(ch, '*' | '_' | '`' | '~' | '/' | '=' | '+') {
-            end -= ch.len_utf8();
+        let cut = end - ch.len_utf8();
+        let core = strip_closer_escape(&head[..end], &head[..cut]);
+        if core.len() < cut || matches!(ch, '*' | '_' | '`' | '~' | '/' | '=' | '+') {
+            end = core.len();
             continue;
         }
         break;
@@ -4305,6 +4314,7 @@ fn strip_trailing_markup_for_abbrev(s: &str) -> &str {
     loop {
         let next = strip_md_link_suffix(core)
             .trim_end_matches(['*', '_', '`', '~', '/', '=', '+', ']', ')', '"', '\'']);
+        let next = strip_closer_escape(core, next);
         if next.len() == core.len() {
             break;
         }

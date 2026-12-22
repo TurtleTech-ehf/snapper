@@ -346,12 +346,32 @@ fn ends_sentence_punct_tracked(s: &str, links: Option<&[usize]>) -> bool {
     let mut core = s.trim_end();
     loop {
         let next = strip_trailing_md_link_dest(core, links).trim_end_matches(SENTENCE_CLOSERS);
+        let next = strip_closer_escape(core, next);
         if next.len() == core.len() {
             break;
         }
         core = next;
     }
     core.ends_with('.') || core.ends_with('!') || core.ends_with('?')
+}
+
+/// `core` is `whole` without its trailing closers. Drop the backslash that
+/// escapes the first of them, so `One.\*` is seen to end in a full stop.
+///
+/// An even run of backslashes escapes itself (`One.\\*`). `\)`, `\]` and
+/// `\}` are TeX and keep theirs. A later backtick closes a code span, where
+/// a backslash is only a backslash (`` `a.\*` ``).
+pub(crate) fn strip_closer_escape<'a>(whole: &str, core: &'a str) -> &'a str {
+    let closers = &whole[core.len()..];
+    if !closers.starts_with(['*', '_', '`', '~', '"', '\'']) || closers[1..].contains('`') {
+        return core;
+    }
+    let slashes = core.bytes().rev().take_while(|&b| b == b'\\').count();
+    if slashes % 2 == 1 {
+        &core[..core.len() - 1]
+    } else {
+        core
+    }
 }
 
 /// If `s` ends with CommonMark `](dest)` or `](dest "title")`, keep the `]`
@@ -656,6 +676,29 @@ mod tests {
         assert!(!ends_sentence_punct(
             "Visit [Example Inc.](http://x.com) now"
         ));
+    }
+
+    #[test]
+    fn ends_sentence_punct_sees_period_before_an_escaped_closer() {
+        for ends in [
+            r"One.\*",
+            r"One.\*\*",
+            r"One.\**",
+            r"**One.\***",
+            r"One.*\*",
+            r"One?\_",
+            r"One!\`",
+            r"One.\~",
+            r#"One.\""#,
+            r"One.\')",
+        ] {
+            assert!(ends_sentence_punct(ends), "{ends}");
+        }
+        for open in [
+            r"One\*", r"One.\\*", r"One.\)", r"One.\]", r"One.\}", r"One.\", r"`a.\*`",
+        ] {
+            assert!(!ends_sentence_punct(open), "{open}");
+        }
     }
 
     #[test]

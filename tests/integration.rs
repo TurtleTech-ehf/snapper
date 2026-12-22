@@ -66,6 +66,8 @@ mod md_empty_atx_heading;
 mod md_empty_list_item;
 #[path = "md_eof_list_quote.rs"]
 mod md_eof_list_quote;
+#[path = "md_escaped_closer.rs"]
+mod md_escaped_closer;
 #[path = "md_example_list.rs"]
 mod md_example_list;
 #[path = "md_four_space_nested_list.rs"]
