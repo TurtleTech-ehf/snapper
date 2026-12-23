@@ -3,14 +3,17 @@
 //!
 //! The comparison is `git diff -U0` against the merge base of `<ref>` and
 //! `HEAD` (so `<ref>` itself is `HEAD` when the flag is omitted). Diffs
-//! pass `--no-ext-diff` and `:(literal)` pathspecs, and a rename is diffed
-//! from both sides so the new path is not reported as a brand-new file.
+//! pass `--no-ext-diff`, `--no-textconv`, `--text` and `:(literal)` pathspecs,
+//! and a rename is diffed from both sides so the new path is not reported as a
+//! brand-new file. File names go to git and come from it as bytes, and git
+//! speaks English here whatever the user's language is.
 //! A paragraph is a run of non-blank lines. Editing one line of a
 //! paragraph reflows that paragraph, because a sentence break moves the
 //! lines around it. Paragraphs with no added or modified line stay byte
 //! for byte, including their newline style.
 
 use std::collections::BTreeSet;
+use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -32,28 +35,44 @@ pub enum Touch {
 /// 1-indexed inclusive line numbers added on the new side of a unified diff.
 ///
 /// Counts come from `@@ -old +new @@` headers. A missing count means one
-/// line. A new-side count of zero is a deletion. The paragraph that now
-/// borders that hole is still touched, so a deletion-only edit is not skipped.
+/// line. A new-side count of zero is a deletion below that line. The
+/// paragraph that lost a line there is still touched, so a deletion-only edit
+/// is not skipped.
 pub fn added_lines(diff: &str) -> Vec<usize> {
-    let mut lines = BTreeSet::new();
-    for header in diff.lines().filter_map(hunk_header) {
-        let (start, count) = header;
-        if count == 0 {
-            if start == 0 {
-                lines.insert(1);
-            } else {
-                lines.insert(start);
-                if start > 1 {
-                    lines.insert(start - 1);
-                }
-            }
+    touched_lines(diff, |_| true)
+}
+
+/// `joined(n)` says that lines `n` and `n + 1` of the new file have no blank
+/// line between them, neither of the two being blank.
+fn touched_lines(diff: &str, joined: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut touched = BTreeSet::new();
+    let mut lines = diff.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some((start, count)) = hunk_header(line) else {
+            continue;
+        };
+        if count > 0 {
+            touched.extend(start..start.saturating_add(count));
             continue;
         }
-        for line in start..start.saturating_add(count) {
-            lines.insert(line);
+        let mut removed = Vec::new();
+        while let Some(line) = lines.next_if(|line| line.starts_with('-')) {
+            removed.push(line[1..].trim().is_empty());
+        }
+        // Text next to the hole belonged to the paragraph on that side. A
+        // blank line there kept the two apart, and that paragraph is as it
+        // was, unless the hole has joined it with the other one.
+        let blank_first = removed.first().copied().unwrap_or(false);
+        let blank_last = removed.last().copied().unwrap_or(false);
+        let both_blank_and_joined = blank_first && blank_last && joined(start);
+        if start > 0 && (!blank_first || both_blank_and_joined) {
+            touched.insert(start);
+        }
+        if !blank_last || both_blank_and_joined {
+            touched.insert(start + 1);
         }
     }
-    lines.into_iter().collect()
+    touched.into_iter().collect()
 }
 
 /// Paragraph ranges (1-indexed, inclusive) that contain any `touched` line.
@@ -136,17 +155,14 @@ pub fn changed_prose_files(base: &str) -> Result<Vec<PathBuf>> {
             "--find-renames",
             "--no-ext-diff",
             "--no-color",
-            &base,
+            base.as_str(),
         ],
     )?;
-    names.extend(null_split(&diff));
+    names.extend(null_split(&diff)?);
     let untracked = git(&top, ["ls-files", "-z", "--others", "--exclude-standard"])?;
-    names.extend(null_split(&untracked));
+    names.extend(null_split(&untracked)?);
     let mut paths = Vec::new();
     for name in names {
-        if name.is_empty() {
-            continue;
-        }
         let path = top.join(&name);
         if path.is_file() && Format::recognized_from_path(&path).is_some() {
             paths.push(path);
@@ -197,11 +213,10 @@ pub fn touch_for_path_in(cwd: &Path, base: &str, path: &Path) -> Result<Touch> {
             .into());
         }
     };
-    // `absolute` does not follow symlinks, so a link inside this checkout can
-    // still name a file outside it. The resolved path has to stay under the root.
-    ensure_resolved_inside(&abs, &top)?;
-    let rel = repo_relative(&abs, &top)?;
-    let rel_s = rel.to_string_lossy().replace('\\', "/");
+    // Git knows the file by its real place in the checkout, and that is the
+    // file that is read and written. A link can also lead out of the checkout.
+    let resolved = ensure_resolved_inside(&abs, &top)?;
+    let rel = git_name(&resolved, &top)?;
     let base = comparison_base(&top, base)?;
     let raw = git(
         &top,
@@ -212,28 +227,41 @@ pub fn touch_for_path_in(cwd: &Path, base: &str, path: &Path) -> Result<Touch> {
             "--find-renames",
             "--no-ext-diff",
             "--no-color",
-            &base,
+            base.as_str(),
         ],
     )?;
-    let specs = pathspecs_for(&parse_raw_z(&raw), &rel_s);
-    let mut args = vec![
-        "diff".to_string(),
-        "-U0".to_string(),
-        "--no-color".to_string(),
-        "--no-ext-diff".to_string(),
-        "--find-renames".to_string(),
-        base.clone(),
-        "--".to_string(),
-    ];
-    args.extend(specs);
+    let mut args: Vec<OsString> = [
+        "diff",
+        "-U0",
+        "--no-color",
+        "--no-ext-diff",
+        // A converter would give the line numbers of its own output.
+        "--no-textconv",
+        // Without this a `-diff` attribute hides the lines.
+        "--text",
+        "--find-renames",
+        base.as_str(),
+        "--",
+    ]
+    .map(OsString::from)
+    .into();
+    args.extend(pathspecs_for(&parse_raw_z(&raw)?, &rel));
     let diff = git(&top, args)?;
     if diff_has_file(&diff) {
-        if diff.contains("Binary files") && !diff.contains("@@") {
-            return Ok(Touch::All);
-        }
-        return Ok(Touch::Lines(added_lines(&diff)));
+        let text = std::fs::read(&resolved)
+            .with_context(|| format!("failed to read {}", path.display()))?;
+        let blank: Vec<bool> = text
+            .split(|byte| *byte == b'\n')
+            .map(|line| line.trim_ascii().is_empty())
+            .collect();
+        let is_text = |line: usize| line > 0 && blank.get(line - 1) == Some(&false);
+        // Only headers and blanks are read from it, not the text.
+        let diff = String::from_utf8_lossy(&diff);
+        return Ok(Touch::Lines(touched_lines(&diff, |line| {
+            is_text(line) && is_text(line + 1)
+        })));
     }
-    if exists_at_ref(&top, &base, &rel_s)? {
+    if exists_at_ref(&top, &base, &rel)? {
         Ok(Touch::Lines(Vec::new()))
     } else {
         Ok(Touch::All)
@@ -1220,20 +1248,23 @@ fn ensure_resolved_inside(path: &Path, top: &Path) -> Result<PathBuf> {
     .into())
 }
 
-fn repo_relative(path: &Path, top: &Path) -> Result<PathBuf> {
-    ensure_resolved_inside(path, top)?;
-    if let Ok(rel) = path.strip_prefix(top) {
-        return Ok(rel.to_path_buf());
-    }
-    let path_c = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+/// Name git has for the canonical path `resolved` in the checkout `top`.
+pub(crate) fn git_name(resolved: &Path, top: &Path) -> Result<OsString> {
     let top_c = top.canonicalize().unwrap_or_else(|_| top.to_path_buf());
-    Ok(path_c
+    let rel = resolved
         .strip_prefix(&top_c)
-        .map(|rel| rel.to_path_buf())
         .map_err(|_| RepoPathError::Outside {
-            path: path.to_path_buf(),
+            path: resolved.to_path_buf(),
             top: top.to_path_buf(),
-        })?)
+        })?;
+    #[cfg(windows)]
+    {
+        Ok(rel.to_string_lossy().replace('\\', "/").into())
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(rel.as_os_str().to_os_string())
+    }
 }
 
 fn validate_ref(base: &str) -> Result<()> {
@@ -1248,31 +1279,33 @@ fn validate_ref(base: &str) -> Result<()> {
     Ok(())
 }
 
-fn toplevel(start: &Path) -> Result<PathBuf> {
-    let stdout = git(start, ["rev-parse", "--show-toplevel"]).with_context(|| {
-        format!(
-            "not a git repository (needed for --changed; looked from {})",
-            start.display()
-        )
-    })?;
-    let line = stdout
-        .lines()
-        .next()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .context("git rev-parse --show-toplevel returned no path")?;
-    Ok(PathBuf::from(line))
+pub(crate) fn toplevel(start: &Path) -> Result<PathBuf> {
+    let stdout = git(start, ["rev-parse", "--show-toplevel"])
+        .with_context(|| format!("not a git repository (looked from {})", start.display()))?;
+    path_line(stdout)?.context("git rev-parse --show-toplevel returned no path")
 }
 
-fn exists_at_ref(top: &Path, base: &str, rel: &str) -> Result<bool> {
-    let spec = format!("{base}:{rel}");
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(top)
-        .args(["cat-file", "-e", &spec])
-        .output()
-        .with_context(|| format!("failed to run git cat-file -e {spec}"))?;
-    Ok(output.status.success())
+/// The path git printed, without the line break it puts after it. A path may
+/// itself end with a blank or a line break.
+pub(crate) fn path_line(mut stdout: Vec<u8>) -> Result<Option<PathBuf>> {
+    if stdout.last() == Some(&b'\n') {
+        stdout.pop();
+    }
+    if stdout.is_empty() {
+        return Ok(None);
+    }
+    os_string(stdout).map(|path| Some(PathBuf::from(path)))
+}
+
+/// Whether the commit or tree `base` has the file `rel`.
+///
+/// `git show` and `git cat-file` fail for a missing file as they do for
+/// anything else, and only their message tells the two apart.
+pub(crate) fn exists_at_ref(top: &Path, base: &str, rel: &OsStr) -> Result<bool> {
+    let spec = literal_pathspec(rel);
+    let args = ["ls-tree", "-z", "--name-only", base, "--"].map(OsStr::new);
+    let listed = git(top, args.into_iter().chain([spec.as_os_str()]))?;
+    Ok(!listed.is_empty())
 }
 
 /// Commit `git diff` should use: the merge base of `requested` and `HEAD`.
@@ -1288,6 +1321,7 @@ fn comparison_base(top: &Path, requested: &str) -> Result<String> {
         return empty_tree(top);
     }
     let stdout = git(top, ["merge-base", requested, "HEAD"])?;
+    let stdout = String::from_utf8_lossy(&stdout);
     let base = stdout.trim();
     if base.is_empty() || base.chars().any(|c| c.is_whitespace() || c == '\0') {
         bail!("git merge-base {requested} HEAD returned no commit");
@@ -1296,9 +1330,7 @@ fn comparison_base(top: &Path, requested: &str) -> Result<String> {
 }
 
 fn head_exists(top: &Path) -> bool {
-    Command::new("git")
-        .arg("-C")
-        .arg(top)
+    git_command(top)
         .args(["rev-parse", "--verify", "--quiet", "HEAD"])
         .output()
         .map(|output| output.status.success())
@@ -1309,6 +1341,7 @@ fn head_exists(top: &Path) -> bool {
 /// unborn `HEAD` still has untracked prose to check.
 fn empty_tree(top: &Path) -> Result<String> {
     let stdout = git(top, ["hash-object", "-t", "tree", "/dev/null"])?;
+    let stdout = String::from_utf8_lossy(&stdout);
     let hash = stdout.trim();
     if hash.is_empty() {
         bail!("git hash-object did not return the empty tree");
@@ -1317,53 +1350,36 @@ fn empty_tree(top: &Path) -> Result<String> {
 }
 
 struct RawChange {
-    old: String,
-    new: String,
+    old: OsString,
+    new: OsString,
 }
 
 /// `git diff --raw -z` records. A rename or copy is `meta\0old\0new\0`.
 /// Every other status is `meta\0path\0`.
-fn parse_raw_z(data: &str) -> Vec<RawChange> {
-    let parts: Vec<&str> = data.split('\0').collect();
-    let mut index = 0;
+fn parse_raw_z(data: impl AsRef<[u8]>) -> Result<Vec<RawChange>> {
+    let mut parts = data.as_ref().split(|byte| *byte == 0);
     let mut out = Vec::new();
-    while index < parts.len() {
-        let meta = parts[index];
-        if meta.is_empty() {
-            index += 1;
-            continue;
-        }
-        if !meta.starts_with(':') {
-            break;
-        }
-        let status = meta.split_whitespace().next_back().unwrap_or("");
-        let code = status.chars().next().unwrap_or('?');
-        if code == 'R' || code == 'C' {
-            if index + 2 >= parts.len() {
-                break;
-            }
-            out.push(RawChange {
-                old: parts[index + 1].to_string(),
-                new: parts[index + 2].to_string(),
-            });
-            index += 3;
-        } else if index + 1 < parts.len() {
-            let path = parts[index + 1].to_string();
-            out.push(RawChange {
-                old: path.clone(),
-                new: path,
-            });
-            index += 2;
+    while let Some(meta) = parts.next().filter(|meta| meta.starts_with(b":")) {
+        let status = meta.rsplit(|byte| *byte == b' ').next().unwrap_or_default();
+        let Some(old) = parts.next() else { break };
+        let new = if matches!(status.first(), Some(b'R' | b'C')) {
+            let Some(new) = parts.next() else { break };
+            new
         } else {
-            break;
-        }
+            old
+        };
+        out.push(RawChange {
+            old: os_string(old.to_vec())?,
+            new: os_string(new.to_vec())?,
+        });
     }
-    out
+    Ok(out)
 }
 
 /// Pathspecs for `rel`. A rename is diffed from both names: the new path
 /// alone is a new file, so every line looks added.
-fn pathspecs_for(changes: &[RawChange], rel: &str) -> Vec<String> {
+fn pathspecs_for(changes: &[RawChange], rel: impl AsRef<OsStr>) -> Vec<OsString> {
+    let rel = rel.as_ref();
     if let Some(change) = changes
         .iter()
         .find(|change| change.new == rel || change.old == rel)
@@ -1375,41 +1391,74 @@ fn pathspecs_for(changes: &[RawChange], rel: &str) -> Vec<String> {
 }
 
 /// `note[1].md` is a character class to git unless the pathspec is literal.
-fn literal_pathspec(path: &str) -> String {
-    format!(":(literal){path}")
+pub(crate) fn literal_pathspec(path: &OsStr) -> OsString {
+    let mut spec = OsString::from(":(literal)");
+    spec.push(path);
+    spec
 }
 
-fn git<I, S>(dir: &Path, args: I) -> Result<String>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<str>,
-{
-    let stored: Vec<String> = args
-        .into_iter()
-        .map(|arg| arg.as_ref().to_string())
-        .collect();
-    let output = Command::new("git")
+/// `git` in `dir`, with its messages in English.
+pub(crate) fn git_command(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(dir)
-        .args(&stored)
-        .output()
-        .with_context(|| format!("failed to run git {}", stored.join(" ")))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("git {} failed: {}", stored.join(" "), stderr.trim());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        .env("LC_ALL", "C")
+        .env_remove("LANGUAGE");
+    command
 }
 
-fn null_split(text: &str) -> Vec<String> {
-    text.split('\0')
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
+/// What git printed, as the bytes it printed.
+pub(crate) fn git<I, S>(dir: &Path, args: I) -> Result<Vec<u8>>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut command = git_command(dir);
+    command.args(args);
+    let args: Vec<_> = command
+        .get_args()
+        .skip(2)
+        .map(OsStr::to_string_lossy)
+        .collect();
+    let shown = format!("git {}", args.join(" "));
+    let output = command
+        .output()
+        .with_context(|| format!("failed to run {shown}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{shown} failed: {}", stderr.trim());
+    }
+    Ok(output.stdout)
+}
+
+/// A file name from git. On Unix it is any bytes, elsewhere it is UTF-8.
+pub(crate) fn os_string(name: Vec<u8>) -> Result<OsString> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        Ok(OsString::from_vec(name))
+    }
+    #[cfg(not(unix))]
+    {
+        String::from_utf8(name)
+            .map(OsString::from)
+            .context("git printed a file name that is not UTF-8")
+    }
+}
+
+/// The names in a `-z` listing.
+pub(crate) fn null_split(listing: &[u8]) -> Result<Vec<OsString>> {
+    listing
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| os_string(name.to_vec()))
         .collect()
 }
 
-fn diff_has_file(diff: &str) -> bool {
-    diff.lines().any(|line| line.starts_with("diff --git "))
+fn diff_has_file(diff: &[u8]) -> bool {
+    diff.split(|byte| *byte == b'\n')
+        .any(|line| line.starts_with(b"diff --git "))
 }
 
 /// New-side `(start, count)` from a hunk header, if `line` is one.
@@ -1444,15 +1493,39 @@ index 111..222 100644
 @@ -20,1 +22,0 @@
 @@ -30 +30 @@
 ";
-        assert_eq!(added_lines(diff), vec![1, 2, 3, 12, 13, 21, 22, 30]);
+        assert_eq!(added_lines(diff), vec![1, 2, 3, 12, 13, 22, 23, 30]);
     }
 
     #[test]
     fn a_deletion_hunk_touches_the_bordering_line() {
         let diff = "@@ -4 +3,0 @@ Fused sentence. Still fused.\n-Trailing line.\n";
-        assert_eq!(added_lines(diff), vec![2, 3]);
+        assert_eq!(added_lines(diff), vec![3, 4]);
         let at_start = "@@ -1 +0,0 @@\n-Intro line.\n";
         assert_eq!(added_lines(at_start), vec![1]);
+    }
+
+    /// `git diff -U0` for a line taken out of each place in
+    /// `A one / A two / blank / B one / B two`, and for the paragraphs.
+    #[test]
+    fn a_deletion_touches_the_paragraph_that_lost_the_line() {
+        for (removed, header, new, expected) in [
+            ("-A two\n", "+1,0", "A one\n\nB one\n", vec![(1, 1)]),
+            ("-B one\n", "+3,0", "A one\nA two\n\nB two\n", vec![(4, 4)]),
+            ("-A one\n-A two\n-\n", "+0,0", "B one\nB two\n", vec![]),
+            ("-\n-B one\n-B two\n", "+2,0", "A one\nA two\n", vec![]),
+            ("-\n", "+2,0", "A one\nA two\nB one\nB two\n", vec![(1, 4)]),
+            ("-\n", "+3,0", "A one\nA two\n\nB one\n", vec![]),
+        ] {
+            let diff = format!("@@ -9,9 {header} @@\n{removed}");
+            let lines: Vec<&str> = new.lines().collect();
+            let text = |n: usize| n > 0 && lines.get(n - 1).is_some_and(|line| !line.is_empty());
+            let touched = touched_lines(&diff, |n| text(n) && text(n + 1));
+            assert_eq!(
+                paragraphs_touching(new, &touched),
+                expected,
+                "{removed:?} {header} in {new:?}"
+            );
+        }
     }
 
     #[test]
@@ -2300,22 +2373,16 @@ index 111..222 100644
     fn raw_diff_pairs_a_rename_and_keeps_a_modify() {
         let data =
             ":100644 100644 aaa bbb R100\0old.md\0new.md\0:100644 100644 ccc ddd M\0note[1].md\0";
-        let changes = parse_raw_z(data);
+        let changes = parse_raw_z(data).unwrap();
         assert_eq!(changes.len(), 2);
         assert_eq!(changes[0].old, "old.md");
         assert_eq!(changes[0].new, "new.md");
         assert_eq!(changes[1].old, "note[1].md");
         let specs = pathspecs_for(&changes, "new.md");
-        assert_eq!(
-            specs,
-            vec![
-                ":(literal)old.md".to_string(),
-                ":(literal)new.md".to_string()
-            ]
-        );
+        assert_eq!(specs, vec![":(literal)old.md", ":(literal)new.md"]);
         assert_eq!(
             pathspecs_for(&changes, "note[1].md"),
-            vec![":(literal)note[1].md".to_string()]
+            vec![":(literal)note[1].md"]
         );
     }
 }

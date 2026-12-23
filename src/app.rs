@@ -271,7 +271,7 @@ fn run() -> Result<()> {
             let parent = abs.parent().unwrap_or(Path::new(".")).to_path_buf();
             git_top_cache
                 .entry(parent.clone())
-                .or_insert_with(|| git_toplevel_for_dir(&parent));
+                .or_insert_with(|| crate::changed::toplevel(&parent).ok());
         }
 
         // Always pre-warm the cache on the main thread (Sync model load).
@@ -545,25 +545,6 @@ fn process_file(
         output,
         scope: None,
     })
-}
-
-fn git_toplevel_for_dir(start: &Path) -> Option<PathBuf> {
-    process::Command::new("git")
-        .arg("-C")
-        .arg(start)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .and_then(|stdout| {
-            stdout
-                .lines()
-                .next()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(PathBuf::from)
-        })
 }
 
 /// Path printed for a file. Inside a git checkout this is relative to the
