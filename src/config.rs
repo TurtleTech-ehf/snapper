@@ -508,7 +508,10 @@ fn normalized_ignore_pattern(pattern: &str) -> std::borrow::Cow<'_, str> {
     if out.as_os_str().is_empty() {
         return std::borrow::Cow::Borrowed(pattern);
     }
-    std::borrow::Cow::Owned(out.to_string_lossy().replace('\\', "/"))
+    // A backslash stays a letter of the name, except on Windows where it
+    // separates directories. The glob then sees the same pattern as one
+    // written without the `./`.
+    std::borrow::Cow::Owned(slashed(&out))
 }
 
 /// Path of `path` relative to `root`, after joining a relative `path` onto `cwd`.
@@ -1161,6 +1164,28 @@ ignore = true
         std::fs::write(&cfg_path, "ignore = [\"docs/generated/*\"]\n").unwrap();
         let config = ProjectConfig::load(&cfg_path).unwrap();
         assert!(config.is_ignored(&file));
+    }
+
+    /// A backslash is a letter of the name. Dropping a `./` prefix must not
+    /// turn it into a slash, or `docs/a.md` is ignored in place of the file
+    /// the pattern names.
+    #[cfg(all(unix, any(feature = "cli", feature = "watch")))]
+    #[test]
+    fn an_ignore_pattern_keeps_a_backslash_in_the_name() {
+        let dotted = ProjectConfig::parse("ignore = [\"./docs\\\\a.md\"]\n").unwrap();
+        let plain = ProjectConfig::parse("ignore = [\"docs\\\\a.md\"]\n").unwrap();
+        let slash = Path::new("docs/a.md");
+        assert!(
+            !dotted.is_ignored(slash),
+            "docs/a.md is a different file from one whose name holds a backslash"
+        );
+        assert_eq!(dotted.is_ignored(slash), plain.is_ignored(slash));
+        let named = Path::new(r"docs\a.md");
+        assert_eq!(
+            dotted.is_ignored(named),
+            plain.is_ignored(named),
+            "dropping ./ must not change which file the pattern ignores"
+        );
     }
 
     #[cfg(any(feature = "cli", feature = "watch"))]
