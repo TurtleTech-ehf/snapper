@@ -92,6 +92,8 @@ mod md_html_type7_close;
 mod md_indented_math;
 #[path = "md_inline_sentence_boundaries.rs"]
 mod md_inline_sentence_boundaries;
+#[path = "md_kept_text.rs"]
+mod md_kept_text;
 #[path = "md_light_table_interrupt.rs"]
 mod md_light_table_interrupt;
 #[path = "md_link_ref_dest_next_line.rs"]

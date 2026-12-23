@@ -1001,6 +1001,9 @@ enum Place {
     Paragraph,
     /// Below the paragraph, but outside one of its containers.
     Lazy,
+    /// Below rows that are kept, but are text of a paragraph for a renderer.
+    /// Any row may be kept there, but not every container may start.
+    Kept,
 }
 
 /// The markers in front of a paragraph.
@@ -1126,7 +1129,8 @@ fn container_at(view: View<'_>, place: Place, defines: bool) -> Option<(Containe
         return Some(footnote);
     }
     if let Some((item, rest, may_interrupt)) = list_marker(view) {
-        return (place != Place::Paragraph || may_interrupt).then_some((item, rest));
+        return (matches!(place, Place::Start | Place::Lazy) || may_interrupt)
+            .then_some((item, rest));
     }
     if defines {
         definition_marker(view)
@@ -1325,6 +1329,8 @@ struct ClosedTags {
 enum Leaf {
     /// Rows to keep, up to and with this one.
     Rows(usize),
+    /// Such rows that are text of a paragraph for a renderer.
+    KeptText(usize),
     /// Rows of text whose line breaks stay, up to and with this one.
     TextRows(usize),
     IndentedCode,
@@ -1359,6 +1365,9 @@ struct Blocks<'a> {
     above: Option<usize>,
     /// Byte of the current line where a paragraph starts behind a raw block.
     tail: Option<usize>,
+    /// The rows above are kept as they are, but are text of a paragraph for a
+    /// renderer. What cannot end a paragraph does not start below them.
+    kept_text: bool,
     pragma_off: bool,
     // Look-aheads that found nothing, by number of containers: the first line
     // from which the same search has to run again. Without them a long
@@ -1388,6 +1397,7 @@ impl<'a> Blocks<'a> {
             para: None,
             above: None,
             tail: None,
+            kept_text: false,
             pragma_off: false,
             no_title: HashMap::new(),
             no_bracket: HashMap::new(),
@@ -1509,6 +1519,20 @@ impl<'a> Blocks<'a> {
         }
     }
 
+    /// Whether a renderer without definition lists sees a line inside the first
+    /// `depth` containers in all of them.
+    fn only_definitions(&self, depth: usize) -> bool {
+        self.open[depth..].iter().all(|container| {
+            matches!(
+                container,
+                Container::Item {
+                    kind: ItemKind::Definition,
+                    ..
+                }
+            )
+        })
+    }
+
     /// Reads line `i` and returns the next line to read.
     fn read(&mut self, i: usize) -> usize {
         let line = self.lines[i];
@@ -1521,11 +1545,17 @@ impl<'a> Blocks<'a> {
             return i + 1;
         }
         let (depth, view) = self.descend(i, self.open.len());
+        let below_kept_text = std::mem::take(&mut self.kept_text);
         if view.is_blank() {
             self.blank_line(i, depth);
             return i + 1;
         }
         let matched = depth == self.open.len();
+        let place = if matched || self.only_definitions(depth) {
+            Place::Paragraph
+        } else {
+            Place::Lazy
+        };
         let after_definition = matches!(
             self.open.get(depth),
             Some(Container::Item {
@@ -1535,21 +1565,50 @@ impl<'a> Blocks<'a> {
         );
         let mut defines = after_definition || self.above == Some(depth);
         let mut stands = Place::Start;
+        if below_kept_text {
+            if matched && view.indent() < 4 && is_setext_underline(view.leaf()) {
+                self.keep_rows(i..i + 1);
+                return i + 1;
+            }
+            if view.indent() >= 4 {
+                self.leave(depth, false);
+                let next = self.indented_code(i);
+                self.kept_text = !self.lines[i..next]
+                    .iter()
+                    .any(|row| row.text.trim().is_empty());
+                return next;
+            }
+            // The title of a callout ends with its line.
+            let titled = behind_quote_markers(self.lines[i - 1].text).is_some_and(is_callout_title);
+            if !matched
+                && !titled
+                && is_lazy_text(view)
+                && self.leaf_at(i, view, depth, Place::Kept).is_none()
+            {
+                return self.paragraph(i, self.lines[i].start, view.base, depth);
+            }
+            if place == Place::Paragraph {
+                stands = Place::Kept;
+            }
+        }
         if let Some(mut para) = self.para.take() {
             if matched && view.indent() < 4 && is_setext_underline(view.leaf()) {
                 self.title_rows(&para, i);
                 self.keep_rows(i..i + 1);
                 return i + 1;
             }
-            let place = if matched {
-                Place::Paragraph
-            } else {
-                Place::Lazy
-            };
             let marker = container_at(view, place, matched || after_definition);
             let block = marker.is_none() && self.leaf_at(i, view, depth, place).is_some();
             if block {
                 stands = place;
+            }
+            if marker.is_none() && !matched && container_at(view, Place::Lazy, false).is_some() {
+                // A list for a renderer with definition lists, text for others.
+                para.flush_before(self.input, line.text, &mut self.regions);
+                self.close(para);
+                self.keep_rows(i..i + 1);
+                self.kept_text = true;
+                return i + 1;
             }
             if marker.is_none()
                 && !block
@@ -1606,7 +1665,7 @@ impl<'a> Blocks<'a> {
         let blank = view.is_blank();
         self.leave(depth, blank);
         if !blank {
-            self.enter(view, false);
+            self.enter(view, Place::Start, false);
         }
         self.above = None;
         self.keep_rows(i..i + 1);
@@ -1634,14 +1693,19 @@ impl<'a> Blocks<'a> {
 
     /// Opens the containers that start in `view`. `None` when they nest too
     /// deep.
-    fn enter(&mut self, mut view: View<'a>, mut defines: bool) -> Option<Entered<'a>> {
+    fn enter(
+        &mut self,
+        mut view: View<'a>,
+        mut place: Place,
+        mut defines: bool,
+    ) -> Option<Entered<'a>> {
         if let Some(Container::Item { empty, .. }) = self.open.last_mut() {
             *empty = false;
         }
         let mut base = view.base;
         let mut prefix = Prefix::Open;
         let mut reach = self.open.len();
-        while let Some((container, rest)) = container_at(view, Place::Start, defines) {
+        while let Some((container, rest)) = container_at(view, place, defines) {
             if self.open.len() == MAX_CONTAINERS {
                 return None;
             }
@@ -1667,6 +1731,7 @@ impl<'a> Blocks<'a> {
             if prefix != Prefix::Closed {
                 reach = self.open.len();
             }
+            place = Place::Start;
             defines = false;
             view = rest;
         }
@@ -1683,7 +1748,7 @@ impl<'a> Blocks<'a> {
     fn start(&mut self, i: usize, view: View<'a>, place: Place, defines: bool) -> usize {
         self.above = None;
         let outside = self.open.len();
-        let Some(entered) = self.enter(view, defines) else {
+        let Some(entered) = self.enter(view, place, defines) else {
             self.keep_rows(i..i + 1);
             return i + 1;
         };
@@ -1695,6 +1760,7 @@ impl<'a> Blocks<'a> {
         let quoted = self.open.last() == Some(&Container::Quote);
         if quoted && is_gfm_alert_marker(view.text) {
             self.keep_rows(i..i + 1);
+            self.kept_text = true;
             return i + 1;
         }
         let place = if self.open.len() > outside {
@@ -1703,11 +1769,16 @@ impl<'a> Blocks<'a> {
             place
         };
         if let Some(leaf) = self.leaf_at(i, view, self.open.len(), place) {
-            return self.leaf_block(i, view, leaf);
+            // Below text a complete tag is part of it.
+            let tag = place != Place::Start && matches!(leaf, Leaf::Html(HtmlBlock::Type7));
+            let next = self.leaf_block(i, view, leaf);
+            self.kept_text |= tag;
+            return next;
         }
         let next = self.paragraph(i, self.lines[i].start, entered.base, entered.reach);
         if quoted && is_callout_title(view.text) {
             self.close_paragraph();
+            self.kept_text = true;
         }
         next
     }
@@ -1716,6 +1787,8 @@ impl<'a> Blocks<'a> {
     /// marker stays with it, as in front of text.
     fn empty_container(&mut self, i: usize, prefix: Prefix) {
         let line = self.lines[i];
+        // A lone `:` is text for a renderer without definition lists.
+        self.kept_text = line.text.trim_end().ends_with([':', '~']);
         if prefix != Prefix::Item || line.text.contains('>') {
             self.structure(line.start, line.end);
             return;
@@ -1794,6 +1867,7 @@ impl<'a> Blocks<'a> {
             return i;
         }
         self.structure(start, self.lines[i].end);
+        self.kept_text = true;
         i + 1
     }
 
@@ -1823,6 +1897,7 @@ impl<'a> Blocks<'a> {
             self.close(para);
             self.above = None;
             self.structure(piece.from, line.end);
+            self.kept_text = true;
             return i + 1;
         } else {
             para.append(self.input, &line, piece, &mut self.regions);
@@ -1892,7 +1967,7 @@ impl<'a> Blocks<'a> {
     /// The block that starts in `view`, if it is not a paragraph. Below an
     /// open paragraph only the blocks that may end it count.
     fn leaf_at(&mut self, i: usize, view: View<'a>, depth: usize, place: Place) -> Option<Leaf> {
-        let start = place == Place::Start;
+        let start = matches!(place, Place::Start | Place::Kept);
         if view.indent() >= 4 {
             return start.then_some(Leaf::IndentedCode);
         }
@@ -1900,8 +1975,11 @@ impl<'a> Blocks<'a> {
         if let Some(len) = md_fence_marker_len(leaf) {
             return Some(Leaf::Fence(len));
         }
-        if HEADING_RE.is_match(leaf) || is_thematic_break(leaf) || is_pandoc_div_fence(leaf) {
+        if HEADING_RE.is_match(leaf) || is_thematic_break(leaf) {
             return Some(Leaf::Rows(i));
+        }
+        if is_pandoc_div_fence(leaf) {
+            return Some(Leaf::KeptText(i));
         }
         if let Some(kind) = display_math_open(leaf)
             && self.math_opens(i, leaf, kind, depth)
@@ -1916,7 +1994,7 @@ impl<'a> Blocks<'a> {
             return Some(Leaf::Environment(hit));
         }
         if start && let Some(end) = self.link_definition_end(i, leaf, depth) {
-            return Some(Leaf::Rows(end));
+            return Some(Leaf::KeptText(end));
         }
         // The header may be the last line of a paragraph, but not a line that
         // lacks the prefix of a container.
@@ -1933,12 +2011,13 @@ impl<'a> Blocks<'a> {
             });
         }
         if TABLE_ROW_RE.is_match(leaf) || is_pandoc_line_block(leaf) {
-            return Some(Leaf::Rows(i));
+            return Some(Leaf::KeptText(i));
         }
         let kind = html_block_kind(leaf)?;
         // An inline tag that opens a line and is closed further down is meant
         // as a block, although it does not end the paragraph for a renderer.
-        (start || kind.can_interrupt() || self.tag_closed(i, depth)).then_some(Leaf::Html(kind))
+        (start || kind.can_interrupt() || self.tag_closed(i, depth))
+            .then_some(Leaf::Html(kind))
     }
 
     /// Whether display math starts here. Inside a container a closed pair
@@ -1954,6 +2033,11 @@ impl<'a> Blocks<'a> {
         match leaf {
             Leaf::Rows(end) => {
                 self.keep_rows(i..end + 1);
+                end + 1
+            }
+            Leaf::KeptText(end) => {
+                self.keep_rows(i..end + 1);
+                self.kept_text = true;
                 end + 1
             }
             Leaf::TextRows(end) => {
@@ -1974,7 +2058,10 @@ impl<'a> Blocks<'a> {
                 let closed = latex::matching_env_end(view.leaf(), hit.end, &hit.name, 1, raw);
                 self.keep_rows(i..i + 1);
                 match closed {
-                    Some(_) => i + 1,
+                    Some(_) => {
+                        self.kept_text = true;
+                        i + 1
+                    }
                     None => self.raw_rows(i + 1, env_end(hit.name, raw)),
                 }
             }
@@ -2027,6 +2114,7 @@ impl<'a> Blocks<'a> {
             self.keep_rows(i..i + 1);
             i += 1;
         }
+        self.kept_text = lazy;
         i
     }
 
