@@ -112,7 +112,7 @@ If the binary is not on your PATH, the extension will show an error with a link 
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `snapper.path` | `snapper` | Path to the snapper binary |
+| `snapper.path` | `snapper` | Full path to the snapper binary, or a name to look up on your PATH. Only your user settings count. |
 | `snapper.trace.server` | `off` | Trace LSP communication (`off`, `messages`, `verbose`) |
 
 ## Project configuration
@@ -165,7 +165,12 @@ the Marketplace:
 
 The extension needs the `snapper` CLI on your PATH.
 Run `snapper --version` in a terminal to verify.
-If installed to a non-standard location, set `snapper.path` in VS Code settings.
+If installed to a non-standard location, set `snapper.path` to its full path in your user settings.
+A value in the settings of a workspace has no effect, and neither has a relative path, because both could start a program that came with the files you opened.
+
+**No formatting in Restricted Mode**
+
+The extension starts after you trust the workspace.
 
 **Extension seems inactive / no formatting**
 
