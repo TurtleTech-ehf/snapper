@@ -146,7 +146,7 @@ tree-sitter-html = { version = "0.23", optional = true }
 tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.4", features = ["fs"] }
+rustix = { version = "=1.1.7", features = ["fs"] }
 
 [dev-dependencies]
 clap-markdown = "0.1"
