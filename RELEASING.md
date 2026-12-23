@@ -14,6 +14,8 @@ lingers.
 | PyPI `snapper-fmt` (sdist + wheels) | tag `v*` push | `Python wheels` publish job (trusted publishing) |
 | crates.io `snapper-fmt` | tag `v*` push | `crates.io` publish job (trusted publishing) |
 | Docs site (Cloudflare Pages) | push to `main` or tag | `Build and Deploy` |
+| Web app `app.snapper.turtletech.us` (Cloudflare Pages) | push to `main` | `Pages` |
+| npm reader `@turtletech/sembr` | tag `sembr-v*` push, with a version of its own | `Publish the Snapper reader` |
 | conda recipe mirror (`conda/recipe.yaml`) | manual, **after** the tag exists | see "After the tag" |
 | VS Code extension (`TurtleTech.snapper`) | manual marketplace publish | `editors/vscode` |
 | Obsidian plugin / Word add-in | not published (development preview) | built by `WASM` workflow only |
@@ -50,11 +52,12 @@ gh workflow run crates.yml --ref main -f dry_run=true
 
 ## Before the tag
 
-1. Branch `release/vX.Y.Z` off `main`. Bump the version everywhere it is
+1. Branch `release/vX.Y.Z` off `main`. Write the version everywhere it is
    pinned; `scripts/check_release_ready.sh` enumerates every file and fails on
    any mismatch:
 
    ```sh
+   scripts/set-version.sh X.Y.Z
    scripts/check_release_ready.sh
    ```
 
@@ -80,10 +83,21 @@ gh workflow run crates.yml --ref main -f dry_run=true
    Use `gh pr merge --auto` to queue; do not merge while anything required
    is pending.
 
+   Without a pull request, the release commit itself has to carry the required
+   checks before `main` takes it. Start the workflows on the release branch,
+   and push the very same commit to `main` when they are green:
+
+   ```sh
+   for w in ci ci_prek ci_docs wasm web; do
+     gh workflow run "$w.yml" --ref release/vX.Y.Z
+   done
+   git push origin release/vX.Y.Z:main
+   ```
+
 ## The tag
 
-Tag only the merge commit on `main`, only after every merge-triggered
-workflow on `main` is green:
+Tag only the tip of `main`, only after every workflow that the push to `main`
+started is green:
 
 ```sh
 git switch main && git pull
