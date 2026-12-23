@@ -303,6 +303,36 @@ struct Scorer<'a> {
     gaps: Vec<(usize, usize)>,
 }
 
+/// Marks that a line holds. A line without the mark of a construct cannot
+/// hold that construct, so only the lines that have it are searched.
+#[derive(Clone, Copy, Default)]
+struct Held {
+    slash: bool,
+    hash: bool,
+    dot: bool,
+    colon: bool,
+    bracket: bool,
+    at: bool,
+}
+
+impl Held {
+    fn of(line: &str) -> Self {
+        let mut held = Self::default();
+        for &byte in line.as_bytes() {
+            match byte {
+                b'\\' => held.slash = true,
+                b'#' => held.hash = true,
+                b'.' => held.dot = true,
+                b':' => held.colon = true,
+                b'[' => held.bracket = true,
+                b'@' => held.at = true,
+                _ => {}
+            }
+        }
+        held
+    }
+}
+
 #[derive(Clone)]
 struct Active {
     scan: CodeScan,
@@ -360,8 +390,9 @@ impl<'a> Scorer<'a> {
                 });
             }
         }
-        self.note_signals(line);
-        self.note_typst(line, start, end);
+        let held = Held::of(line);
+        self.note_signals(line, held);
+        self.note_typst(line, start, end, held);
     }
 
     fn close_fence(&mut self, next: usize) {
@@ -411,40 +442,40 @@ impl<'a> Scorer<'a> {
         }
     }
 
-    fn note_signals(&mut self, line: &str) {
+    fn note_signals(&mut self, line: &str, held: Held) {
         let bytes = line.as_bytes();
-        if bytes.is_empty() {
+        let Some(&first) = bytes.first() else {
             return;
-        }
-        let underline = bytes[0] == b'=' || bytes[0] == b'-';
-        let is_org_headline = line_is_org_headline(line);
+        };
+        let underline = first == b'=' || first == b'-';
+        let is_org_headline = first == b'*' && line_is_org_headline(line);
         let is_single_star_headline =
             is_org_headline && !line_is_org_todo_headline(line) && !line.starts_with("**");
-        let is_org_keyword = line_is_org_keyword(line);
-        let is_atx = line_is_atx_heading(line);
-        let is_unordered = line_is_unordered_item(line);
+        let is_org_keyword = held.hash && line_is_org_keyword(line);
+        let is_atx = held.hash && line_is_atx_heading(line);
+        let is_unordered =
+            matches!(first, b' ' | b'-' | b'*' | b'+') && line_is_unordered_item(line);
 
-        if !line.trim().is_empty() {
-            match self.star_state {
-                StarState::Idle => {
-                    if is_single_star_headline {
-                        self.star_state = StarState::PendingHeadline;
-                    }
+        match self.star_state {
+            StarState::Idle => {
+                if is_single_star_headline {
+                    self.star_state = StarState::PendingHeadline;
                 }
-                StarState::PendingHeadline => {
-                    if is_single_star_headline || line.starts_with([' ', '\t']) {
-                        self.star_state = StarState::StarList;
-                    } else if is_org_headline || is_unordered || is_org_keyword || is_atx {
-                        self.star_state = StarState::Idle;
-                    } else {
-                        self.org_headline_para = true;
-                        self.star_state = StarState::Idle;
-                    }
+            }
+            _ if line.trim().is_empty() => {}
+            StarState::PendingHeadline => {
+                if is_single_star_headline || line.starts_with([' ', '\t']) {
+                    self.star_state = StarState::StarList;
+                } else if is_org_headline || is_unordered || is_org_keyword || is_atx {
+                    self.star_state = StarState::Idle;
+                } else {
+                    self.org_headline_para = true;
+                    self.star_state = StarState::Idle;
                 }
-                StarState::StarList => {
-                    if !(is_single_star_headline || line.starts_with([' ', '\t'])) {
-                        self.star_state = StarState::Idle;
-                    }
+            }
+            StarState::StarList => {
+                if !(is_single_star_headline || line.starts_with([' ', '\t'])) {
+                    self.star_state = StarState::Idle;
                 }
             }
         }
@@ -466,29 +497,16 @@ impl<'a> Scorer<'a> {
         if is_atx {
             self.markdown_heading = true;
         }
-        if line_has_pandoc_citation(line) {
+        if held.bracket && held.at && line_has_pandoc_citation(line) {
             self.pandoc_citation = true;
         }
         if is_unordered {
             self.saw_list = true;
         }
-        if line.contains("[cite:") {
+        if held.bracket && held.colon && line.contains("[cite:") {
             self.org_structure = true;
         }
-        let mut slash = false;
-        let mut hash = false;
-        let mut dot = false;
-        let mut colon = false;
-        for &byte in bytes {
-            match byte {
-                b'\\' => slash = true,
-                b'#' => hash = true,
-                b'.' => dot = true,
-                b':' => colon = true,
-                _ => {}
-            }
-        }
-        if slash {
+        if held.slash {
             if line_is_document_latex(line) {
                 self.document_latex = true;
             }
@@ -499,23 +517,26 @@ impl<'a> Scorer<'a> {
                 self.embedded_latex = true;
             }
         }
-        if hash && line.contains("#+begin_") {
+        if held.hash && line.contains("#+begin_") {
             self.org_body = true;
         }
-        if colon && (line.contains(":PROPERTIES:") || line.contains(":END:")) {
+        if held.colon && (line.contains(":PROPERTIES:") || line.contains(":END:")) {
             self.org_body = true;
         }
-        if (dot || underline) && is_rst_line(line) {
+        if (held.dot || underline) && is_rst_line(line) {
             self.rst = true;
         }
     }
 
-    fn note_typst(&mut self, line: &str, start: usize, end: usize) {
+    fn note_typst(&mut self, line: &str, start: usize, end: usize, held: Held) {
         if self.typst_stop {
             return;
         }
         if let Some(active) = self.active.take() {
             self.continue_span(active, line, start, end);
+            return;
+        }
+        if !held.hash {
             return;
         }
         let trimmed = line.trim_start();
