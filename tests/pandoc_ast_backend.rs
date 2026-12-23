@@ -1364,6 +1364,41 @@ fn a_pandoc_without_a_sandbox_is_refused_by_name() {
     }
 }
 
+/// In its sandbox pandoc cannot read the file and drops the command.
+#[test]
+fn an_include_command_survives_the_sandbox() {
+    if !require_writer() {
+        return;
+    }
+    for (format, input, include) in [
+        (
+            Format::Latex,
+            "One. Two.\n\n\\include{chap}\n",
+            "\\include{chap}",
+        ),
+        (
+            Format::Rst,
+            "One. Two.\n\n.. include:: a.rst\n",
+            ".. include:: a.rst",
+        ),
+    ] {
+        let config = FormatConfig {
+            format,
+            use_pandoc: true,
+            pandoc_backend: PandocBackend::Cli,
+            ..Default::default()
+        };
+        let out = format_text(input, &config).unwrap();
+        assert!(out.contains(include), "{out}");
+        assert_has_sentence_break(&out, "One.", "Two.");
+        let inline = "One. Two \\input{chap} three.\n";
+        if config.format == Format::Latex {
+            let err = format_text(inline, &config).unwrap_err().to_string();
+            assert!(err.contains("\\input"), "{err}");
+        }
+    }
+}
+
 /// An upgrade of pandoc must not bring back what the old one read.
 #[cfg(unix)]
 #[test]
