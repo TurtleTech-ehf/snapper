@@ -1,40 +1,55 @@
-# Dependency policy. Run with: cargo deny check advisories bans sources
+# Checks the crates in Cargo.lock. Run `cargo deny check`. CI runs it when the
+# crates change and once a week, see `.github/workflows/advisories.yml`.
 
 [graph]
 all-features = true
 
 [advisories]
-version = 2
-ignore = []
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+# An entry that no longer matches a crate has to go.
+unused-ignored-advisory = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0319", reason = "anymap2 has no maintainer, but no known fault. liquid needs it, which tract 0.22 needs for NNEF models. snapper reads only ONNX models. Waits for tract 0.23, which does without liquid and needs Rust 1.91." },
+]
 
 [licenses]
-version = 2
+# All of these can be part of a program under the MIT licence.
 allow = [
-    "MIT",
     "Apache-2.0",
-    "Apache-2.0 WITH LLVM-exception",
-    "BSD-2-Clause",
     "BSD-3-Clause",
-    "ISC",
-    "MPL-2.0",
-    "Unicode-3.0",
-    "Zlib",
-    "BSL-1.0",
     "CC0-1.0",
     "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
 ]
-confidence-threshold = 0.8
 
 [bans]
-multiple-versions = "warn"
-wildcards = "allow"
-highlight = "all"
+wildcards = "deny"
+# A second version of a crate makes the program larger. Each one that cannot
+# be avoided now is listed with the crate that holds the old version back.
+multiple-versions = "deny"
 deny = [
-    { name = "rustls-pemfile", reason = "Unmaintained; use rustls-pki-types PEM parsing directly." },
+    { crate = "rustls-pemfile", reason = "has no maintainer; rustls-pki-types reads PEM files" },
+]
+skip = [
+    { crate = "bitflags@1", reason = "lsp-types 0.94, through tower-lsp 0.20" },
+    { crate = "foldhash@0.1", reason = "hashbrown 0.15" },
+    { crate = "getrandom@0.2", reason = "rand 0.8, through tract 0.22" },
+    { crate = "hashbrown@0.14", reason = "dashmap 5, through tower-lsp 0.20, and tract 0.22" },
+    { crate = "hashbrown@0.15", reason = "imara-diff 0.2" },
+    { crate = "itertools@0.10", reason = "prost-derive 0.11, through tract 0.22" },
+    { crate = "itertools@0.12", reason = "tract 0.22" },
+    { crate = "pastey@0.1", reason = "tract 0.22" },
+    { crate = "syn@1", reason = "prost-derive 0.11 and derive-new 0.5, through tract 0.22; runs only during the build" },
+    { crate = "syn@2", reason = "many derive macros that have not moved to syn 3; runs only during the build" },
+    { crate = "windows-sys@0.52", reason = "rustix, tempfile and errno; only on Windows" },
 ]
 
 [sources]
 unknown-registry = "deny"
-unknown-git = "warn"
+unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
