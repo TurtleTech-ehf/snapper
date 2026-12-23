@@ -1364,7 +1364,6 @@ dependencies = [
  "serde_derive",
  "serde_json",
  "thiserror 1.0.69",
- "tract-onnx",
  "url",
 ]
 
@@ -2214,7 +2213,6 @@ dependencies = [
  "glob",
  "imara-diff",
  "libloading",
- "ndarray",
  "nnsplit",
  "notify",
  "pandoc_ast",
