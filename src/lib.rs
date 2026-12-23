@@ -75,12 +75,13 @@ pub mod wasm;
 pub mod watch;
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use anyhow::Result;
 
 use crate::config::CodeLang;
 use crate::format::Format;
-use crate::reflow::ReflowConfig;
+use crate::reflow::{ReflowConfig, Rewrite};
 use crate::sentence::SentenceSplitter;
 use crate::sentence::unicode::UnicodeSentenceSplitter;
 
@@ -506,10 +507,12 @@ fn restore_trailing_paragraph_seps(output: &mut String, trailing: &TrailingSeps)
     }
 }
 
+/// 1-indexed inclusive ranges of lines whose rewrite failed the render check.
+type Rejected = Vec<(usize, usize)>;
+
 struct NativePass {
     text: String,
-    /// 1-indexed inclusive ranges whose rewrite failed the render check.
-    rejected: Vec<(usize, usize)>,
+    rejected: Rejected,
     /// True when the whole-document render check failed and regions were spliced.
     salvaged: bool,
 }
@@ -638,7 +641,7 @@ fn salvage_regions(
     work_input: &str,
     config: &FormatConfig,
     splitter: &dyn SentenceSplitter,
-) -> Result<(String, Vec<(usize, usize)>)> {
+) -> Result<(String, Rejected)> {
     salvage_regions_mode(work_input, config, splitter, config.salvage_window)
 }
 
@@ -652,7 +655,7 @@ fn salvage_regions_mode(
     config: &FormatConfig,
     splitter: &dyn SentenceSplitter,
     allow_window: bool,
-) -> Result<(String, Vec<(usize, usize)>)> {
+) -> Result<(String, Rejected)> {
     use crate::reflow::{ReflowConfig, apply_rewrites, region_rewrites};
 
     let spanned =
@@ -671,16 +674,29 @@ fn salvage_regions_mode(
             return Ok((work_input.to_string(), vec![span]));
         }
     };
+    let (rewrites, rejected) = rewrites_that_pass(work_input, &rewrites, config, allow_window);
+    let text = apply_rewrites(work_input, &rewrites).map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok((text, rejected))
+}
+
+/// Those of the `rewrites` that pass the render check together, and the lines
+/// of the others.
+fn rewrites_that_pass(
+    input: &str,
+    rewrites: &[Rewrite],
+    config: &FormatConfig,
+    allow_window: bool,
+) -> (Vec<Rewrite>, Rejected) {
     let mut kept = vec![false; rewrites.len()];
     if allow_window {
-        let mask = carry_inside(work_input);
-        for (keep, (start, end, repl)) in kept.iter_mut().zip(&rewrites) {
-            *keep = window_region_keep(work_input, *start, *end, repl, config, &mask);
+        let mask = carry_inside(input);
+        for (keep, (start, end, repl)) in kept.iter_mut().zip(rewrites) {
+            *keep = window_region_keep(input, *start, *end, repl, config, &mask);
         }
         #[cfg(test)]
         WINDOW_KEEPS.with(|n| n.set(n.get() + kept.iter().filter(|keep| **keep).count()));
     }
-    let mut passes = |kept: &[bool]| selection_passes(work_input, &rewrites, kept, config);
+    let mut passes = |kept: &[bool]| selection_passes(input, rewrites, kept, config);
     if kept.contains(&true) && !passes(&kept) {
         kept.fill(false);
     }
@@ -691,11 +707,9 @@ fn salvage_regions_mode(
         .iter()
         .zip(&kept)
         .filter(|(_, keep)| !**keep)
-        .map(|((start, end, _), _)| byte_line_span(work_input, *start, *end))
+        .map(|((start, end, _), _)| byte_line_span(input, *start, *end))
         .collect();
-    let text = apply_rewrites(work_input, &selection(&rewrites, &kept))
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-    Ok((text, rejected))
+    (selection(rewrites, &kept), rejected)
 }
 
 /// Add to `kept` what can stay of the `open` rewrites. `passes` checks one
@@ -731,7 +745,7 @@ fn keep_what_passes(
     keep_what_passes(kept, right, left_passed, passes);
 }
 
-fn selection(rewrites: &[(usize, usize, String)], kept: &[bool]) -> Vec<(usize, usize, String)> {
+fn selection(rewrites: &[Rewrite], kept: &[bool]) -> Vec<Rewrite> {
     rewrites
         .iter()
         .zip(kept)
@@ -743,7 +757,7 @@ fn selection(rewrites: &[(usize, usize, String)], kept: &[bool]) -> Vec<(usize, 
 /// True when the whole file still renders the same with the `kept` rewrites.
 fn selection_passes(
     input: &str,
-    rewrites: &[(usize, usize, String)],
+    rewrites: &[Rewrite],
     kept: &[bool],
     config: &FormatConfig,
 ) -> bool {
@@ -1030,6 +1044,9 @@ fn format_once(
 /// Format only lines within a range (1-indexed, inclusive).
 /// Lines outside the range pass through unchanged.
 ///
+/// The whole document is read, so a line inside a code block stays as it is
+/// and a line of a list item or a quote keeps what stands in front of it.
+///
 /// Each source line keeps the ending it had (`\n`, `\r\n`, `\r`, or none).
 /// A file that mixes LF and CRLF is not rewritten to one style. New sentence
 /// breaks inside a line use that line's ending.
@@ -1039,75 +1056,202 @@ pub fn format_range(
     start: usize,
     end: usize,
 ) -> Result<String> {
-    let lines = split_keep_endings(input);
-    let total = lines.len();
+    format_ranges(input, config, &[(start, end)])
+}
 
-    let start = start.max(1);
-    let end = end.min(total);
+/// [`format_range`] for several ranges, in order and disjoint.
+pub(crate) fn format_ranges(
+    input: &str,
+    config: &FormatConfig,
+    ranges: &[(usize, usize)],
+) -> Result<String> {
+    let total = split_keep_endings(input).len();
+    let mut ranges: Vec<Range<usize>> = ranges
+        .iter()
+        .map(|&(start, end)| start.max(1) - 1..end.min(total))
+        .filter(|lines| !lines.is_empty())
+        .collect();
+    format_line_ranges(input, config, &mut ranges)
+}
 
-    if start > total || start > end {
+/// Format the lines in `ranges` and read the document once for all of them.
+///
+/// The ranges count from 0 and are in order, disjoint, not empty, and inside
+/// the document. Afterwards they name the lines of the output.
+pub(crate) fn format_line_ranges(
+    input: &str,
+    config: &FormatConfig,
+    ranges: &mut [Range<usize>],
+) -> Result<String> {
+    // A byte order mark would hide the first line's markup from the parsers.
+    let (bom, source) = match input.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest),
+        None => ("", input),
+    };
+    let total = split_keep_endings(source).len();
+    if total == 0 || ranges.is_empty() {
         return Ok(input.to_string());
     }
-
-    let mut result = String::new();
-    for (text, ending) in &lines[..start - 1] {
-        result.push_str(text);
-        result.push_str(ending);
-    }
-
-    let range = &lines[start - 1..end];
-    let range_text = range
-        .iter()
-        .map(|(text, _)| *text)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let endings: Vec<&str> = range.iter().map(|(_, ending)| *ending).collect();
-    let first_ending = endings.first().copied().unwrap_or("\n");
-    let mixed_endings = endings.iter().any(|ending| *ending != first_ending);
-    // A uniform ending is rewritten in one pass below, so it stays one
-    // `format_text`. Mixed endings reuse that formatted string. Sentence
-    // counts from the splitter built for it attribute each source line,
-    // instead of formatting the range a second time.
-    let (formatted, expanded) = if !mixed_endings {
-        let formatted = format_text(&range_text, config)?;
-        (formatted, vec![first_ending])
-    } else if !sentence_fast_path_allowed(config)
-        || (config.format == Format::Markdown && markdown_range_joins(range))
-    {
-        let formatted = format_text(&range_text, config)?;
-        let expanded = endings_for_split_lines(range, &formatted, config, None);
-        (formatted, expanded)
-    } else {
-        let splitter = build_splitter(config)?;
-        let formatted = format_text_with_splitter(&range_text, config, splitter.as_ref())?;
-        let expanded = endings_for_split_lines(range, &formatted, config, Some(splitter.as_ref()));
-        (formatted, expanded)
-    };
-    let formatted = apply_range_endings(&formatted, &expanded);
-    let formatted_ends = formatted.ends_with('\n');
-    result.push_str(&formatted);
-
-    if end < total && !formatted_ends {
-        let sep = endings.last().copied().unwrap_or("\n");
-        if sep.is_empty() {
-            result.push('\n');
+    let given = ranges.to_vec();
+    let splitter = build_splitter(config)?;
+    let splitter = splitter.as_ref();
+    // Pandoc cannot name a place in the source, so it reads a range alone.
+    let alone = config.use_pandoc || ranges[0] == (0..total);
+    let mut rejected = None;
+    let output = run_fixpoint(source, config.fixpoint_backstop && !alone, |text| {
+        let mut lines = split_keep_endings(text);
+        let added = close_last_line(&mut lines);
+        let parts = if alone {
+            ranges
+                .iter()
+                .map(|range| {
+                    let text: Vec<&str> = lines[range.clone()].iter().map(|line| line.0).collect();
+                    format_text_with_splitter(&text.join("\n"), config, splitter)
+                })
+                .collect::<Result<_>>()?
         } else {
-            result.push_str(sep);
-        }
+            // Formatters of code run once, as in `native_pass`.
+            let format_code = config.format_code && rejected.is_none();
+            let (parts, refused) =
+                format_lines_in_place(&lines, ranges, config, splitter, format_code)?;
+            rejected.get_or_insert(refused);
+            parts
+        };
+        let mut output = replace_ranges(&lines, ranges, &parts, config, splitter);
+        output.truncate(output.len() - added.len());
+        Ok(output)
+    })?;
+    // A run that does not settle gives the source back.
+    if output == source {
+        ranges.clone_from_slice(&given);
     }
-    for (text, ending) in &lines[end..] {
-        result.push_str(text);
-        result.push_str(ending);
+    let rejected = rejected.unwrap_or_default();
+    if !config.quiet
+        && !rejected.is_empty()
+        && let Some(line) = render_warning(output == source, &rejected)
+    {
+        eprintln!("{line}");
+    }
+    Ok(format!("{bom}{output}"))
+}
+
+/// Give a last line without an ending that of the line above it, and return
+/// what was added.
+fn close_last_line<'a>(lines: &mut [(&'a str, &'a str)]) -> &'a str {
+    let above = lines.iter().rev().nth(1).map_or("\n", |line| line.1);
+    match lines.last_mut() {
+        Some((_, ending)) if ending.is_empty() => {
+            *ending = above;
+            above
+        }
+        _ => "",
+    }
+}
+
+/// The text of each of the `ranges` after one pass, joined with `\n` and
+/// without the ending of its last line, and the lines of the rewrites that
+/// the render check refused.
+fn format_lines_in_place(
+    lines: &[(&str, &str)],
+    ranges: &[Range<usize>],
+    config: &FormatConfig,
+    splitter: &dyn SentenceSplitter,
+    format_code: bool,
+) -> Result<(Vec<String>, Rejected)> {
+    use crate::reflow::{apply_rewrites, region_rewrites_within};
+
+    let mut source = String::new();
+    let mut starts = vec![0];
+    for (text, _) in lines {
+        source.push_str(text);
+        source.push('\n');
+        starts.push(source.len());
+    }
+    let ranges: Vec<Range<usize>> = ranges
+        .iter()
+        .map(|range| starts[range.start]..starts[range.end])
+        .collect();
+
+    let spanned = parser::parser_for_format_config(config.format, Some(config)).parse_full(&source);
+    let reflow_config = ReflowConfig {
+        max_width: config.max_width,
+        code: Some(&config.code),
+        format_code,
+        clause_breaks: config.clause_breaks,
+        format: config.format,
+    };
+    let mut rewrites = region_rewrites_within(&source, &spanned, splitter, &reflow_config, &ranges)
+        .unwrap_or_default();
+    let mut rejected = Vec::new();
+    if config.render_backstop {
+        (rewrites, rejected) = rewrites_that_pass(&source, &rewrites, config, false);
     }
 
-    if end == total {
-        let last = endings.last().copied().unwrap_or("");
-        if !last.is_empty() && !result.ends_with('\n') {
-            result.push_str(last);
-        }
-    }
+    let mut rewrites = rewrites.into_iter().peekable();
+    let parts = ranges
+        .into_iter()
+        .map(|range| {
+            let own: Vec<Rewrite> =
+                std::iter::from_fn(|| rewrites.next_if(|(start, ..)| *start < range.end))
+                    .map(|(start, end, text)| (start - range.start, end - range.start, text))
+                    .collect();
+            let mut part =
+                apply_rewrites(&source[range], &own).map_err(|e| anyhow::anyhow!("{e}"))?;
+            if part.ends_with('\n') {
+                part.pop();
+            }
+            Ok(part)
+        })
+        .collect::<Result<_>>()?;
+    Ok((parts, rejected))
+}
 
-    Ok(result)
+/// The document with `parts` in place of the lines of `ranges`, which then
+/// name the lines of the parts.
+fn replace_ranges(
+    lines: &[(&str, &str)],
+    ranges: &mut [Range<usize>],
+    parts: &[String],
+    config: &FormatConfig,
+    splitter: &dyn SentenceSplitter,
+) -> String {
+    let source = |lines: &[(&str, &str)]| -> String {
+        lines.iter().flat_map(|line| [line.0, line.1]).collect()
+    };
+    let mut output = String::new();
+    let (mut read, mut written) = (0, 0);
+    for (range, part) in ranges.iter_mut().zip(parts) {
+        output.push_str(&source(&lines[read..range.start]));
+        output.push_str(&with_source_endings(
+            part,
+            &lines[range.clone()],
+            config,
+            splitter,
+        ));
+        let start = written + range.start - read;
+        read = range.end;
+        written = start + part.split('\n').count();
+        *range = start..written;
+    }
+    output.push_str(&source(&lines[read..]));
+    output
+}
+
+/// `part`, the text of `lines` after the format, with their endings.
+///
+/// Sentence counts from the splitter tell which line a new one came from.
+/// They cannot when Markdown joins the lines.
+fn with_source_endings(
+    part: &str,
+    lines: &[(&str, &str)],
+    config: &FormatConfig,
+    splitter: &dyn SentenceSplitter,
+) -> String {
+    let joins = config.format == Format::Markdown && markdown_range_joins(lines);
+    let endings = endings_for_split_lines(lines, part, config, (!joins).then_some(splitter));
+    let mut text = apply_range_endings(part, &endings);
+    text.push_str(lines.last().map_or("", |line| line.1));
+    text
 }
 
 /// `(text, ending)` pairs. `ending` is `\n`, `\r\n`, `\r`, or empty at EOF.
@@ -1388,7 +1532,9 @@ fn endings_for_split_lines<'a>(
     if range.iter().all(|(_, ending)| *ending == first) {
         return vec![first];
     }
-    let output_lines = output_line_count(formatted);
+    // `formatted` has no ending for its last line, so a newline at its end
+    // belongs to a blank line.
+    let output_lines = formatted.split('\n').count();
     let mut counts =
         if let Some(counts) = sentence_counts_matching_output(range, formatted, config, splitter) {
             counts
@@ -1503,7 +1649,8 @@ mod region_fallback_tests {
         start: usize,
         end: usize,
     ) -> Result<String> {
-        let lines = split_keep_endings(input);
+        let mut lines = split_keep_endings(input);
+        let added = close_last_line(&mut lines);
         let total = lines.len();
         let start = start.max(1);
         let end = end.min(total);
@@ -1524,27 +1671,13 @@ mod region_fallback_tests {
         let formatted = format_text(&range_text, config)?;
         let endings: Vec<&str> = range.iter().map(|(_, ending)| *ending).collect();
         let expanded = endings_per_line(range, &formatted, config);
-        let formatted = apply_range_endings(&formatted, &expanded);
-        let formatted_ends = formatted.ends_with('\n');
-        result.push_str(&formatted);
-        if end < total && !formatted_ends {
-            let sep = endings.last().copied().unwrap_or("\n");
-            if sep.is_empty() {
-                result.push('\n');
-            } else {
-                result.push_str(sep);
-            }
-        }
+        result.push_str(&apply_range_endings(&formatted, &expanded));
+        result.push_str(endings.last().copied().unwrap_or_default());
         for (text, ending) in &lines[end..] {
             result.push_str(text);
             result.push_str(ending);
         }
-        if end == total {
-            let last = endings.last().copied().unwrap_or("");
-            if !last.is_empty() && !result.ends_with('\n') {
-                result.push_str(last);
-            }
-        }
+        result.truncate(result.len() - added.len());
         Ok(result)
     }
 
@@ -1556,7 +1689,7 @@ mod region_fallback_tests {
         if range.is_empty() {
             return Vec::new();
         }
-        let output_lines = output_line_count(formatted);
+        let output_lines = formatted.split('\n').count();
         let mut counts: Vec<usize> = range
             .iter()
             .map(|(text, _)| formatted_line_count(text, config))
@@ -2515,7 +2648,7 @@ mod salvage_window_tests {
     use crate::FormatConfig;
     use crate::format::Format;
     use crate::parser::parser_for_format_config;
-    use crate::reflow::{ReflowConfig, region_rewrites};
+    use crate::reflow::{ReflowConfig, Rewrite, region_rewrites};
 
     fn cfg(format: Format, max_width: usize) -> FormatConfig {
         FormatConfig {
@@ -2525,7 +2658,7 @@ mod salvage_window_tests {
         }
     }
 
-    fn rewrites(input: &str, config: &FormatConfig) -> Vec<(usize, usize, String)> {
+    fn rewrites(input: &str, config: &FormatConfig) -> Vec<Rewrite> {
         let spanned = parser_for_format_config(config.format, Some(config)).parse_full(input);
         let reflow_config = ReflowConfig {
             max_width: config.max_width,

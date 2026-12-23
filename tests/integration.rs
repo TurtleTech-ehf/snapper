@@ -238,6 +238,8 @@ mod org_wrap_file_token;
 mod pandoc_ast_backend;
 #[path = "path_rules.rs"]
 mod path_rules;
+#[path = "range_context.rs"]
+mod range_context;
 #[path = "rst_abbrev_list_continuation.rs"]
 mod rst_abbrev_list_continuation;
 #[path = "rst_anonymous_targets.rs"]
