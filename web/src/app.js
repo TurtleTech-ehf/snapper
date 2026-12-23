@@ -198,7 +198,7 @@ function renderDiffPreview(beforeText, afterText) {
   if (beforeText === afterText) {
     const same = document.createElement("span");
     same.className = "diff-empty";
-    same.textContent = "No changes — input is already formatted.";
+    same.textContent = "No changes. The text is already formatted.";
     previewDiff.appendChild(same);
     return;
   }
@@ -240,6 +240,7 @@ function syncView() {
     const on = tab.dataset.view === activeView;
     tab.classList.toggle("active", on);
     tab.setAttribute("aria-selected", on ? "true" : "false");
+    tab.tabIndex = on ? 0 : -1;
   }
   if (activeView === "sentences") renderSentencesPreview(output.value);
   if (activeView === "diff") renderDiffPreview(source.value, output.value);
@@ -249,6 +250,20 @@ for (const tab of viewTabs) {
   tab.addEventListener("click", () => {
     activeView = tab.dataset.view || "text";
     syncView();
+  });
+  tab.addEventListener("keydown", (event) => {
+    const at = viewTabs.indexOf(tab);
+    const next = {
+      ArrowRight: at + 1,
+      ArrowLeft: at - 1,
+      Home: 0,
+      End: viewTabs.length - 1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const target = viewTabs[(next + viewTabs.length) % viewTabs.length];
+    target.click();
+    target.focus();
   });
 }
 

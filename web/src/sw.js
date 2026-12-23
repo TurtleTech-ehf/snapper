@@ -10,6 +10,7 @@ const FILES = [
   "favicon.svg",
   "favicon.ico",
   "snapper_logo.png",
+  "antics-badge.svg",
   "fonts/atkinson-hyperlegible-next-400.woff2",
   "fonts/atkinson-hyperlegible-next-500.woff2",
   "fonts/atkinson-hyperlegible-next-600.woff2",
