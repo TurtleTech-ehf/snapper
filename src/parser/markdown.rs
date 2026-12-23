@@ -2016,7 +2016,8 @@ impl<'a> Blocks<'a> {
         let kind = html_block_kind(leaf)?;
         // An inline tag that opens a line and is closed further down is meant
         // as a block, although it does not end the paragraph for a renderer.
-        (start || kind.can_interrupt() || self.tag_closed(i, depth))
+        // Below a container, GitHub lets any complete tag end the paragraph.
+        (place != Place::Paragraph || kind.can_interrupt() || self.tag_closed(i, depth))
             .then_some(Leaf::Html(kind))
     }
 

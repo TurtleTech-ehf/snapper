@@ -96,6 +96,13 @@ fn the_render_check_sees_a_break_in_code_below_kept_text() {
 }
 
 #[test]
+fn a_tag_below_a_quote_or_an_item_stays_on_its_line() {
+    for input in ["> Note.\n<b>\n", "- Item.\n<br>\n", "> - Item.\n> <b>\n"] {
+        assert_eq!(fmt(input), input);
+    }
+}
+
+#[test]
 fn a_line_below_the_title_of_a_callout_stays_apart() {
     let input = "> [!NOTE] One, two.\n{% else %}\n> [!NOTE] Three.\n";
     assert_eq!(fmt(input), input);
