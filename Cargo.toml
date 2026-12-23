@@ -59,8 +59,9 @@ default = ["cli", "neural", "lsp", "watch", "pandoc", "treesitter", "mcp"]
 cli = ["dep:clap", "dep:rayon", "dep:ec4rs", "dep:glob"]
 neural = ["dep:tract-onnx", "dep:sha2", "dep:minreq"]
 # Browser neural mode. Same tract runtime as `neural`, without the
-# filesystem model downloader (wasm32 has nowhere to cache it).
-wasm-neural = ["dep:tract-onnx"]
+# filesystem model downloader (wasm32 has nowhere to cache it). tract links a
+# random number generator, which has to ask the browser on wasm32.
+wasm-neural = ["dep:tract-onnx", "tract-onnx?/getrandom-js"]
 lsp = ["dep:tower-lsp", "dep:tokio", "dep:tower"]
 watch = ["dep:notify"]
 pandoc = ["dep:pandoc_ast", "dep:libloading", "dep:sha2"]
@@ -107,7 +108,8 @@ ec4rs = { version = "1", optional = true }
 glob = { version = "0.3", optional = true }
 
 # Feature-gated
-tract-onnx = { version = "0.15.8", optional = true }
+# 0.23 needs Rust 1.91.
+tract-onnx = { version = "0.22.7", optional = true }
 tower-lsp = { version = "0.20", optional = true }
 tower = { version = "0.4.13", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"], optional = true }

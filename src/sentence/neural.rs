@@ -187,7 +187,7 @@ impl ParsedModel {
                 input.extend_from_slice(&padded[window.clone()]);
             }
             let input = Tensor::from_shape(&[batch.len(), width], &input)?;
-            let outputs = self.plan.run(tvec![input])?;
+            let outputs = self.plan.run(tvec![input.into_tvalue()])?;
             let values = outputs.first().ok_or("the model returned no output")?;
             if values.shape() != [batch.len(), width, self.n_outputs] {
                 return Err(format!("unexpected output shape {:?}", values.shape()).into());
@@ -235,6 +235,7 @@ fn cut_at_scores<'a>(text: &'a str, scores: &[f32], threshold: f32) -> Vec<&'a s
 /// Values the network returns per byte.
 fn output_count(plan: &TractModel) -> TractResult<usize> {
     let outlet = *plan
+        .model()
         .outputs
         .first()
         .ok_or_else(|| anyhow::anyhow!("ONNX model has no outputs"))?;
@@ -252,19 +253,12 @@ fn output_count(plan: &TractModel) -> TractResult<usize> {
 }
 
 fn type_model(model: InferenceModel, length_divisor: usize) -> TractResult<TractModel> {
+    let batch = model.symbols.sym("batch");
+    let length = model.symbols.sym("length");
+    let shape = tvec![batch.to_dim(), length.to_dim() * length_divisor];
     model
-        .with_input_fact(
-            0,
-            InferenceFact::dt_shape(
-                u8::datum_type(),
-                tvec!(
-                    TDim::from(Symbol::from('b')),
-                    TDim::from(Symbol::from('s')) * length_divisor
-                ),
-            ),
-        )?
+        .with_input_fact(0, InferenceFact::dt_shape(u8::datum_type(), shape))?
         .into_optimized()?
-        .declutter()?
         .into_runnable()
 }
 
@@ -1097,14 +1091,19 @@ mod tests {
     /// `|` marks where nnsplit 0.5.9 with tract 0.15.8 cut these texts.
     #[test]
     fn cuts_are_those_of_nnsplit_in_every_language() {
-        for (lang, texts) in NNSPLIT_CUTS {
-            let model = ParsedModel::from_bytes(&published::model_bytes(lang).unwrap()).unwrap();
-            for marked in *texts {
-                let text = marked.replace('|', "");
-                let cuts = model.split(&text).unwrap().join("|");
-                assert_eq!(cuts, *marked, "{lang}");
+        std::thread::scope(|scope| {
+            for (lang, texts) in NNSPLIT_CUTS {
+                scope.spawn(move || {
+                    let bytes = published::model_bytes(lang).unwrap();
+                    let model = ParsedModel::from_bytes(&bytes).unwrap();
+                    for marked in *texts {
+                        let text = marked.replace('|', "");
+                        let cuts = model.split(&text).unwrap().join("|");
+                        assert_eq!(cuts, *marked, "{lang}");
+                    }
+                });
             }
-        }
+        });
     }
 
     const NNSPLIT_CUTS: &[(&str, &[&str])] = &[
