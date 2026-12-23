@@ -267,11 +267,15 @@ fn refuse_if_comments_missing(input: &str, format: &str, output: &str) -> Result
 fn refuse_if_includes_missing(input: &str, format: &str, output: &str) -> Result<(), PandocError> {
     let mut kept = shield::includes(output, format);
     for include in shield::includes(input, format) {
-        match kept.iter().position(|other| *other == include) {
+        match kept.iter().position(|other| other == &include) {
             Some(at) => {
                 kept.swap_remove(at);
             }
-            None => return Err(PandocError::DropsInclude(include.to_string())),
+            None => {
+                return Err(PandocError::DropsInclude(
+                    shield::include_kind(&include).to_string(),
+                ));
+            }
         }
     }
     Ok(())
@@ -771,6 +775,29 @@ mod tests {
             matches!(&err, Err(PandocError::DropsInclude(name)) if name == "\\input"),
             "{err:?}"
         );
+    }
+
+    /// `\include{secret.tex}` and `\include{other.tex}` are different commands.
+    #[test]
+    fn a_changed_include_path_is_an_error() {
+        let input = "\\include{secret.tex}\n";
+        let err = refuse_if_includes_missing(input, "latex", "\\include{other.tex}\n").unwrap_err();
+        let PandocError::DropsInclude(name) = &err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(name, "\\include");
+    }
+
+    /// `.. include::` in the middle of a line is an include. Losing it is an error.
+    #[test]
+    fn a_mid_line_rst_include_is_an_error_when_it_is_gone() {
+        let input = "See .. include:: chap.rst and more.\n";
+        assert!(refuse_if_includes_missing(input, "rst", input).is_ok());
+        let err = refuse_if_includes_missing(input, "rst", "See  and more.\n").unwrap_err();
+        let PandocError::DropsInclude(name) = &err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(name, ".. include::");
     }
 
     #[test]

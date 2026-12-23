@@ -246,26 +246,87 @@ fn is_rst_include(text: &str) -> bool {
 }
 
 /// Include commands that `input` has and that pandoc cannot follow in its
-/// sandbox, one entry for each. The output has to have as many of every kind.
-pub(crate) fn includes(input: &str, format: &str) -> Vec<&'static str> {
+/// sandbox, one entry for each, arguments included. The output has to have
+/// those same commands. A `.. include::` in the middle of a line counts too.
+pub(crate) fn includes(input: &str, format: &str) -> Vec<String> {
     if is_rst_pandoc_format(format) {
-        return input
-            .lines()
-            .filter(|line| is_rst_include(line))
-            .map(|_| ".. include::")
-            .collect();
+        return input.lines().flat_map(rst_includes_in_line).collect();
     }
     if !is_latex_pandoc_format(format) {
         return Vec::new();
     }
     input
         .lines()
-        .map(without_latex_comment)
-        .flat_map(|line| {
-            line.match_indices('\\')
-                .filter_map(move |(at, _)| latex_include(&line[at..]))
-        })
+        .flat_map(|line| latex_include_commands(without_latex_comment(line)))
         .collect()
+}
+
+/// The command name of `command`, for the error that names what was lost.
+pub(crate) fn include_kind(command: &str) -> &str {
+    latex_include(command).unwrap_or(".. include::")
+}
+
+fn rst_includes_in_line(line: &str) -> Vec<String> {
+    if is_rst_include(line) {
+        return vec![line.trim().to_string()];
+    }
+    let marker = ".. include::";
+    let mut found = Vec::new();
+    let mut search = line;
+    while let Some(at) = search.find(marker) {
+        let tail = &search[at..];
+        let after = &tail[marker.len()..];
+        let path = after.trim_start();
+        let skipped = after.len() - path.len();
+        let path_len = path.find(char::is_whitespace).unwrap_or(path.len());
+        let end = marker.len() + skipped + path_len;
+        found.push(tail[..end].trim_end().to_string());
+        search = &tail[end..];
+    }
+    found
+}
+
+fn latex_include_commands(line: &str) -> Vec<String> {
+    let mut commands = Vec::new();
+    let mut rest = line;
+    while let Some(at) = rest.find('\\') {
+        let from = &rest[at..];
+        if let Some(command) = latex_include(from)
+            && let Some(end) = end_of_latex_include(from, command)
+        {
+            commands.push(from[..end].to_string());
+            rest = &from[end..];
+            continue;
+        }
+        if from.len() == 1 {
+            break;
+        }
+        rest = &from[1..];
+    }
+    commands
+}
+
+/// Byte length of `text` through the last argument of `command`.
+///
+/// Space after an argument is not part of the command. An empty tail ends it.
+fn end_of_latex_include(text: &str, command: &str) -> Option<usize> {
+    let mut offset = command.len();
+    let mut end = None;
+    loop {
+        let rest = text.get(offset..).unwrap_or("");
+        let close = match rest.as_bytes().first() {
+            Some(b'{') => '}',
+            Some(b'[') => ']',
+            _ => break,
+        };
+        let close_at = rest.find(close)?;
+        offset += close_at + 1;
+        end = Some(offset);
+        let rest = text.get(offset..).unwrap_or("");
+        let trimmed = rest.trim_start();
+        offset += rest.len() - trimmed.len();
+    }
+    end
 }
 
 fn without_latex_comment(line: &str) -> &str {
@@ -591,8 +652,8 @@ mod tests {
     #[test]
     fn includes_skip_comments_and_longer_names() {
         let input = "See \\input{a} \\inputenc{x} \\% \\include{b} % \\input{old}\n";
-        assert_eq!(includes(input, "latex"), ["\\input", "\\include"]);
-        assert_eq!(includes(input, "markdown"), Vec::<&str>::new());
+        assert_eq!(includes(input, "latex"), ["\\input{a}", "\\include{b}"]);
+        assert_eq!(includes(input, "markdown"), Vec::<String>::new());
     }
 
     #[test]
