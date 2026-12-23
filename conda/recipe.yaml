@@ -3,7 +3,7 @@
 schema_version: 1
 
 context:
-  version: "0.13.6"
+  version: "0.13.7"
 
 package:
   name: snapper-fmt

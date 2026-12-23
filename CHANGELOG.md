@@ -2,6 +2,44 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.13.7 - 2026-12-23
+
+What behaves differently than in v0.13.6:
+
+- **Files that change meanwhile.** `--in-place` and `snapper watch` compare a file with what they read right before they replace it. A file that an editor saved in between stays as it is: `--in-place` reports an error, and `watch` formats it again. Before, the newer text was lost (`312696c5`).
+- **Symbolic links.** `--in-place` leaves a link alone and names the file to format in its place. It used to replace the link by a formatted copy (`312696c5`).
+- **Pandoc.** Version 2.15 or newer is needed. The library is loaded from an absolute `SNAPPER_PANDOC_LIB` or `SNAPPER_PANDOC_LIB_DIR`, from the installation, or from `snapper/` in your data directory, and no longer from the directory you work in. A text that pandoc would shorten, such as one with `\input{...}` in the middle of a line, is an error and stays as it was; `--native` formats it (`090522fe`, `5a0c089e`, `34b2f094`, `ca1d8e8f`).
+- **Which format a text has.** A mention no longer decides it: `[cite:` needs a key, two dots and LaTeX commands count at the start of a line, and a rule of `----` counts below a line of text. Many more Typst files are recognized (`1475d515`).
+- **VS Code.** The extension starts in a trusted workspace only. `snapper.path` is a full path or the name of a program on your `PATH`, and only your user settings count (`73378b77`).
+- **Pre-commit hook.** Run `snapper init` again to get the new one. It leaves files alone that Git LFS, git-crypt or another filter takes care of, stages nothing but the files it formatted, and no longer skips a renamed file (`2145815a`, `22dcc322`).
+
+### Security
+
+- A repository could run its own code with the rights of whoever formatted a file in it, through a pandoc library in the working directory or, in VS Code, through a `snapper` program in the opened folder (`090522fe`, `73378b77`).
+- A file name with a line break could add headers of its own to a diff, so that applying the diff changed another file (`5bc75f92`).
+- Files that git-crypt encrypts lost their filter to the rules of `snapper init` and were committed as plain text. Look at `git check-attr filter` for such files when you ran `snapper init` with an older version (`2145815a`).
+- Newer versions of pulldown-cmark, serde_json, tokio, url, rustix and notify close nine advisories against the packages that snapper is built from. For eight more, `deny.toml` says why snapper never calls the code they are about (`5480b757`, `cc649783`, `b0d4cfb0`, `df0574bb`, `36ff6dc5`, `db5c2d06`, `7257f65e`, `60a3602c`).
+- Five advisories stay open. They are about the TLS library that downloads the language model when `--neural` is used for the first time: RUSTSEC-2026-0098, RUSTSEC-2026-0099, RUSTSEC-2026-0349, RUSTSEC-2026-0381 and RUSTSEC-2026-0382. A model given with `--model-path` needs no download.
+
+### Fixed
+
+- `--changed` and `git-diff` find a file whatever its name is, also below a linked directory, when git speaks another language, and with a `-diff` or `textconv` attribute (`f3b1f38c`).
+- `--diff` marks a file without a newline at its end, so `patch` accepts the output. A SARIF report names a file outside the working directory by a `file:` address (`5bc75f92`).
+- On Linux and macOS a backslash is a letter of a file name, also in an `ignore` pattern (`5bc75f92`, `9b7dfb47`).
+- `--output` writes the new text completely before it replaces the old file (`312696c5`).
+- `snapper init` does not follow links out of the project, and an interrupted run no longer leaves half a `.gitattributes` or hook (`2145815a`).
+- The language server goes on when a parser fails on one document (`d4aa4188`).
+- VS Code shows why a command failed, shows diffs of up to 64 MB, and keeps one server after several restarts (`73378b77`).
+- Obsidian follows the format-on-save setting without a reload, and reads a note with an unknown suffix as Markdown (`0df89b93`).
+- In the web app two files that are opened quickly no longer swap their texts, and a download that the browser cannot store is used all the same (`84d5777c`).
+- The site, the documentation and the web app have readable colors, tabs for the keyboard, jumps that end at their heading, and a page for an unknown address (`ab5d3aae`, `651e5de2`, `0e6d4a32`, `26368827`).
+
+### Performance
+
+- The first visit to the front page loads 169 kB in place of 1048 kB (`26368827`).
+- Released with v0.13.6 and missing in its notes: the format of a text is found faster, because each line is searched only for what it can hold (`3b9c63b9`).
+
+- - -
 ## v0.13.6 - 2026-12-23
 
 Some documents come out differently than with v0.13.5, because older versions changed their meaning or left them alone:

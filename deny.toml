@@ -46,6 +46,7 @@ skip = [
     { crate = "pastey@0.1", reason = "tract 0.22" },
     { crate = "syn@1", reason = "prost-derive 0.11 and derive-new 0.5, through tract 0.22; runs only during the build" },
     { crate = "syn@2", reason = "many derive macros that have not moved to syn 3; runs only during the build" },
+    { crate = "windows-link@0.2", reason = "windows-sys 0.61, libloading 0.8 and parking_lot_core 0.9 stay on 0.2.1. tokio 1.55, used with the net feature by rmcp, requires 0.101. Both crates only link Windows imports." },
     { crate = "windows-sys@0.52", reason = "rustix, tempfile and errno; only on Windows" },
 ]
 

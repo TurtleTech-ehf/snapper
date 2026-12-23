@@ -1,6 +1,6 @@
 [package]
 name = "snapper-fmt"
-version = "0.13.6"
+version = "0.13.7"
 edition = "2024"
 autotests = false
 rust-version = "1.88"
@@ -142,7 +142,7 @@ tempfile = "3"
 minreq = { version = "3", features = ["https-rustls"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.6", features = ["fs"] }
+rustix = { version = "=1.1.7", features = ["fs"] }
 
 [dev-dependencies]
 clap-markdown = "0.1"

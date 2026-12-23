@@ -529,6 +529,9 @@ impl NeuralSentenceSplitter {
     }
 
     /// Custom model path plus language/extras for the shared post-pipeline.
+    ///
+    /// The bytes are read and parsed here. `NNSplit::new` would map the file
+    /// with `mapr`, and that mapper is not called.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_path_with_extras(
         path: &std::path::Path,
