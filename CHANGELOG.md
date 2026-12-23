@@ -2,6 +2,38 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.14.0 - 2026-12-23
+
+Typst, AsciiDoc, reStructuredText and Org have new parsers that follow the rules of their own tools. They were compared on 6,456 real files: each one renders after formatting as it did before.
+
+What behaves differently than in v0.13.7:
+
+- **Typst.** Lines of code, of math and of list items are no longer joined. Of the real files that older versions changed, about one in eight came out with another meaning or did not compile. A line that ends next to Chinese or Japanese text stays as it is (`1385daf4`, `a3fe8187`). A list item of more than 1,000 lines stays as it is (`3d51bbe1`).
+- **AsciiDoc.** Listings, tables, verses and the lines below the document title stay as they are. A wrapped sentence below a list item is put together (`c054b967`).
+- **reStructuredText.** Code behind `::` or a tab, tables in lists and `parsed-literal` stay as they are. Text below a comment with `std::vector` in it is formatted. In about one of sixteen real files older versions changed code, tables or lists (`eb0a56d5`).
+- **Org.** Text below a block inside a list item stays in the item, and the line with `CLOSED:` or `SCHEDULED:` stays alone (`707316df`).
+- **Ranges.** `--range`, `--changed` and the range format of the language server read the whole document and rewrite only the lines they name. They used to cut the lines out, which split code and tables like prose (`f576f2b0`).
+- **Neural mode.** snapper downloads the language model itself and compares it with a checksum. A damaged or unfinished file in the cache is replaced; it used to break every later run. `--model-path` refuses a model of the wrong kind and says why; it used to end with a panic (`ee6f2b46`, `2f0a8740`).
+- **Pandoc in the library.** `regions_from_pandoc` returns pandoc's Markdown, so a program that writes the regions keeps links, images, footnotes, emphasis, heading levels and list styles. It used to return the words alone. Characters that Markdown would read as markup have a backslash now. The module page says what Markdown cannot carry (`9ad15a8d`).
+- **MCP server.** A request for `prompts/list` gets "method not found". It used to get an empty list (`c0f6a92d`).
+
+### Security
+
+- The five advisories that were open in v0.13.7 are closed. They were about the TLS library behind the download of the language model, which came with a package that gets no repairs any more (`ee6f2b46`, `342c3e1f`).
+- `SECURITY.md` names the files that snapper writes, the programs it starts and its only download (`8aec7128`).
+- Each change of a dependency, and a weekly run, checks for advisories, licenses and packages without a maintainer (`7cd33391`).
+
+### Fixed
+
+- `#+END_ café` in an Org file ended the program with a panic, and `#+BEGIN_SRCX` swallowed the text up to the next `#+END_SRC` (`707316df`).
+- A Markdown line that starts with `:` below text stays as it is when a second sentence would open a quote for some readers (`fbb8787a`).
+- A no-break space or a wide space at the end of a sentence is kept in all formats (`a3fe8187`, `cd046758`).
+
+### Performance
+
+- Typst, reStructuredText and Org take time in proportion to the length of the file. Files with thousands of blank lines, rules or open blocks took time with the square of it. A usual Typst file takes about a fifth longer than before, 1.4 ms for 170 kB (`1385daf4`, `eb0a56d5`, `707316df`).
+
+- - -
 ## v0.13.7 - 2026-12-23
 
 What behaves differently than in v0.13.6:
