@@ -1,6 +1,9 @@
 name: Pre-checks
 
 on:
+  # `main` requires two of these checks. By hand they run on the commit
+  # that is about to go there.
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
