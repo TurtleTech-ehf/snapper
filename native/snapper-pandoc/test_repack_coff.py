@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -83,6 +84,31 @@ class ParseArTests(unittest.TestCase):
         header[58] = ord(" ")
         with self.assertRaises(ValueError):
             self.mod.parse_ar(b"!<arch>\n" + bytes(header))
+
+    def test_bad_bsd_name_length_is_rejected(self):
+        for length in ("99", "0", "-3", "x", "+2", ""):
+            data = b"!<arch>\n" + ar_header(f"#1/{length}", "4") + b"abcd"
+            with self.subTest(length=length):
+                with self.assertRaises(ValueError):
+                    self.mod.parse_ar(data)
+        data = b"!<arch>\n" + ar_header("#1/4", "6") + b"a.o\0OK"
+        self.assertEqual(self.mod.parse_ar(data), [("a.o", b"OK")])
+
+    def test_name_outside_the_string_table_is_rejected(self):
+        table = b"a_long_member_name.o/\n"
+        head = b"!<arch>\n" + ar_header("//", str(len(table))) + table
+        good = head + ar_header("/0", "2") + b"OK"
+        self.assertEqual(
+            self.mod.parse_ar(good), [("a_long_member_name.o", b"OK")]
+        )
+        with self.assertRaises(ValueError):
+            self.mod.parse_ar(head + ar_header("/22", "2") + b"OK")
+
+    def test_broken_nested_archive_is_rejected(self):
+        nested = b"!<arch>\n" + ar_header("a.o", "999") + b"abcd"
+        with tempfile.TemporaryDirectory() as out:
+            with self.assertRaises(ValueError):
+                self.mod.write_flat([("lib.a", nested)], Path(out), "m")
 
     def test_zero_size_member_is_kept(self):
         data = b"!<arch>\n" + ar_header("empty.o", "0")

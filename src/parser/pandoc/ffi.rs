@@ -2,7 +2,8 @@
 //!
 //! Two link modes:
 //! - **Default (`pandoc` feature):** `dlopen` / `LoadLibrary` via `libloading`
-//!   (`SNAPPER_PANDOC_LIB`, next-to-exe, or search paths). This is the
+//!   (`SNAPPER_PANDOC_LIB`, the installation, or the user's data directory;
+//!   never the working directory). This is the
 //!   **Windows native** path (`snapper_pandoc.dll` from cabal `foreign-library`).
 //! - **`pandoc-colink` (Unix):** link-time absorb of `libsnapper_pandoc.a`
 //!   (`build.rs` + `build-static.sh`); symbols live in the process image.
@@ -66,6 +67,38 @@ unsafe fn call_hs_init(init: HsInitFn) {
     }
 }
 
+/// Copy a C string the library returned and give its memory back.
+///
+/// Bytes that are not UTF-8 are an error. Replacing them would put other
+/// characters into the document and into the cache.
+///
+/// # Safety
+/// `ptr` is a NUL-terminated string that `free` accepts, and nothing else
+/// uses it any more.
+unsafe fn take_string(ptr: *mut c_char, free: impl Fn(*mut c_char)) -> Result<String, FfiError> {
+    let text = unsafe { CStr::from_ptr(ptr) }.to_str().map(str::to_owned);
+    free(ptr);
+    text.map_err(|e| {
+        FfiError::ParseFailed(format!("the library returned text that is not UTF-8: {e}"))
+    })
+}
+
+/// The message behind a null result. It is only shown, so a broken byte in it
+/// does not hide the rest.
+///
+/// # Safety
+/// As for [`take_string`], or `ptr` is null.
+unsafe fn take_error(ptr: *mut c_char, free: impl Fn(*mut c_char)) -> FfiError {
+    if ptr.is_null() {
+        return FfiError::ParseFailed("no result and no message".into());
+    }
+    let message = unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned();
+    free(ptr);
+    FfiError::ParseFailed(message)
+}
+
 // ---------------------------------------------------------------------------
 // Co-linked symbols (feature pandoc-colink)
 // ---------------------------------------------------------------------------
@@ -111,28 +144,11 @@ mod linked {
         let _rts = RTS_GATE.lock().unwrap_or_else(|p| p.into_inner());
         let mut err_ptr: *mut c_char = std::ptr::null_mut();
         let json_ptr = unsafe { snapper_pandoc_parse(fmt.as_ptr(), inp.as_ptr(), &mut err_ptr) };
+        let free = |ptr| unsafe { snapper_pandoc_free(ptr) };
         if json_ptr.is_null() {
-            let msg = if !err_ptr.is_null() {
-                let s = unsafe { CStr::from_ptr(err_ptr) }
-                    .to_string_lossy()
-                    .into_owned();
-                unsafe { snapper_pandoc_free(err_ptr) };
-                s
-            } else {
-                "unknown pandoc FFI error".into()
-            };
-            return Err(FfiError::ParseFailed(msg));
+            return Err(unsafe { take_error(err_ptr, free) });
         }
-        let json = unsafe {
-            let c = CStr::from_ptr(json_ptr);
-            match std::str::from_utf8(c.to_bytes()) {
-                Ok(s) => s.to_owned(),
-                Err(_) => c.to_string_lossy().into_owned(),
-            }
-        };
-        unsafe { snapper_pandoc_free(json_ptr) };
-        drop(_rts);
-        Ok(json)
+        unsafe { take_string(json_ptr, free) }
     }
 
     pub fn available() -> bool {
@@ -143,6 +159,13 @@ mod linked {
     /// `snapper_pandoc_write` at link time (old archives would fail).
     pub fn write_available() -> bool {
         false
+    }
+
+    /// The library is part of this executable.
+    pub fn library_id() -> Option<String> {
+        let exe = std::env::current_exe().ok()?;
+        let modified = exe.metadata().ok()?.modified().ok();
+        Some(format!("linked {} {modified:?}", exe.display()))
     }
 
     pub fn write(_format: &str, _json: &str) -> Result<String, FfiError> {
@@ -158,12 +181,15 @@ mod linked {
 #[cfg(not(feature = "pandoc-colink"))]
 mod dynamic {
     use super::*;
+    use std::ffi::{OsStr, OsString};
     use std::path::{Path, PathBuf};
 
     use libloading::{Library, Symbol};
 
     struct FfiApi {
         _lib: Library,
+        /// Path, size and time of the file. The library has no version.
+        id: String,
         parse: ParseFn,
         free: FreeFn,
         /// Present only when the loaded library exports a writer.
@@ -172,92 +198,92 @@ mod dynamic {
 
     static API: OnceLock<Result<FfiApi, String>> = OnceLock::new();
 
-    fn candidate_lib_paths() -> Vec<PathBuf> {
-        if let Ok(p) = std::env::var("SNAPPER_PANDOC_LIB") {
-            return vec![PathBuf::from(p)];
-        }
-        let mut paths = Vec::new();
-        if let Ok(dir) = std::env::var("SNAPPER_PANDOC_LIB_DIR") {
-            let dir = PathBuf::from(&dir);
-            for name in [
-                "libsnapper_pandoc.so",
-                "libsnapper_pandoc.dylib",
-                "snapper_pandoc.dll",
-                "libsnapper_pandoc.dll",
-            ] {
-                paths.push(dir.join(name));
-            }
-        }
-        // Same directory as the running executable (Windows packaging: DLL beside .exe).
-        if let Ok(exe) = std::env::current_exe()
-            && let Some(dir) = exe.parent()
-        {
-            for name in [
-                "snapper_pandoc.dll",
-                "libsnapper_pandoc.dll",
-                "libsnapper_pandoc.so",
-                "libsnapper_pandoc.dylib",
-            ] {
-                paths.push(dir.join(name));
-            }
-        }
-        for name in [
-            "libsnapper_pandoc.so",
-            "libsnapper_pandoc.dylib",
-            "snapper_pandoc.dll",
-            "libsnapper_pandoc.dll",
-        ] {
-            paths.push(PathBuf::from(name));
-        }
-        if let Ok(cwd) = std::env::current_dir() {
-            for name in [
-                "libsnapper_pandoc.so",
-                "libsnapper_pandoc.dylib",
-                "snapper_pandoc.dll",
-                "libsnapper_pandoc.dll",
-            ] {
-                let p = cwd.join("native/snapper-pandoc/lib").join(name);
-                if p.exists() {
-                    paths.push(p);
-                }
-            }
-            let dist = cwd.join("native/snapper-pandoc/dist-newstyle");
-            if dist.is_dir() {
-                for name in [
-                    "libsnapper_pandoc.so",
-                    "libsnapper_pandoc.so.0.0.0",
-                    "snapper_pandoc.dll",
-                    "libsnapper_pandoc.dll",
-                ] {
-                    if let Some(found) = find_lib_in_dir(&dist, name) {
-                        paths.push(found);
-                    }
-                }
-            }
-        }
-        paths
+    #[cfg(windows)]
+    const LIB_NAMES: &[&str] = &["snapper_pandoc.dll", "libsnapper_pandoc.dll"];
+    #[cfg(target_os = "macos")]
+    const LIB_NAMES: &[&str] = &["libsnapper_pandoc.dylib", "libsnapper_pandoc.so"];
+    #[cfg(not(any(windows, target_os = "macos")))]
+    const LIB_NAMES: &[&str] = &["libsnapper_pandoc.so"];
+
+    /// Where the library may come from.
+    ///
+    /// The working directory is not one of the places, and neither is a bare
+    /// name. The system loader looks a bare name up in the working directory
+    /// on macOS and Windows, and on Linux when `LD_LIBRARY_PATH` has an empty
+    /// entry, so a repository could bring its own library.
+    #[derive(Default)]
+    struct LibLocations {
+        /// `SNAPPER_PANDOC_LIB`: this file and no other.
+        file: Option<OsString>,
+        /// `SNAPPER_PANDOC_LIB_DIR`: tried before the installation.
+        dir: Option<OsString>,
+        exe: Option<PathBuf>,
+        data_dir: Option<PathBuf>,
     }
 
-    fn find_lib_in_dir(root: &Path, name: &str) -> Option<PathBuf> {
-        fn walk(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
-            if depth > 8 {
-                return None;
+    impl LibLocations {
+        fn from_env() -> Self {
+            let var = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+            Self {
+                file: var("SNAPPER_PANDOC_LIB"),
+                dir: var("SNAPPER_PANDOC_LIB_DIR"),
+                exe: std::env::current_exe().ok(),
+                data_dir: user_data_dir(),
             }
-            let entries = std::fs::read_dir(dir).ok()?;
-            for ent in entries.flatten() {
-                let p = ent.path();
-                if p.is_file() && p.file_name().and_then(|s| s.to_str()) == Some(name) {
-                    return Some(p);
-                }
-                if p.is_dir()
-                    && let Some(found) = walk(&p, name, depth + 1)
-                {
-                    return Some(found);
-                }
-            }
-            None
         }
-        walk(root, name, 0)
+
+        fn candidates(&self) -> Result<Vec<PathBuf>, String> {
+            if let Some(file) = &self.file {
+                return Ok(vec![absolute("SNAPPER_PANDOC_LIB", file)?]);
+            }
+            let mut dirs = Vec::new();
+            if let Some(dir) = &self.dir {
+                dirs.push(absolute("SNAPPER_PANDOC_LIB_DIR", dir)?);
+            }
+            if let Some(bin) = self.exe.as_deref().and_then(Path::parent) {
+                dirs.push(bin.to_path_buf());
+                if let Some(prefix) = bin.parent() {
+                    dirs.push(prefix.join("lib"));
+                }
+            }
+            if let Some(data) = self.data_dir.as_deref().filter(|dir| dir.is_absolute()) {
+                dirs.push(data.join("snapper"));
+            }
+            Ok(dirs
+                .iter()
+                .flat_map(|dir| LIB_NAMES.iter().map(|name| dir.join(name)))
+                .collect())
+        }
+    }
+
+    fn absolute(var: &str, value: &OsStr) -> Result<PathBuf, String> {
+        let path = PathBuf::from(value);
+        if path.is_absolute() {
+            Ok(path)
+        } else {
+            Err(format!(
+                "{var} must be an absolute path, got {}",
+                path.display()
+            ))
+        }
+    }
+
+    #[cfg(windows)]
+    fn user_data_dir() -> Option<PathBuf> {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn user_data_dir() -> Option<PathBuf> {
+        std::env::var_os("HOME").map(|home| Path::new(&home).join("Library/Application Support"))
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn user_data_dir() -> Option<PathBuf> {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".local/share")))
     }
 
     fn open_library(path: &Path) -> Result<FfiApi, String> {
@@ -269,7 +295,21 @@ mod dynamic {
                 .map(Library::from)
                 .map_err(|e| format!("{}: {e}", path.display()))?
         };
-        #[cfg(not(unix))]
+        // The default search for the DLLs this one needs includes the working
+        // directory. These flags keep it to the installation, the system and
+        // the directory of the library.
+        #[cfg(windows)]
+        let lib = {
+            use libloading::os::windows::{
+                LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+                Library as WindowsLibrary,
+            };
+            let flags = LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR;
+            unsafe { WindowsLibrary::load_with_flags(path, flags) }
+                .map(Library::from)
+                .map_err(|e| format!("{}: {e}", path.display()))?
+        };
+        #[cfg(not(any(unix, windows)))]
         let lib = unsafe { Library::new(path) }.map_err(|e| format!("{}: {e}", path.display()))?;
 
         let parse: Symbol<ParseFn> = unsafe { lib.get(b"snapper_pandoc_parse\0") }
@@ -300,19 +340,36 @@ mod dynamic {
             free: *free,
             write,
             _lib: lib,
+            id: file_id(path),
         })
+    }
+
+    fn file_id(path: &Path) -> String {
+        let meta = path.metadata().ok();
+        let size = meta.as_ref().map(std::fs::Metadata::len);
+        let modified = meta.and_then(|meta| meta.modified().ok());
+        format!("{} {size:?} {modified:?}", path.display())
+    }
+
+    pub fn library_id() -> Option<String> {
+        load_api().ok().map(|api| api.id.clone())
     }
 
     fn load_api() -> Result<&'static FfiApi, FfiError> {
         let slot = API.get_or_init(|| {
-            let mut last_err = String::from("no candidate library path tried");
-            for path in candidate_lib_paths() {
-                match open_library(&path) {
+            let paths = LibLocations::from_env().candidates()?;
+            let mut errors = Vec::new();
+            for path in paths.iter().filter(|path| path.exists()) {
+                match open_library(path) {
                     Ok(api) => return Ok(api),
-                    Err(e) => last_err = e,
+                    Err(e) => errors.push(e),
                 }
             }
-            Err(last_err)
+            if errors.is_empty() {
+                let tried: Vec<_> = paths.iter().map(|p| p.display().to_string()).collect();
+                errors.push(format!("no library at {}", tried.join(", ")));
+            }
+            Err(errors.join("; "))
         });
         match slot {
             Ok(api) => Ok(api),
@@ -335,28 +392,11 @@ mod dynamic {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut err_ptr: *mut c_char = std::ptr::null_mut();
         let json_ptr = unsafe { (api.parse)(fmt.as_ptr(), inp.as_ptr(), &mut err_ptr) };
+        let free = |ptr| unsafe { (api.free)(ptr) };
         if json_ptr.is_null() {
-            let msg = if !err_ptr.is_null() {
-                let s = unsafe { CStr::from_ptr(err_ptr) }
-                    .to_string_lossy()
-                    .into_owned();
-                unsafe { (api.free)(err_ptr) };
-                s
-            } else {
-                "unknown pandoc FFI error (null result, no message)".to_string()
-            };
-            return Err(FfiError::ParseFailed(msg));
+            return Err(unsafe { take_error(err_ptr, free) });
         }
-        let json = unsafe {
-            let c = CStr::from_ptr(json_ptr);
-            match std::str::from_utf8(c.to_bytes()) {
-                Ok(s) => s.to_owned(),
-                Err(_) => c.to_string_lossy().into_owned(),
-            }
-        };
-        unsafe { (api.free)(json_ptr) };
-        drop(_rts);
-        Ok(json)
+        unsafe { take_string(json_ptr, free) }
     }
 
     pub fn write_available() -> bool {
@@ -379,28 +419,71 @@ mod dynamic {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut err_ptr: *mut c_char = std::ptr::null_mut();
         let out_ptr = unsafe { write(fmt.as_ptr(), inp.as_ptr(), &mut err_ptr) };
+        let free = |ptr| unsafe { (api.free)(ptr) };
         if out_ptr.is_null() {
-            let msg = if !err_ptr.is_null() {
-                let s = unsafe { CStr::from_ptr(err_ptr) }
-                    .to_string_lossy()
-                    .into_owned();
-                unsafe { (api.free)(err_ptr) };
-                s
-            } else {
-                "unknown pandoc FFI writer error (null result, no message)".to_string()
-            };
-            return Err(FfiError::ParseFailed(msg));
+            return Err(unsafe { take_error(err_ptr, free) });
         }
-        let text = unsafe {
-            let c = CStr::from_ptr(out_ptr);
-            match std::str::from_utf8(c.to_bytes()) {
-                Ok(s) => s.to_owned(),
-                Err(_) => c.to_string_lossy().into_owned(),
+        unsafe { take_string(out_ptr, free) }
+    }
+
+    #[cfg(all(test, unix))]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn every_place_is_absolute_and_outside_the_working_directory() {
+            let places = LibLocations {
+                file: None,
+                dir: Some("/opt/lib".into()),
+                exe: Some("/usr/bin/snapper".into()),
+                data_dir: Some("/home/u/.local/share".into()),
+            };
+            let paths = places.candidates().unwrap();
+            for dir in [
+                "/opt/lib",
+                "/usr/bin",
+                "/usr/lib",
+                "/home/u/.local/share/snapper",
+            ] {
+                assert!(
+                    paths
+                        .iter()
+                        .any(|path| path.parent() == Some(Path::new(dir))),
+                    "{dir} is missing in {paths:?}"
+                );
             }
-        };
-        unsafe { (api.free)(out_ptr) };
-        drop(_rts);
-        Ok(text)
+            assert!(paths.iter().all(|path| path.is_absolute()), "{paths:?}");
+        }
+
+        #[test]
+        fn a_relative_override_is_refused() {
+            let file = LibLocations {
+                file: Some("lib/libsnapper_pandoc.so".into()),
+                ..Default::default()
+            };
+            let dir = LibLocations {
+                dir: Some("lib".into()),
+                ..Default::default()
+            };
+            for (places, var) in [
+                (file, "SNAPPER_PANDOC_LIB"),
+                (dir, "SNAPPER_PANDOC_LIB_DIR"),
+            ] {
+                let err = places.candidates().unwrap_err();
+                assert!(err.contains(var) && err.contains("absolute"), "{err}");
+            }
+        }
+
+        #[test]
+        fn an_explicit_file_is_the_only_candidate() {
+            let places = LibLocations {
+                file: Some("/opt/one.so".into()),
+                dir: Some("/opt/lib".into()),
+                exe: Some("/usr/bin/snapper".into()),
+                data_dir: Some("/home/u/.local/share".into()),
+            };
+            assert_eq!(places.candidates().unwrap(), [Path::new("/opt/one.so")]);
+        }
     }
 }
 
@@ -417,6 +500,18 @@ pub fn ffi_available() -> bool {
     #[cfg(not(feature = "pandoc-colink"))]
     {
         dynamic::available()
+    }
+}
+
+/// Tells one library file from another in the cache key.
+pub(crate) fn library_id() -> Option<String> {
+    #[cfg(feature = "pandoc-colink")]
+    {
+        linked::library_id()
+    }
+    #[cfg(not(feature = "pandoc-colink"))]
+    {
+        dynamic::library_id()
     }
 }
 

@@ -67,9 +67,19 @@ cp dist-newstyle/build/*/*/*/f/snapper_pandoc/build/snapper_pandoc/libsnapper_pa
 # Windows: copy snapper_pandoc.dll from dist-newstyle into lib/ (and next to snapper.exe)
 export SNAPPER_PANDOC_LIB=$PWD/lib/libsnapper_pandoc.so   # or …/snapper_pandoc.dll
 cargo build --release --features "cli,pandoc" --bin snapper
-# Discovery also checks: SNAPPER_PANDOC_LIB, SNAPPER_PANDOC_LIB_DIR,
-# directory of the running executable, native/snapper-pandoc/lib/, dist-newstyle.
 ```
+
+`snapper` looks for the library in this order:
+
+1. `SNAPPER_PANDOC_LIB`, an absolute path. No other place is tried then.
+2. `SNAPPER_PANDOC_LIB_DIR`, an absolute path.
+3. The directory of the running executable, and `../lib` next to it.
+4. `snapper/` in the user's data directory: `$XDG_DATA_HOME` or
+   `~/.local/share`, `~/Library/Application Support` on macOS,
+   `%LOCALAPPDATA%` on Windows.
+
+The working directory is never searched, so a repository cannot bring its own
+library. A build in this directory needs one of the two variables.
 
 ## C ABI
 

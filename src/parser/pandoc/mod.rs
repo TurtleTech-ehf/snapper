@@ -131,7 +131,7 @@ pub fn parse_with_backend(
     backend: PandocBackend,
 ) -> Result<Vec<Region>, PandocError> {
     cli::ensure_builtin_pandoc_format(format)?;
-    if let Some(json) = cache::get_json(format, input) {
+    if let Some(json) = cache::get_json_from(backend, format, input) {
         return regions_from_pandoc_json(json.as_ref()).map_err(PandocError::Ast);
     }
     let (regions, json_opt) = match backend.resolve() {
@@ -146,7 +146,7 @@ pub fn parse_with_backend(
         }
     };
     if let Some(json) = json_opt {
-        cache::put_json(format, input, &json);
+        cache::put_json_from(backend, format, input, &json);
     }
     Ok(regions)
 }
@@ -158,7 +158,7 @@ pub fn json_with_backend(
     backend: PandocBackend,
 ) -> Result<String, PandocError> {
     cli::ensure_builtin_pandoc_format(format)?;
-    if let Some(json) = cache::get_json(format, input) {
+    if let Some(json) = cache::get_json_from(backend, format, input) {
         return Ok(json.as_ref().to_string());
     }
     let json = match backend.resolve() {
@@ -172,7 +172,7 @@ pub fn json_with_backend(
             json
         }
     };
-    cache::put_json(format, input, &json);
+    cache::put_json_from(backend, format, input, &json);
     Ok(json)
 }
 
@@ -352,14 +352,20 @@ impl PandocParser {
 }
 
 impl FormatParser for PandocParser {
-    /// Prefer [`PandocParser::try_parse`] / `format_text` (they surface errors).
-    /// On failure this returns **empty** regions — never all-prose fallback.
-    /// (`format_text` does not use this trait method for the pandoc path.)
+    /// Prefer [`PandocParser::try_parse`] / `format_text`: they return the
+    /// error. This signature has no place for one, so a failed parse is
+    /// reported on stderr and the whole input comes back as one structure
+    /// region. No region at all would read as an empty document, and prose
+    /// would be reflowed without anyone having parsed it.
+    ///
     /// Pandoc rebuilds regions from an AST, so origins are unset and reflow
     /// falls back to concatenating region strings.
     fn parse_full(&self, input: &str) -> Vec<crate::parser::SpannedRegion> {
-        self.try_parse(input)
-            .unwrap_or_default()
+        let regions = self.try_parse(input).unwrap_or_else(|err| {
+            eprintln!("snapper: {err}; the text is kept as it is");
+            vec![Region::Structure(input.to_string())]
+        });
+        regions
             .into_iter()
             .map(crate::parser::SpannedRegion::unspanned)
             .collect()
@@ -420,6 +426,17 @@ mod tests {
         assert!(
             msg.contains("unavailable") || msg.contains("FFI") || msg.contains("library"),
             "expected explicit FFI unavailability, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn a_failed_parse_is_not_an_empty_document() {
+        let input = "Hello world. Second.\n";
+        let parser = PandocParser::with_backend("no-such-format", PandocBackend::Cli);
+        assert!(parser.try_parse(input).is_err());
+        assert_eq!(
+            parser.parse(input),
+            vec![Region::Structure(input.to_string())]
         );
     }
 

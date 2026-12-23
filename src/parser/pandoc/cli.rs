@@ -5,11 +5,13 @@
 //! explicit errors (no silent all-prose fallback).
 //!
 //! `-f` / `-t` accept only built-in format names. Paths and Lua readers or
-//! writers are refused before pandoc is spawned. `--sandbox` disables include
-//! directives and other reader IO.
+//! writers are refused before pandoc is spawned, and no filter is ever passed.
+//! `--sandbox` disables include directives and other reader IO. A pandoc that
+//! is too old to have it is not used at all.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use thiserror::Error;
 
@@ -26,16 +28,84 @@ pub enum CliError {
     InvalidAst(String),
     #[error("refusing pandoc format `{0}`")]
     Format(String),
+    #[error(
+        "{0} cannot run in a sandbox, so a document could make it read other files; \
+         install pandoc 2.15 or newer, or pass --native"
+    )]
+    NoSandbox(String),
 }
 
 /// Check if a `pandoc` executable is on PATH.
 pub fn pandoc_cli_available() -> bool {
-    Command::new("pandoc")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    pandoc_version().is_some()
+}
+
+/// First line of `pandoc --version` (`pandoc 3.8.2`), asked once per process.
+pub(crate) fn pandoc_version() -> Option<&'static str> {
+    static VERSION: OnceLock<Option<String>> = OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            let output = Command::new("pandoc").arg("--version").output().ok()?;
+            let text = String::from_utf8_lossy(&output.stdout);
+            let line = text.lines().next().unwrap_or("pandoc").trim();
+            output.status.success().then(|| line.to_string())
+        })
+        .as_deref()
+}
+
+/// `--sandbox` came with pandoc 2.15. A version line that cannot be read is
+/// left for pandoc itself to judge.
+fn version_has_sandbox(version: &str) -> bool {
+    let number = version.rsplit(' ').next().unwrap_or("");
+    let mut parts = number.split('.').map(str::parse::<u32>);
+    match (parts.next(), parts.next()) {
+        (Some(Ok(major)), Some(Ok(minor))) => (major, minor) >= (2, 15),
+        _ => true,
+    }
+}
+
+/// Run pandoc with `args`, give it `input`, and return what it printed.
+///
+/// `missing` is the message for a pandoc that cannot be started.
+pub(crate) fn run_pandoc(args: &[&str], input: &str, missing: &str) -> Result<String, CliError> {
+    if let Some(version) = pandoc_version()
+        && !version_has_sandbox(version)
+    {
+        return Err(CliError::NoSandbox(version.to_string()));
+    }
+    let mut child = Command::new("pandoc")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| CliError::Spawn(format!("{missing}: {e}")))?;
+    let stdin = child.stdin.take();
+    // The input goes in from its own thread. A pandoc that stops early closes
+    // the pipe, and its message on stderr says more than the broken pipe.
+    let (written, output) = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || match stdin {
+            Some(mut stdin) => stdin.write_all(input.as_bytes()),
+            None => Ok(()),
+        });
+        let output = child.wait_with_output();
+        let written = writer
+            .join()
+            .unwrap_or_else(|_| Err(std::io::Error::other("the writing thread stopped")));
+        (written, output)
+    });
+    let output = output.map_err(|e| CliError::Spawn(e.to_string()))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(CliError::Exit(format!(
+            "status {}: {}",
+            output.status,
+            stderr.trim_end()
+        )));
+    }
+    written.map_err(|e| CliError::Spawn(format!("write stdin: {e}")))?;
+    String::from_utf8(output.stdout)
+        .map_err(|e| CliError::InvalidAst(format!("stdout not UTF-8: {e}")))
 }
 
 /// Run `pandoc --sandbox -f <format> -t json` and classify the AST into regions.
@@ -50,38 +120,11 @@ pub fn parse_via_cli_with_json(
     format: &str,
 ) -> Result<(Vec<Region>, String), CliError> {
     let args = pandoc_reader_args(format)?;
-    let mut child = Command::new("pandoc")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            CliError::Spawn(format!(
-                "need pandoc on PATH (CLI backend is explicit): {e}"
-            ))
-        })?;
-
-    if let Some(ref mut stdin) = child.stdin {
-        stdin
-            .write_all(input.as_bytes())
-            .map_err(|e| CliError::Spawn(format!("write stdin: {e}")))?;
-    }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|e| CliError::Spawn(e.to_string()))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(CliError::Exit(format!(
-            "status {}: {stderr}",
-            output.status
-        )));
-    }
-
-    let json = String::from_utf8(output.stdout)
-        .map_err(|e| CliError::InvalidAst(format!("stdout not UTF-8: {e}")))?;
+    let json = run_pandoc(
+        &args,
+        input,
+        "need pandoc on PATH (CLI backend is explicit)",
+    )?;
     let regions = regions_from_pandoc_json(&json).map_err(CliError::InvalidAst)?;
     Ok((regions, json))
 }
@@ -168,6 +211,16 @@ mod tests {
     #[test]
     fn cli_availability_check_does_not_panic() {
         let _ = pandoc_cli_available();
+    }
+
+    #[test]
+    fn the_sandbox_needs_pandoc_2_15() {
+        for old in ["pandoc 1.19.2.4", "pandoc 2.9.2.1", "pandoc 2.14.2"] {
+            assert!(!version_has_sandbox(old), "{old}");
+        }
+        for new in ["pandoc 2.15", "pandoc 3.1.3", "pandoc.exe 3.8", "pandoc"] {
+            assert!(version_has_sandbox(new), "{new}");
+        }
     }
 
     #[test]

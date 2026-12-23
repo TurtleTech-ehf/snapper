@@ -12,7 +12,10 @@
 //! world-writable. Entries are published by renaming a same-directory
 //! temporary file into place. Symlinks are not followed.
 //!
-//! Keys are SHA-256 over `format \\0 input`. Values are raw pandoc JSON bytes.
+//! Keys are SHA-256 over the reader that made the JSON (its version and its
+//! options, or the file of the loaded library), the format, and the input, so
+//! an upgrade of pandoc does not bring back what the old one read. Values are
+//! raw pandoc JSON bytes.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -23,6 +26,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use sha2::{Digest, Sha256};
 
+use super::PandocBackend;
+
 static MEM: OnceLock<Mutex<HashMap<[u8; 32], Arc<str>>>> = OnceLock::new();
 
 #[cfg(unix)]
@@ -32,13 +37,31 @@ fn mem() -> &'static Mutex<HashMap<[u8; 32], Arc<str>>> {
     MEM.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Stable key for (format, input).
+/// Changes when the meaning of an entry does.
+const SCHEMA: &str = "snapper-pandoc-ast-2";
+
+/// Stable key for (format, input), read by the backend `auto` picks.
 pub fn cache_key(format: &str, input: &str) -> [u8; 32] {
+    key_for(&reader_id(PandocBackend::Auto, format), format, input)
+}
+
+fn key_for(reader: &str, format: &str, input: &str) -> [u8; 32] {
     let mut h = Sha256::new();
-    h.update(format.as_bytes());
-    h.update([0u8]);
-    h.update(input.as_bytes());
+    for part in [SCHEMA, reader, format, input] {
+        h.update((part.len() as u64).to_le_bytes());
+        h.update(part.as_bytes());
+    }
     h.finalize().into()
+}
+
+/// The program and the options that turn `format` into JSON.
+pub(crate) fn reader_id(backend: PandocBackend, format: &str) -> String {
+    if backend.resolve() == PandocBackend::Ffi {
+        return super::ffi::library_id().unwrap_or_else(|| "no library".to_string());
+    }
+    let version = super::cli::pandoc_version().unwrap_or("no pandoc");
+    let options = super::cli::pandoc_reader_args(format).unwrap_or_default();
+    format!("{version} {}", options.join(" "))
 }
 
 fn cache_enabled() -> bool {
@@ -92,12 +115,17 @@ fn is_pandoc_ast(json: &str) -> bool {
     super::ast::regions_from_pandoc_json(json).is_ok()
 }
 
-/// Look up cached pandoc JSON for (format, input).
+/// Look up JSON the `auto` backend cached for (format, input).
 pub fn get_json(format: &str, input: &str) -> Option<Arc<str>> {
+    get_json_from(PandocBackend::Auto, format, input)
+}
+
+/// Look up JSON that `backend` cached for (format, input).
+pub(crate) fn get_json_from(backend: PandocBackend, format: &str, input: &str) -> Option<Arc<str>> {
     if !cache_enabled() {
         return None;
     }
-    let key = cache_key(format, input);
+    let key = key_for(&reader_id(backend, format), format, input);
     if let Ok(guard) = mem().lock()
         && let Some(v) = guard.get(&key)
     {
@@ -112,12 +140,17 @@ pub fn get_json(format: &str, input: &str) -> Option<Arc<str>> {
     Some(remember_disk_hit(key, Arc::from(text)))
 }
 
-/// Store pandoc JSON for (format, input) in memory and on disk.
+/// Store JSON of the `auto` backend for (format, input) in memory and on disk.
 pub fn put_json(format: &str, input: &str, json: &str) {
+    put_json_from(PandocBackend::Auto, format, input, json);
+}
+
+/// Store JSON that `backend` made for (format, input) in memory and on disk.
+pub(crate) fn put_json_from(backend: PandocBackend, format: &str, input: &str, json: &str) {
     if !cache_enabled() || !is_pandoc_ast(json) {
         return;
     }
-    let key = cache_key(format, input);
+    let key = key_for(&reader_id(backend, format), format, input);
     let arc: Arc<str> = Arc::from(json);
     if let Ok(mut guard) = mem().lock() {
         guard.insert(key, Arc::clone(&arc));
@@ -547,6 +580,11 @@ mod tests {
     fn different_inputs_different_keys() {
         assert_ne!(cache_key("markdown", "a"), cache_key("markdown", "b"));
         assert_ne!(cache_key("org", "a"), cache_key("markdown", "a"));
+        assert_ne!(
+            key_for("pandoc 3.1", "org", "a"),
+            key_for("pandoc 3.8", "org", "a")
+        );
+        assert_ne!(key_for("p", "org", "a"), key_for("p", "or", "ga"));
     }
 
     #[test]

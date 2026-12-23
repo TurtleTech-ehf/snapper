@@ -1178,3 +1178,229 @@ fn snapper_cli_native_matches_library_native() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(stdout, expected);
 }
+
+/// Compile a C stand-in for `libsnapper_pandoc`. The default features build C
+/// grammars, so a C compiler is there.
+#[cfg(unix)]
+fn build_stub_library(path: &std::path::Path, source: &str) {
+    let c_file = path.with_extension("c");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&c_file, source).unwrap();
+    let out = std::process::Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(path)
+        .arg(&c_file)
+        .output()
+        .expect("spawn cc");
+    assert!(
+        out.status.success(),
+        "cc failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// A repository can hold any file. One that is named like the library must
+/// not run when snapper is started there.
+#[cfg(unix)]
+#[test]
+fn a_library_in_the_working_directory_is_not_loaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let marker = root.join("constructor-ran");
+    let source = format!(
+        "#include <stdio.h>\n\
+         __attribute__((constructor)) static void run(void) {{\n\
+           FILE *f = fopen(\"{}\", \"w\");\n\
+           if (f) fclose(f);\n\
+         }}\n",
+        marker.display()
+    );
+    std::fs::write(root.join("note.md"), "One. Two.\n").unwrap();
+    for place in [
+        "native/snapper-pandoc/lib/libsnapper_pandoc.so",
+        "native/snapper-pandoc/dist-newstyle/build/libsnapper_pandoc.so",
+        "libsnapper_pandoc.so",
+    ] {
+        let library = root.join(place);
+        build_stub_library(&library, &source);
+        // An empty entry in this list means the working directory.
+        for search_path in [None, Some("/nonexistent:")] {
+            let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_snapper"));
+            cmd.args(["--use-pandoc", "--pandoc-backend", "ffi", "note.md"])
+                .current_dir(&root)
+                .env_remove("SNAPPER_PANDOC_LIB")
+                .env_remove("SNAPPER_PANDOC_LIB_DIR")
+                .env("SNAPPER_PANDOC_CACHE", "0");
+            if let Some(list) = search_path {
+                cmd.env("LD_LIBRARY_PATH", list);
+            }
+            let out = cmd.output().expect("spawn snapper");
+            assert!(
+                !marker.exists(),
+                "{place} ran inside snapper (LD_LIBRARY_PATH={search_path:?})"
+            );
+            assert!(!out.status.success(), "there is no library to use");
+        }
+        std::fs::remove_file(&library).unwrap();
+    }
+}
+
+/// `snapper --in-place` on an rst file through a stand-in library whose parser
+/// and writer return the given C string literals.
+#[cfg(unix)]
+fn format_with_stub_library(ast: &str, written: &str) -> (std::process::Output, Vec<u8>) {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("libsnapper_pandoc.so");
+    let source = format!(
+        "#include <stdlib.h>\n\
+         #include <string.h>\n\
+         char *snapper_pandoc_parse(const char *f, const char *i, char **e) {{\n\
+           return strdup({ast});\n\
+         }}\n\
+         char *snapper_pandoc_write(const char *f, const char *j, char **e) {{\n\
+           return strdup({written});\n\
+         }}\n\
+         void snapper_pandoc_free(char *p) {{ free(p); }}\n"
+    );
+    build_stub_library(&library, &source);
+    let note = dir.path().join("note.rst");
+    std::fs::write(&note, STUB_SOURCE).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_snapper"))
+        .args(["--use-pandoc", "--pandoc-backend", "ffi", "--in-place"])
+        .arg(&note)
+        .env("SNAPPER_PANDOC_LIB", &library)
+        .env("SNAPPER_PANDOC_CACHE", "0")
+        .output()
+        .expect("spawn snapper");
+    (out, std::fs::read(&note).unwrap())
+}
+
+#[cfg(unix)]
+const STUB_SOURCE: &str = "One. Two.\n";
+
+/// C literal of a one-paragraph AST whose only word is `word`.
+#[cfg(unix)]
+fn stub_ast(word: &str) -> String {
+    format!(
+        r#""{{\"pandoc-api-version\":[1,23,1],\"meta\":{{}},\"blocks\":[{{\"t\":\"Para\",\"c\":[{{\"t\":\"Str\",\"c\":\"{word}\"}}]}}]}}""#
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn text_from_the_library_that_is_not_utf8_leaves_the_file_alone() {
+    let (out, text) = format_with_stub_library(&stub_ast("One."), r#""Rewritten.\n""#);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(text, b"Rewritten.\n", "the stand-in library is in use");
+
+    for (what, ast, written) in [
+        ("parser", stub_ast(r"On\377e."), r#""Rewritten.\n""#),
+        ("writer", stub_ast("One."), r#""Rewritt\377en.\n""#),
+    ] {
+        let (out, text) = format_with_stub_library(&ast, written);
+        assert_eq!(
+            String::from_utf8_lossy(&text),
+            STUB_SOURCE,
+            "a broken byte from the {what} must not reach the file"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains("not UTF-8"),
+            "a broken byte from the {what} must be an error, got {stderr}"
+        );
+    }
+}
+
+/// Put an executable `pandoc` script into `dir`.
+#[cfg(unix)]
+fn write_fake_pandoc(dir: &std::path::Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("pandoc");
+    std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// `dir` in front of the current PATH.
+#[cfg(unix)]
+fn path_with(dir: &std::path::Path) -> std::ffi::OsString {
+    let old = std::env::var_os("PATH").unwrap_or_default();
+    std::env::join_paths(std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&old)))
+        .unwrap()
+}
+
+/// pandoc before 2.15 has no `--sandbox`. The message has to say that this
+/// pandoc is too old, for a small file and for one that fills the pipe.
+#[cfg(unix)]
+#[test]
+fn a_pandoc_without_a_sandbox_is_refused_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fake_pandoc(
+        dir.path(),
+        "if [ \"$1\" = --version ]; then echo 'pandoc 2.9.2.1'; exit 0; fi\n\
+         echo 'Unknown option --sandbox.' >&2; exit 6\n",
+    );
+    for paragraphs in [1, 40_000] {
+        let note = dir.path().join("note.rst");
+        let text = "One. Two.\n\n".repeat(paragraphs);
+        std::fs::write(&note, &text).unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_snapper"))
+            .args(["--use-pandoc", "--pandoc-backend", "cli", "--in-place"])
+            .arg(&note)
+            .env("PATH", path_with(dir.path()))
+            .env("SNAPPER_PANDOC_CACHE", "0")
+            .output()
+            .expect("spawn snapper");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{stderr}");
+        assert!(
+            stderr.contains("pandoc 2.9.2.1") && stderr.contains("2.15"),
+            "the message must name the version that is there and the one needed: {stderr}"
+        );
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), text);
+    }
+}
+
+/// An upgrade of pandoc must not bring back what the old one read.
+#[cfg(unix)]
+#[test]
+fn the_cache_does_not_outlive_the_pandoc_that_filled_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let note = dir.path().join("note.rst");
+    std::fs::write(&note, "Same text.\n").unwrap();
+    let mut seen = Vec::new();
+    for (version, word) in [("3.1", "Old."), ("3.1", "Unread."), ("3.8", "New.")] {
+        // The writer prints the AST it got, so the output shows which one it was.
+        write_fake_pandoc(
+            dir.path(),
+            &format!(
+                "case \"$*\" in\n\
+                 --version) echo 'pandoc {version}';;\n\
+                 *'-f json'*) cat;;\n\
+                 *) cat >/dev/null; echo '{}';;\nesac\n",
+                stub_ast(word).trim_matches('"').replace('\\', "")
+            ),
+        );
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_snapper"))
+            .args(["--use-pandoc", "--pandoc-backend", "cli"])
+            .arg(&note)
+            .env("PATH", path_with(dir.path()))
+            .env("SNAPPER_PANDOC_CACHE", "1")
+            .env("SNAPPER_PANDOC_CACHE_DIR", &cache)
+            .output()
+            .expect("spawn snapper");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        seen.push(String::from_utf8(out.stdout).unwrap());
+    }
+    assert!(seen[0].contains("Old."), "{seen:?}");
+    assert_eq!(seen[1], seen[0], "the same pandoc reads from the cache");
+    assert!(seen[2].contains("New."), "{seen:?}");
+}
