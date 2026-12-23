@@ -3,6 +3,12 @@ use crate::parser::{
     push_prose_line,
 };
 
+/// True when `text` has no word in it. A line of only wide spaces is text
+/// and stays as it was written; trimming it would drop those spaces.
+pub(crate) fn space_only(text: &str) -> bool {
+    text.chars().all(char::is_whitespace)
+}
+
 /// Trivial parser: everything is prose, blank lines are preserved.
 pub struct PlaintextParser;
 

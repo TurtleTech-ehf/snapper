@@ -33,7 +33,8 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
 - Table rows (lines starting with =|=)
 - Comment lines (starting with =#= but not =#+= )
 - Column-0 diary-sexp lines (=%%(...)=; org-element-diary-sexp-parser)
-- Full headline lines (stars, optional TODO keyword, and title text)
+- Full headline lines (stars, optional TODO keyword, and title text), and the planning line right below one
+- Lines indented with a tab
 - List item markers (=-=, =+=, =1.=, including a tab after the bullet).
   An ordered marker is one or more digits.
   A wrap cut that would park it at column 0 skip-cuts the token onto the previous line.
@@ -66,6 +67,8 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
 - Paragraph text
 - List item text (after the marker); continuation sentences hang at the marker width so Org rejoins the item
 - Quote, center, and special-block inner text
+- Indented text, which keeps its indent.
+  A paragraph whose lines start at different columns is reflowed one run of equal columns at a time
 - An overlong bracket link that opens a paragraph keeps the next word on its line.
   A line that is only the link is structure, and emitting it alone would take the paragraph out of the prose region
 - Column-0 =[fn:= remains beside the words already written there.
@@ -262,7 +265,7 @@ These tokens within prose are not split across lines:
 - Same-line body after =::= on those containers, leftover =.. parsed-literal::=, =.. header::=, =.. footer::=, =.. |name| replace::=, and =.. meta::= fields hangs and splits.
   Flush bibliographic fields close a meta leftover
 - Literal blocks (text after =::= with indented or line-prefix-quoted content).
-  A paragraph whose text is only =::= is that marker.
+  A paragraph whose text is only =::= is that marker, and so is =::= on the last line of a paragraph.
   A two-character title underlined with =::= stays a section
 - Section titles and underlines (=====, =-----=, etc.).
   A wrap cut that would park a solid Docutils =Body.line= adornment at column 0 skip-cuts the token onto the previous line.
@@ -273,8 +276,14 @@ These tokens within prose are not split across lines:
   A wrap cut that would park a plus fragment (=+===+=, =+foo=) at column 0 skip-cuts the token onto the previous line.
 - Field lists (=:Author:=, =:Date:=, etc.)
 - Empty list items, empty doctest openers, and empty field-list markers at EOL stay Structure
-- Comments (=..= without a directive)
+- Comments (=..= without a directive name and =::= behind it).
+  A comment that mentions =std::vector= is a comment
 - Grid and simple tables (lines starting with =|= or =+=)
+- A term and the first block of its definition
+- =.. parsed-literal::= and =.. line-block::= with more than one line
+- A paragraph that starts like a numbered item but goes on at the same column, which Docutils reads as text
+- The first line behind a marker, when a later paragraph of the same body starts at another column
+- Lines indented with a tab
 
 *** Code regions (=.. code-block:: LANG=)
 :PROPERTIES:
@@ -319,12 +328,15 @@ The default path does not call pandoc.
 :PROPERTIES:
 :CUSTOM_ID: typst-structure
 :END:
-- Column-0 headings (one or more equals signs, then a space or end of line)
+- Headings (one or more equals signs, then a space or end of line), also behind an indent
 - Statement lines: =#let=, =#set=, =#show=, =#import=, =#include=, =#context=, =#export=, =#return=
 - Unclosed code calls, such as =#figure(= and =#align(center)[=
-- Content closers (=]=, =),=) and the lines that follow while a group stays open
+- Every line that starts inside code, a string, raw text, or an equation
+- A content closer (=]=) and the rest of its line
 - Line comments (=//=) and block comments (=/* */=)
-- Display math: a line whose text is =$=, or a single line =$ ... $=
+- Display math: the lines of a =$= block, or a line that starts with =$ ... $=
+- An item that opens with a block of its own (=- = Title=, =- - nested=)
+- Lines indented with a tab
 - =// snapper:off= / =// snapper:on= and =/* snapper:off */=
 
 *** Code regions (raw fences)
@@ -340,8 +352,11 @@ The default path does not call pandoc.
 :CUSTOM_ID: typst-prose
 :END:
 - Paragraphs
-- List and term bodies, hung at the marker
+- List (=-=, =+=, =1.=) and term bodies, hung at the marker
 - Bodies of content blocks, hung at their indent
+- An equation that runs over a line end inside a sentence is joined
+- A line keeps its end when it holds a =#= expression, ends in a comment, or ends in a hard break (=\=)
+- A line end next to Chinese or Japanese text stays, and no line break goes next to it: Typst does not read it like a space
 - A closed content call on a prose line (=#emph[Dr. Smith.]=) stays in the sentence
 - Typst equals headings join the prior clause after a period.
 - A Typst marker keeps its line when the next word would open a block.
@@ -352,7 +367,7 @@ The default path does not call pandoc.
 :END:
 - Math =$E = m c^2$=
 - Strong =*...*= and emphasis =_..._=
-- Labels =<intro>= and references =@fig.1=
+- Labels =<intro>=, references =@fig.1= and =@fig[Fig. 1]=, and links
 - =#= calls, =//= comments, and raw backticks
 
 *** Auto-detection
@@ -393,16 +408,21 @@ The default path does not call pandoc.
 :PROPERTIES:
 :CUSTOM_ID: asciidoc-structure
 :END:
-- Column-0 headings (one or more equals signs, then a space and a title)
-- A two-line heading (a title, then a line of equals signs or hyphens)
-- Attribute lines (=:author: Name=) and block titles (=.Title=)
+- Column-0 headings (one or more equals signs or hash signs, then a space and a title)
+- A two-line heading: a title, then a line of equals signs, hyphens, =~=, =^=, or =+= that is as long as the title, give or take one character.
+  A longer or shorter line of hyphens opens a listing
+- The document header: every line below the title up to the first blank one
+- Attribute lines (=:author: Name=), with the lines a value goes on over, and block titles (=.Title=)
 - Comments (=//=), anchors (=[[id]]=), and attribute lists (=[source,rust]=)
-- Block macros (=include::=, =image::=) and the page break (=<<<=)
-- Delimited listings (=----=), literals (=....=), passthrough (=++++=), comments (=////=), and tables (=|===)
-- A closer has to be the same length as its opener
+- Block macros (=include::=, =image::=), the page break (=<<<=), and thematic breaks (three single quotes, or =---=)
+- Delimited listings (=----=), literals (=....=), passthrough (=++++=), comments (=////=), and tables (=|===, also with =:=, =,=, or =!= in front)
+- A closer has to repeat its opener, and both start at column 0
 - A line whose only text is =+= (a list continuation)
 - A hard break (a space and a plus sign at the end of a line)
-- The paragraph after =[listing]=, =[literal]=, =[source]=, or =[verse]=
+- The paragraph after =[listing]=, =[literal]=, =[source]=, =[verse]=, =[stem]=, or a style that only an extension knows (=[plantuml]=)
+- A literal paragraph: an indented line and all lines below it up to a blank one
+- Paragraphs under =[%hardbreaks]= or =:hardbreaks:=
+- Markdown quotes (=> text=) and the attribution of a quotation (=-- Author=)
 - =// snapper:off= and =// snapper:on=
 
 *** Code regions
@@ -419,10 +439,11 @@ The default path does not call pandoc.
 :CUSTOM_ID: asciidoc-prose
 :END:
 - Paragraphs
-- List, callout, checklist, numbered (=1.=, =12.=), and definition bodies, hung at the marker
+- List, callout, checklist, numbered (=1.=, =12.=, =a.=, =iv)=), and definition bodies (=term::=, =term;;=), hung at the marker.
+  A line below an item belongs to it at any indent.
+  A sentence that starts at column 0 there stays at column 0
 - Admonition bodies (=NOTE:=, =TIP:=, =IMPORTANT:=, =WARNING:=, =CAUTION:=)
 - Interiors of example (=====), sidebar (=****=), quote (=____=), and open (=--=) blocks
-- An indented line that does not continue a list stays a literal paragraph
 - Admonition labels such as NOTE stay inside the paragraph above them.
 - AsciiDoc splits a marker off when the joined line would open a block and the marker alone does not.
 

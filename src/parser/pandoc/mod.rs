@@ -22,12 +22,56 @@
 //! The shipped library is reader-only. Write stays in-process only when
 //! `snapper_pandoc_write` is exported; otherwise help/error say the writer
 //! still needs `pandoc` on PATH.
+//!
+//! [`ast::regions_from_pandoc`] writes each region as pandoc's Markdown.
+//! Joining the regions and reading that Markdown with pandoc rebuilds the
+//! document. The text does not carry:
+//!
+//! - The spelling of the original file. Org, LaTeX, reStructuredText and
+//!   whatever Markdown the file used are all written as pandoc Markdown.
+//! - A distinction between a space and a soft line break, or a heading
+//!   identifier pandoc would have generated from the heading text.
+//! - Table column widths, a cell that spans more than one row or column,
+//!   and a table with several bodies, a row-head column or a footer. Those
+//!   become one pipe table. A table identifier and its attributes are
+//!   dropped, and so is a short caption when a long caption is present.
+//!   A key named `class` is read back as a class. A key named `id` becomes
+//!   the identifier, and a second `id` key is dropped.
+//! - Whether a block was `Plain` or `Para`. A list item of one paragraph
+//!   comes back as `Plain`. An empty paragraph is a space.
+//! - Two adjacent lists of the same kind, or two adjacent code spans.
+//!   Markdown would join them, so a raw HTML comment is placed between them.
+//! - The number style and delimiter of an ordered list that had none. It
+//!   comes back as decimal numbers with a period. An example list does not
+//!   keep a start other than 1, and a lettered list does not keep a start
+//!   past `z`.
+//! - A space inside superscript or subscript. It is written with a
+//!   backslash and read back as a no-break space.
+//! - A paragraph that holds only an image. It is read back as a figure. A
+//!   figure whose caption and alt text differ keeps the caption in both
+//!   places. A figure with no image is a div.
+//! - A leading ordinary space on a line of a line block. It is read back
+//!   as a no-break space.
+//! - A non-empty metadata string. It is read back as inline text. An empty
+//!   one is `null`.
+//! - A citation's note number, hash and fallback inlines. The prefix of an
+//!   author-in-text citation is written in front of `@` and is not part of
+//!   the citation. A suffix that does not open with a comma, a semicolon
+//!   or a space gains one space.
+//! - A newline inside inline code, inline math or raw inline HTML. It
+//!   becomes a space. Empty inline math is the characters `$$`.
+//! - A space in a link or image target. It comes back percent-encoded.
+//! - The capitalisation of a code language, unless it is written as
+//!   `{.LaTeX}`.
+//! - An ordinary space after an abbreviation such as `e.g.` or `fig.`.
+//!   The period is escaped so the space stays an ordinary space.
 
 pub mod ast;
 pub mod cache;
 pub mod cli;
 pub mod ffi;
 pub mod reflow;
+mod render;
 mod shield;
 pub mod write;
 

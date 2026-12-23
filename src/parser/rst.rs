@@ -1,872 +1,1189 @@
-use regex::Regex;
-use std::sync::LazyLock;
-
+use crate::parser::plaintext::space_only;
 use crate::parser::{
-    ByteSpan, FormatParser, Line, ProseBuf, Region, SpannedRegion, flush_prose_spanned, iter_lines,
-    join_prose_gap, push_prose_line,
-    span::{indent_len, trim_line_text},
+    ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
+    join_prose_gap, span::trim_line_text,
 };
-use crate::pattern::literal;
 
-/// Match `.. code-block:: LANG` or `.. sourcecode:: LANG` (or `.. code:: LANG`).
-static CODE_DIRECTIVE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    literal(r"^\s*\.\.\s+(?:code-block|sourcecode|code)::\s*([A-Za-z0-9_+.\-]+)?\s*$")
-});
+/// Language of `.. code-block:: LANG`, `.. sourcecode:: LANG`, or
+/// `.. code:: LANG`. `None` when the line is something else, `Some(None)`
+/// when it names no language.
+fn code_directive_lang(text: &str) -> Option<Option<&str>> {
+    let name = rst_directive_name(text)?;
+    if !matches!(name.as_str(), "code-block" | "sourcecode" | "code") {
+        return None;
+    }
+    let lang = text.split_once("::")?.1.trim();
+    let word = lang
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'.' | b'-'));
+    word.then_some(Some(lang).filter(|lang| !lang.is_empty()))
+}
 
-/// Docutils `Body.grid_table_top_pat`: top/bottom of a full table.
-static GRID_TABLE_TOP_RE: LazyLock<Regex> = LazyLock::new(|| literal(r"^\+-[-+]+-\+ *$"));
+/// Length of a Docutils simple name: letters and digits, with single
+/// `-._+:` between them.
+fn simple_name_len(text: &str) -> usize {
+    let mut end = 0;
+    for (i, c) in text.char_indices() {
+        if c.is_alphanumeric() {
+            end = i + c.len_utf8();
+        } else if i != end || i == 0 || !matches!(c, '-' | '.' | '_' | '+' | ':') {
+            break;
+        }
+    }
+    end
+}
 
-/// Docutils `explicit.constructs` footnote then citation (before comment).
-/// Footnote label: `[0-9]+` / `#` / `#simplename` / `*`. Citation: `simplename`.
-/// `Inliner.simplename` ASCII: alphanumerics with internal `-._+:`.
-static FOOTNOTE_CITATION_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    literal(concat!(
-        r"^\.\. +\[(?:",
-        r"[0-9]+",
-        r"|#(?:[A-Za-z0-9]+(?:[-._+:][A-Za-z0-9]+)*)?",
-        r"|\*",
-        r"|[A-Za-z0-9]+(?:[-._+:][A-Za-z0-9]+)*",
-        r")\](?: +|$)",
-    ))
-});
-
-/// Docutils `Body.patterns['option_marker']`: short `-a`/`+v`, long
-/// `--long`/`/V`, optional arg (`--input=file`, `-b file`, `<file>`),
-/// comma groups, then two-or-more spaces or end of line.
-static OPTION_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    literal(concat!(
-        r"^((-|\+)[a-zA-Z0-9]( ?([a-zA-Z][a-zA-Z0-9_-]*|<[^<>]+>))?",
-        r"|(--|/)[a-zA-Z0-9][a-zA-Z0-9_-]*([ =]([a-zA-Z][a-zA-Z0-9_-]*|<[^<>]+>))?)",
-        r"(, ((-|\+)[a-zA-Z0-9]( ?([a-zA-Z][a-zA-Z0-9_-]*|<[^<>]+>))?",
-        r"|(--|/)[a-zA-Z0-9][a-zA-Z0-9_-]*([ =]([a-zA-Z][a-zA-Z0-9_-]*|<[^<>]+>))?))*",
-        r"(  +| ?$)",
-    ))
-});
+/// Length of one option of an option list: `-a`, `+v FILE`, `--long=<arg>`,
+/// or `/V`.
+fn option_len(text: &str) -> Option<usize> {
+    let word = |s: &str| {
+        s.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+            .unwrap_or(s.len())
+    };
+    let (prefix, long) = if text.starts_with("--") {
+        (2, true)
+    } else if text.starts_with('/') {
+        (1, true)
+    } else if text.starts_with(['-', '+']) {
+        (1, false)
+    } else {
+        return None;
+    };
+    let name = &text[prefix..];
+    if !name.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let end = prefix + if long { word(name) } else { 1 };
+    let rest = &text[end..];
+    let gap = usize::from(rest.starts_with(' ') || (long && rest.starts_with('=')));
+    if long && gap == 0 {
+        return Some(end);
+    }
+    let arg = &rest[gap..];
+    let len = if let Some(inner) = arg.strip_prefix('<') {
+        inner
+            .find(['<', '>'])
+            .filter(|&at| at > 0 && inner[at..].starts_with('>'))
+            .map(|at| at + 2)
+    } else {
+        arg.starts_with(|c: char| c.is_ascii_alphabetic())
+            .then(|| word(arg))
+    };
+    Some(end + len.map_or(0, |len| gap + len))
+}
 
 pub struct RstParser;
 
 impl FormatParser for RstParser {
     fn parse_full(&self, input: &str) -> Vec<SpannedRegion> {
-        parse_line_based(input)
+        let lines = iter_lines(input);
+        let mut parser = BlockParser::new(input, &lines);
+        while let Some(body) = parser.bodies.pop() {
+            if body.at < body.end {
+                parser.element(body);
+            }
+        }
+        parser.out.flush();
+        parser.out.regions
     }
 }
 
-/// Line-based RST parser. Handles directives, literal blocks (indented
-/// and quoted), doctest blocks, sections, field lists, option lists,
-/// footnotes, citations, comments, anonymous hyperlink targets, Jinja
-/// statements (`{% ... %}`), line blocks, tables, definition lists, and
-/// block-quote hang spaces as structure regions. Docutils container
-/// directives (admonitions, figure, topic, sidebar, container, leftover
-/// body.py parsed-literal / epigraph / highlights / pull-quote / compound /
-/// header / footer / line-block / meta) nested-parse their body: the opener
-/// and option fields stay Structure; the body hangs as Prose. Meta field
-/// same-line values are leftover Prose (GitHub #434).
-fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
-    let mut regions = Vec::new();
-    let mut current_prose = ProseBuf::default();
-    let mut prose_span: Option<ByteSpan> = None;
-    let mut in_literal_block = false;
-    let mut literal_indent: usize = 0;
-    let mut in_directive = false;
-    // `.. table::` / `.. csv-table::`: an indented title continuation
-    // stays Structure until a blank or a table border. The body then
-    // stays opaque. Same-line title text is still leftover Prose.
-    let mut in_table_title = false;
-    // A blank before any title text ends the argument block. The next
-    // indented paragraph is leftover title Prose, not a continuation.
-    let mut table_title_broke = false;
-    let mut directive_indent: usize = 0;
-    let mut in_definition = false;
-    let mut definition_indent: usize = 0;
-    // Comment body: indented lines after `..` / `.. text` stay Structure.
-    // A blank closes the comment (GitHub #176).
-    let mut in_comment = false;
-    let mut comment_indent: usize = 0;
-    // Anonymous-target link block: indented lines after `__` / `__ uri`
-    // stay Structure until a blank (Docutils get_first_known_indented).
-    let mut in_anon_block = false;
-    let mut anon_indent: usize = 0;
-    // Hang column of the current list item (`- ` → 2) or block quote.
-    // Continuation paragraphs after a blank stay in the item when
-    // indented this far.
-    let mut list_hang: Option<usize> = None;
-    // Docutils `meta` body is a field list whose values are paragraphs.
-    // Field markers stay Structure; same-line bodies hang as Prose
-    // (GitHub #434). Top-level `:Author:` and directive `:option:`
-    // fields stay whole-line Structure.
-    let mut in_meta = false;
-    let mut allow_rfc2822 = true;
-    let mut pragma_off = false;
+/// Lines that Docutils parses on their own: the document, a list item, a
+/// block quote, the content of a directive.
+#[derive(Clone, Copy)]
+struct Body {
+    at: usize,
+    end: usize,
+    /// Column of the text. Deeper lines are a block quote in it.
+    col: usize,
+    /// Bytes in front of the text on line `at`, when the marker of the item
+    /// or the directive is on that line.
+    first: Option<usize>,
+    kind: Kind,
+    /// Line `at` follows a paragraph without a blank line. Docutils reads it
+    /// as more text of that paragraph.
+    after_text: bool,
+    /// Markers in front of the text on line `at`.
+    markers: usize,
+    /// First block of a definition. Its text stays as it is up to the first
+    /// blank line.
+    definition: bool,
+}
 
-    // Code-block directive bookkeeping. Mutually exclusive with `in_directive`.
-    let mut in_code_block = false;
-    let mut code_indent: usize = 0;
-    let mut code_lang: Option<String> = None;
-    let mut code_header = ByteSpan::default();
-    let mut code_body_start = 0usize;
-    let mut code_body_end = 0usize;
-    let mut code_footer_start: Option<usize> = None;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Plain,
+    /// Field lines up to the first blank line are options of a directive.
+    Options,
+    /// The values of fields are text (`.. meta::`).
+    Meta,
+}
 
-    let lines = iter_lines(input);
-    let total = lines.len();
-    let mut i = 0;
+/// Each marker on a line opens a body in the one before it. Past this many
+/// the lines stay as they are.
+const MAX_MARKERS_ON_LINE: usize = 16;
 
-    while i < total {
-        let line = &lines[i];
-        let line_text = line.text;
+/// Indent of a line.
+#[derive(Clone, Copy)]
+struct Indent {
+    /// Column of the first character. Tab stops are eight columns apart.
+    col: usize,
+    /// Bytes in front of the first character.
+    bytes: usize,
+}
 
-        // Pragma check; inside a code-block directive the per-language
-        // reflow path handles pragmas instead.
-        if !in_code_block {
-            if let Some(on) = super::check_pragma(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                pragma_off = !on;
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
+fn measure_indent(text: &str) -> Indent {
+    let bytes = text.len() - text.trim_start_matches([' ', '\t']).len();
+    let col =
+        text.as_bytes()[..bytes].iter().fold(
+            0,
+            |col, &b| if b == b'\t' { col / 8 * 8 + 8 } else { col + 1 },
+        );
+    Indent { col, bytes }
+}
 
-            if pragma_off {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-        }
+/// Text of a line from a column on, with its tabs expanded.
+struct View {
+    text: String,
+    /// Byte offset in the line for each byte offset in `text`. Empty when the
+    /// line has no tab and the two differ by a constant.
+    offsets: Vec<usize>,
+    base: usize,
+}
 
-        // Inside an rst code-block directive body.
-        // The body consists of lines indented past `code_indent`, plus
-        // interior blank lines. The block ends at a non-blank line whose
-        // indent drops below `code_indent`.
-        if in_code_block {
-            let leading = line_text.len() - line_text.trim_start().len();
-            if line_text.trim().is_empty() {
-                // Could be interior blank or end-of-block; buffer and look ahead.
-                if code_footer_start.is_none() {
-                    code_footer_start = Some(line.start);
-                }
-                i += 1;
-                continue;
-            }
-            if leading >= code_indent {
-                // A later body line claims any buffered interior blanks.
-                code_footer_start = None;
-                code_body_end = line.end;
-                i += 1;
-                continue;
-            }
-            // Less-indented non-blank line: close the code block.
-            in_code_block = false;
-            let footer = match code_footer_start.take() {
-                Some(fs) => ByteSpan::new(fs, line.start),
-                None => ByteSpan::new(line.start, line.start),
+impl View {
+    fn new(line: &str, base: usize, col: usize) -> Self {
+        let rest = &line[base..];
+        if !rest.contains('\t') {
+            return Self {
+                text: rest.trim_end().to_string(),
+                offsets: Vec::new(),
+                base,
             };
-            let body_end = if code_body_end > code_body_start {
-                code_body_end
-            } else {
-                footer.start
-            };
-            regions.push(SpannedRegion::code(
-                input,
-                code_lang.take(),
-                code_header,
-                ByteSpan::new(code_body_start, body_end),
-                footer,
-            ));
-            // Fall through to reprocess this line as normal.
         }
-
-        // Inside literal block
-        if in_literal_block {
-            let leading = line_text.len() - line_text.trim_start().len();
-            if line_text.trim().is_empty() || leading >= literal_indent {
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
+        let mut text = String::with_capacity(rest.len() + 8);
+        let mut offsets = Vec::with_capacity(rest.len() + 8);
+        let mut at = col;
+        for (i, c) in rest.trim_end().char_indices() {
+            let width = if c == '\t' { 8 - at % 8 } else { 1 };
+            for _ in 0..width {
+                let c = if c == '\t' { ' ' } else { c };
+                offsets.resize(offsets.len() + c.len_utf8(), base + i);
+                text.push(c);
             }
-            in_literal_block = false;
+            at += width;
         }
-
-        // Table title continuation stays Structure until a blank or a
-        // table border, then the body stays opaque `in_directive`.
-        if in_table_title {
-            let leading = line_text.len() - line_text.trim_start().len();
-            if line_text.trim().is_empty() {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                if list_hang.is_some() {
-                    in_table_title = false;
-                    table_title_broke = false;
-                    in_directive = true;
-                    list_hang = None;
-                } else {
-                    table_title_broke = true;
-                }
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-            if leading >= directive_indent {
-                if GRID_TABLE_TOP_RE.is_match(line_text) || is_simple_table_border(line_text) {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    in_table_title = false;
-                    table_title_broke = false;
-                    in_directive = true;
-                    list_hang = None;
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                    i += 1;
-                    continue;
-                }
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                list_hang = Some(leading);
-                if table_title_broke {
-                    regions.push(SpannedRegion::structure(
-                        input,
-                        ByteSpan::new(line.start, line.start + leading),
-                    ));
-                    if line_text.len() > leading {
-                        current_prose.push_str(trim_line_text(&line_text[leading..]));
-                        prose_span = Some(ByteSpan::new(line.start + leading, line.end));
-                    }
-                } else {
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                }
-                i += 1;
-                continue;
-            }
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            in_table_title = false;
-            table_title_broke = false;
-            list_hang = None;
+        offsets.push(base + rest.trim_end().len());
+        Self {
+            text,
+            offsets,
+            base,
         }
-
-        // Inside directive body
-        if in_directive {
-            let leading = line_text.len() - line_text.trim_start().len();
-            if line_text.trim().is_empty() {
-                // Interior blanks stay in the body. A trailing blank
-                // (next non-blank is below the body indent, or EOF)
-                // ends the directive so the following hung paragraph
-                // is a real BlankLines + hang, not a splice that
-                // outdents the second sentence (GitHub #135).
-                match next_nonblank_indent(&lines, i) {
-                    Some(n) if n >= directive_indent => {
-                        regions.push(SpannedRegion::structure(input, line.span()));
-                        i += 1;
-                        continue;
-                    }
-                    _ => in_directive = false,
-                }
-            } else if leading >= directive_indent {
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            } else {
-                in_directive = false;
-            }
-        }
-
-        // Inside comment body (indented lines after `..` / `.. text`).
-        // Docutils explicit markup / comment() ends at a blank, so a
-        // later indent is a hung quote, not more comment Structure
-        // (GitHub #176).
-        if in_comment {
-            if line_text.trim().is_empty() {
-                in_comment = false;
-            } else {
-                let leading = line_text.len() - line_text.trim_start().len();
-                if leading >= comment_indent {
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                    i += 1;
-                    continue;
-                }
-                in_comment = false;
-            }
-        }
-
-        // Anonymous-target link block. A blank ends it, same as a comment,
-        // so a later indent is a block quote rather than more target text.
-        if in_anon_block {
-            if line_text.trim().is_empty() {
-                in_anon_block = false;
-            } else {
-                let leading = line_text.len() - line_text.trim_start().len();
-                if leading >= anon_indent {
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                    i += 1;
-                    continue;
-                }
-                in_anon_block = false;
-            }
-        }
-
-        // Blank line
-        if line_text.trim().is_empty() {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            regions.push(SpannedRegion::blank(input, line.span()));
-            i += 1;
-            continue;
-        }
-
-        // Inside a definition-list body (indented lines after a flush term).
-        // Blanks already fell through above so they stay BlankLines.
-        if in_definition {
-            let leading = indent_len(line_text);
-            if leading >= definition_indent {
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-            in_definition = false;
-        }
-
-        // RST code-block directive (.. code-block:: LANG)
-        if let Some(caps) = CODE_DIRECTIVE_RE.captures(line_text) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            code_lang = caps.get(1).map(|m| m.as_str().to_string());
-            code_header = line.span();
-            // Docutils accepts a two-space body; +3 is convention only.
-            let leading = line_text.len() - line_text.trim_start().len();
-            code_indent = leading + 2;
-            code_body_start = line.end;
-            code_body_end = line.end;
-            code_footer_start = None;
-            in_code_block = true;
-            i += 1;
-            continue;
-        }
-
-        // RST directive (`.. name::`). Container directives (admonitions,
-        // figure, topic, sidebar, container, leftover body.py
-        // parsed-literal / epigraph / highlights / pull-quote / compound /
-        // header / footer / line-block) nested-parse their body: the opener
-        // `:option:` fields stay Structure; the body hangs and reflows
-        // like a block quote.
-        // Opaque names keep the old freeze (GitHub #54 / #351 / #386).
-        // A flush paragraph after a compact
-        // container body is a new paragraph, not more note (GitHub #344).
-        // Specific admonitions nested-parse same-line text after `::`
-        // as the first body paragraph: marker Structure, body hung
-        // Prose that still splits (GitHub #349). leftover body.py
-        // `header` / `footer` is the same no-argument class (GitHub #422).
-        // `parsed-literal` takes no argument; same-line text after `::`
-        // is leftover Prose (GitHub #426). `line-block` takes no
-        // argument; same-line text after `::` is leftover Prose
-        // (GitHub #430). SubstitutionDef
-        // `.. |name| replace::` is the same leftover: the replace body
-        // is a nested-parsed paragraph (GitHub #417). `meta` takes no
-        // argument; its body is a field list whose values are leftover
-        // paragraphs (GitHub #434).
-        let trimmed = line_text.trim_start();
-        if trimmed.starts_with(".. ") && trimmed.contains("::") {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            if let Some(marker_len) = rst_admonition_marker_len(line_text)
-                .or_else(|| rst_substitution_replace_marker_len(line_text))
-                .or_else(|| rst_table_marker_len(line_text))
-                .or_else(|| rst_include_marker_len(line_text))
-                && line_text.len() > marker_len
-                && !line_text[marker_len..].trim().is_empty()
-            {
-                in_meta = false;
-                regions.push(SpannedRegion::structure(
-                    input,
-                    ByteSpan::new(line.start, line.start + marker_len),
-                ));
-                current_prose.push_str(trim_line_text(&line_text[marker_len..]));
-                prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
-                if rst_table_marker_len(line_text).is_some() {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    let leading = line_text.len() - trimmed.len();
-                    directive_indent = leading + 2;
-                    // Docutils arg_block continues until a blank or
-                    // a table border. The indented continuation
-                    // stays Structure, not a body paragraph.
-                    in_table_title = true;
-                    list_hang = Some(marker_len);
-                } else if rst_include_marker_len(line_text).is_some() {
-                    // include / raw / literalinclude leftover: hang
-                    // same-line Prose, then freeze the indented body
-                    // (snapper-5den).
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    let leading = line_text.len() - trimmed.len();
-                    directive_indent = leading + 2;
-                    in_directive = true;
-                } else {
-                    list_hang = Some(marker_len);
-                }
-                i += 1;
-                continue;
-            }
-            regions.push(SpannedRegion::structure(input, line.span()));
-            let dir_name = rst_directive_name(trimmed);
-            if dir_name
-                .as_deref()
-                .is_some_and(|n| n == "table" || n == "csv-table")
-            {
-                in_meta = false;
-                let leading = line_text.len() - trimmed.len();
-                directive_indent = leading + 2;
-                in_table_title = true;
-                i += 1;
-                continue;
-            }
-            if dir_name
-                .as_deref()
-                .is_some_and(|n| is_rst_container_directive(n) || is_rst_meta_directive(n))
-                || rst_substitution_replace_marker_len(line_text).is_some()
-            {
-                in_meta = dir_name.as_deref().is_some_and(is_rst_meta_directive);
-                i += 1;
-                continue;
-            }
-            in_meta = false;
-            let leading = line_text.len() - trimmed.len();
-            // Docutils accepts a two-space body; +3 is convention only.
-            directive_indent = leading + 2;
-            in_directive = true;
-            i += 1;
-            continue;
-        }
-
-        // Footnote / citation. Docutils explicit.constructs matches these
-        // before comment, so `.. [1]` is not a comment (GitHub #175).
-        // Marker is Structure; same-line body is hung Prose.
-        if let Some(marker_len) = rst_footnote_citation_marker_len(line_text) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            list_hang = Some(marker_len);
-            regions.push(SpannedRegion::structure(
-                input,
-                ByteSpan::new(line.start, line.start + marker_len),
-            ));
-            if line_text.len() > marker_len {
-                current_prose.push_str(trim_line_text(&line_text[marker_len..]));
-                prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
-            }
-            i += 1;
-            continue;
-        }
-
-        // RST comment (`..` or `.. text` without `::`). Bare `..` is a
-        // comment opener; following indented lines are the comment body.
-        if is_rst_comment_opener(trimmed) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            regions.push(SpannedRegion::structure(input, line.span()));
-            let leading = line_text.len() - trimmed.len();
-            // Any indent past the opener is body (docutils).
-            comment_indent = leading + 1;
-            in_comment = true;
-            i += 1;
-            continue;
-        }
-
-        // Jinja statement (`{% ... %}`). sphinx-jinja / Jinja2 block
-        // delimiters. Consecutive statements stay unjoined; they are
-        // not RST prose (GitHub #196).
-        if is_rst_jinja_statement(trimmed) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            list_hang = None;
-            regions.push(SpannedRegion::structure(input, line.span()));
-            i += 1;
-            continue;
-        }
-
-        // Anonymous hyperlink target. Docutils Body.anonymous is
-        // `__( +|$)`, a sibling of `..` explicit markup. The whole
-        // line is Structure so wrap cannot break the URI (GitHub #93).
-        if is_rst_anonymous_target(trimmed) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            regions.push(SpannedRegion::structure(input, line.span()));
-            let leading = line_text.len() - trimmed.len();
-            anon_indent = leading + 1;
-            in_anon_block = true;
-            i += 1;
-            continue;
-        }
-
-        // Doctest block: Docutils Body.doctest (`>>>( +|$)`) is checked
-        // before Body.line, so a prompt-only `>>>` / `>>> ` is not a
-        // `>` section underline. Lone `>>>` at EOL is Structure only
-        // (GitHub #331); `>>> ` plus command still takes the block
-        // through the next blank or dedent; no inline parse.
-        if is_rst_doctest_opener(trimmed) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            if is_rst_empty_doctest_opener(trimmed) {
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-            let block_indent = line_text.len() - trimmed.len();
-            let block_start = line.start;
-            let mut block_end = line.end;
-            i += 1;
-            while i < total {
-                let next = lines[i].text;
-                if next.trim().is_empty() {
-                    break;
-                }
-                let next_indent = next.len() - next.trim_start().len();
-                if next_indent < block_indent {
-                    break;
-                }
-                block_end = lines[i].end;
-                i += 1;
-            }
-            regions.push(SpannedRegion::structure(
-                input,
-                ByteSpan::new(block_start, block_end),
-            ));
-            continue;
-        }
-
-        // Section underline. A paragraph whose text is only `::`, at the
-        // start of the document or after a blank, is a literal marker
-        // (Docutils), not a two-colon adornment. `Hi\n::` has a non-blank
-        // previous line, so `is_underline` still promotes that title.
-        let bare_colon_literal =
-            line_text.trim() == "::" && (i == 0 || lines[i - 1].text.trim().is_empty());
-        if is_underline(line_text) && !bare_colon_literal {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            regions.push(SpannedRegion::structure(input, line.span()));
-            i += 1;
-            continue;
-        }
-
-        // Section title (next line is underline)
-        if i + 1 < total && is_underline(lines[i + 1].text) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            regions.push(SpannedRegion::structure(input, line.span()));
-            i += 1;
-            continue;
-        }
-
-        // Docutils RFC2822Body: `[!-9;-~]+:( +|$)` only as the first
-        // construct. Marker Structure; same-line value leftover Prose.
-        if allow_rfc2822 {
-            if let Some(marker_len) = rst_rfc2822_marker_len(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                let body = &line_text[marker_len..];
-                regions.push(SpannedRegion::structure(
-                    input,
-                    ByteSpan::new(line.start, line.start + marker_len),
-                ));
-                if !body.trim().is_empty() {
-                    list_hang = Some(marker_len);
-                    current_prose.push_str(trim_line_text(body));
-                    prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
-                }
-                i += 1;
-                continue;
-            }
-            allow_rfc2822 = false;
-        }
-
-        // Field list. Docutils field_marker is
-        // `:(?![: ])([^:\\]|\\.|:(?!([ `]|$)))*(?<! ):( +|$)`.
-        // Interior colons in the name are allowed (GitHub #341).
-        // `:role:`text`` is interpreted text, not a field.
-        // Empty `:name:` and simple `:Author:` stay whole-line
-        // Structure (GitHub #330). Interior-colon names hang the body
-        // as Prose so SemBr still splits. Meta field values are
-        // leftover paragraphs: marker Structure, same-line body Prose
-        // (GitHub #434). Directive `:option:` fields stay Structure.
-        if let Some(marker_len) = rst_field_marker_len(line_text) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            let body = &line_text[marker_len..];
-            let name = line_text[line_text.len() - trimmed.len()..marker_len].trim();
-            let interior_colon = name
-                .strip_prefix(':')
-                .and_then(|s| s.strip_suffix(':'))
-                .is_some_and(|inner| inner.contains(':'));
-            if (interior_colon || in_meta || rst_bibliographic_body_field(name))
-                && !body.trim().is_empty()
-            {
-                list_hang = Some(marker_len);
-                regions.push(SpannedRegion::structure(
-                    input,
-                    ByteSpan::new(line.start, line.start + marker_len),
-                ));
-                current_prose.push_str(trim_line_text(body));
-                prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
-            } else {
-                regions.push(SpannedRegion::structure(input, line.span()));
-            }
-            i += 1;
-            continue;
-        }
-
-        // Literal block intro (line ending with ::)
-        if trimmed.ends_with("::") {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            regions.push(SpannedRegion::structure(input, line.span()));
-            // Find indent of next non-blank line
-            let mut j = i + 1;
-            while j < total && lines[j].text.trim().is_empty() {
-                j += 1;
-            }
-            if j < total {
-                let next = lines[j].text;
-                let next_indent = next.len() - next.trim_start().len();
-                if next_indent > 0 {
-                    literal_indent = next_indent;
-                    in_literal_block = true;
-                } else if let Some(q) = rst_quoted_literal_quote(next) {
-                    // Flush `>` / `|` / … after `::`. The blank after
-                    // `::` is the separator, not the Docutils terminator;
-                    // consume quoted lines here so that blank cannot
-                    // close the block before the first `>` is seen.
-                    i += 1;
-                    while i < total && lines[i].text.trim().is_empty() {
-                        flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                        regions.push(SpannedRegion::blank(input, lines[i].span()));
-                        i += 1;
-                    }
-                    while i < total && rst_quoted_literal_continues(lines[i].text, q) {
-                        regions.push(SpannedRegion::structure(input, lines[i].span()));
-                        i += 1;
-                    }
-                    continue;
-                }
-            }
-            i += 1;
-            continue;
-        }
-
-        // List item: marker is Structure so `1. First` does not split
-        // after `1.`, and each item is its own region so adjacent
-        // bullets are not glued onto one line.
-        //
-        // Docutils opens a list only after a blank, a structure line,
-        // or the start of the document. A list-like line that follows
-        // an open paragraph with no blank stays in that paragraph
-        // (GitHub #134). Empty ASCII `-`/`*` at EOL and unicode bullets
-        // (`•`/`‣`/`⁃`, with or without payload) interrupt (GitHub #324).
-        // Once a list is open (`list_hang`), the next marker is the
-        // next item.
-        if let Some(marker_len) = rst_list_marker_len(line_text) {
-            if !current_prose.is_empty()
-                && list_hang.is_none()
-                && !rst_docutils_bullet_interrupts_paragraph(line_text)
-            {
-                push_prose_line(&mut current_prose, &mut prose_span, line, true, true);
-                i += 1;
-                continue;
-            }
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            list_hang = Some(marker_len);
-            // A next line indented past the hang is a definition of this
-            // item (GitHub #132), not a compact wrap. Keep term+marker as
-            // Structure so reflow does not rehang the body at hang width.
-            if let Some(def_indent) = list_item_definition_indent(&lines, i, marker_len) {
-                regions.push(SpannedRegion::structure(input, line.span()));
-                definition_indent = def_indent;
-                in_definition = true;
-                i += 1;
-                continue;
-            }
-            regions.push(SpannedRegion::structure(
-                input,
-                ByteSpan::new(line.start, line.start + marker_len),
-            ));
-            if line_text.len() > marker_len {
-                current_prose.push_str(trim_line_text(&line_text[marker_len..]));
-                prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
-            }
-            i += 1;
-            continue;
-        }
-
-        // Option list: option column (marker + 2+ spaces) is Structure
-        // so wrap cannot eat the alignment. Description is Prose and
-        // hangs at the column width like a list item (GitHub #89).
-        if let Some(col_len) = rst_option_column_len(line_text) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            list_hang = Some(col_len);
-            regions.push(SpannedRegion::structure(
-                input,
-                ByteSpan::new(line.start, line.start + col_len),
-            ));
-            if line_text.len() > col_len {
-                current_prose.push_str(trim_line_text(&line_text[col_len..]));
-                prose_span = Some(ByteSpan::new(line.start + col_len, line.end));
-            }
-            i += 1;
-            continue;
-        }
-
-        // Line block: Docutils Body.line_block (`\|( +|$)`) is checked
-        // before grid_table_top. `| ` is Structure; the rest hangs as
-        // Prose so SemBr still splits (GitHub #174). A following flush
-        // line is a new paragraph, not more hang (GitHub #409).
-        if let Some(marker_len) = rst_line_block_marker_len(line_text) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            list_hang = Some(marker_len);
-            regions.push(SpannedRegion::structure(
-                input,
-                ByteSpan::new(line.start, line.start + marker_len),
-            ));
-            if line_text.len() > marker_len {
-                current_prose.push_str(trim_line_text(&line_text[marker_len..]));
-                prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
-            }
-            i += 1;
-            continue;
-        }
-
-        // Grid table: Docutils grid_table_top (`+---+---+`) plus the
-        // `| cell |` / `+===+` rows it isolates. Full-line Structure.
-        if is_rst_grid_table_top(trimmed) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            let end = rst_grid_table_end(&lines, i);
-            for row in &lines[i..=end] {
-                regions.push(SpannedRegion::structure(input, row.span()));
-            }
-            i = end + 1;
-            continue;
-        }
-
-        // Leftover `+` fragments (not a grid_table_top) stay Structure.
-        // Leftover `|` is not a table: Docutils Inliner substitution_ref
-        // (`|version|`) is inline, so those lines stay Prose (snapper-t0th).
-        if trimmed.starts_with('+') {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            regions.push(SpannedRegion::structure(input, line.span()));
-            i += 1;
-            continue;
-        }
-
-        // Simple table: `=====  =====` borders plus the rows they wrap.
-        // `is_underline` rejects those borders (interior spaces), so without
-        // this the header/body rows fall through to prose and get joined.
-        // Interior blanks stay BlankLines; the walk still reaches the closer.
-        // A top with no matching closer still isolates the top line so
-        // SemBr cannot join it onto following flush prose (GitHub #347).
-        if is_simple_table_border(line_text) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            let end = simple_table_end(&lines, i).unwrap_or(i);
-            for row in &lines[i..=end] {
-                if row.text.trim().is_empty() {
-                    regions.push(SpannedRegion::blank(input, row.span()));
-                } else {
-                    regions.push(SpannedRegion::structure(input, row.span()));
-                }
-            }
-            i = end + 1;
-            continue;
-        }
-
-        // Definition list: flush term plus an immediately indented definition.
-        // Without this both lines are Prose and splice joins them.
-        if is_definition_term(&lines, i) {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            regions.push(SpannedRegion::structure(input, line.span()));
-            let next = lines[i + 1].text;
-            definition_indent = indent_len(next);
-            in_definition = true;
-            i += 1;
-            continue;
-        }
-
-        // List continuation: after a list item, a later line indented
-        // to the hang (two spaces after `- `) is still the item.
-        // A blank before it is a new paragraph: hang spaces stay
-        // Structure so splice does not outdent them. Compact wrap
-        // (no blank) is the same paragraph; join into the open Prose
-        // so a reflow hang reparses as the source list item.
-        // A join_prose_gap newline after `No.` / `etc.`, an open quote,
-        // an open `(`, or an open RST inline literal stays in that
-        // Prose; reflow repeats the hang on those continuation lines
-        // (GitHub #129, #130, #131, #143).
-        // Empty current_prose after a nested Structure block (directive)
-        // is a new hung paragraph, not a compact join (GitHub #135).
-        if let Some(hang) = list_hang {
-            let leading = indent_len(line_text);
-            if leading >= hang {
-                let after_blank = regions
-                    .last()
-                    .is_some_and(|r| matches!(r.region, Region::BlankLines(_)));
-                if after_blank || current_prose.is_empty() {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    regions.push(SpannedRegion::structure(
-                        input,
-                        ByteSpan::new(line.start, line.start + leading),
-                    ));
-                    if line_text.len() > leading {
-                        current_prose.push_str(trim_line_text(&line_text[leading..]));
-                        prose_span = Some(ByteSpan::new(line.start + leading, line.end));
-                    }
-                } else if line_text.len() > leading {
-                    if !current_prose.is_empty() {
-                        join_prose_gap(&mut current_prose);
-                    }
-                    current_prose.push_str(trim_line_text(&line_text[leading..]));
-                    match prose_span.as_mut() {
-                        Some(span) => span.end = line.end,
-                        None => {
-                            prose_span = Some(ByteSpan::new(line.start + leading, line.end));
-                        }
-                    }
-                }
-                i += 1;
-                continue;
-            }
-            list_hang = None;
-            // Docutils ends a container at the first less-indented line.
-            // Without a blank, the hung body is still in current_prose;
-            // flush so After markup stays column-0 Prose (GitHub #344).
-            // Same close for line-block: first flush line that is not
-            // `| ` and not a hang is a new paragraph (GitHub #409).
-            // Bibliographic leftover fields use the same hang close.
-            if leading == 0 {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                in_meta = false;
-            }
-        }
-
-        // Block quote: indented prose that is not a list, directive,
-        // comment, definition, or literal. Hang spaces stay Structure
-        // so splice does not outdent them (GitHub #58). Compact wrap
-        // (no blank) joins via list_hang so SemBr still applies.
-        let leading = indent_len(line_text);
-        if leading > 0 {
-            flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-            list_hang = Some(leading);
-            regions.push(SpannedRegion::structure(
-                input,
-                ByteSpan::new(line.start, line.start + leading),
-            ));
-            if line_text.len() > leading {
-                current_prose.push_str(trim_line_text(&line_text[leading..]));
-                prose_span = Some(ByteSpan::new(line.start + leading, line.end));
-            }
-            i += 1;
-            continue;
-        }
-
-        // Regular prose
-        in_meta = false;
-        push_prose_line(&mut current_prose, &mut prose_span, line, true, true);
-        i += 1;
     }
 
-    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-    if in_code_block {
-        let footer = match code_footer_start {
-            Some(fs) => ByteSpan::new(fs, input.len()),
-            None => ByteSpan::new(input.len(), input.len()),
+    /// Byte offset in the line of byte `at` of the expanded text.
+    fn offset(&self, at: usize) -> usize {
+        self.offsets.get(at).copied().unwrap_or(self.base + at)
+    }
+}
+
+struct Builder<'a> {
+    input: &'a str,
+    regions: Vec<SpannedRegion>,
+    prose: ProseBuf,
+    span: Option<ByteSpan>,
+}
+
+impl Builder<'_> {
+    fn flush(&mut self) {
+        flush_prose_spanned(&mut self.prose, &mut self.span, &mut self.regions);
+    }
+
+    fn slice(&mut self, start: usize, end: usize) {
+        if start < end {
+            self.regions.push(SpannedRegion::structure(
+                self.input,
+                ByteSpan::new(start, end),
+            ));
+        }
+    }
+
+    /// Emit a whole line as it stands.
+    fn keep(&mut self, line: &Line<'_>) {
+        // The reflow stage puts text that starts with one of these on the
+        // line above it, unless the line end is a region of its own.
+        let pulled_up = line
+            .text
+            .trim_start()
+            .starts_with(['$', '`', ')', ']', '}']);
+        let mut end_of_line = None;
+        if pulled_up && let Some(span) = &mut self.span {
+            let text = self.input[span.start..span.end].trim_end_matches(['\n', '\r']);
+            end_of_line = Some((span.start + text.len(), span.end));
+            span.end = span.start + text.len();
+        }
+        self.flush();
+        if let Some((start, end)) = end_of_line {
+            self.slice(start, end);
+        }
+        self.slice(line.start, line.end);
+    }
+
+    /// Emit a marker without text. Its line end is a region of its own.
+    fn keep_marker(&mut self, line: &Line<'_>) {
+        self.flush();
+        self.slice(line.start, line.start + line.text.len());
+        self.slice(line.start + line.text.len(), line.end);
+    }
+
+    /// Hold `line.text[from..]` as prose, joined to what is held already.
+    fn push(&mut self, line: &Line<'_>, from: usize) {
+        if !self.prose.is_empty() {
+            join_prose_gap(&mut self.prose);
+        }
+        // A no-break space or a wide space at either end is part of the text.
+        self.prose.push_str(trim_line_text(&line.text[from..]));
+        match &mut self.span {
+            Some(span) => span.end = line.end,
+            None => self.span = Some(ByteSpan::new(line.start + from, line.end)),
+        }
+    }
+}
+
+/// The block grammar of Docutils (`parsers/rst/states.py`).
+///
+/// A body holds elements, and an element can hold bodies. The bodies that
+/// wait for their turn are on a stack, the innermost one last.
+struct BlockParser<'a> {
+    lines: &'a [Line<'a>],
+    indent: Vec<Indent>,
+    /// First line at or behind `i` that is not blank.
+    solid: Vec<usize>,
+    out: Builder<'a>,
+    bodies: Vec<Body>,
+    pragma_off: bool,
+    allow_rfc2822: bool,
+    /// End of a paragraph in which a line looks like another element. For
+    /// Docutils the lines up to here are text, whatever they look like.
+    text_until: usize,
+    /// Line and column at which such a paragraph ends in `::`, so that a
+    /// literal block follows.
+    literal_at: Option<(usize, usize)>,
+    /// End of the list with mixed numbers that is being read.
+    mixed_until: usize,
+}
+
+impl<'a> BlockParser<'a> {
+    fn new(input: &'a str, lines: &'a [Line<'a>]) -> Self {
+        let mut solid = vec![lines.len(); lines.len() + 1];
+        for (i, line) in lines.iter().enumerate().rev() {
+            solid[i] = if line.text.trim().is_empty() {
+                solid[i + 1]
+            } else {
+                i
+            };
+        }
+        Self {
+            lines,
+            indent: lines.iter().map(|line| measure_indent(line.text)).collect(),
+            solid,
+            out: Builder {
+                input,
+                regions: Vec::new(),
+                prose: ProseBuf::default(),
+                span: None,
+            },
+            bodies: vec![Body {
+                at: 0,
+                end: lines.len(),
+                col: 0,
+                first: None,
+                kind: Kind::Plain,
+                after_text: false,
+                markers: 0,
+                definition: false,
+            }],
+            pragma_off: false,
+            allow_rfc2822: true,
+            text_until: 0,
+            literal_at: None,
+            mixed_until: 0,
+        }
+    }
+
+    fn is_blank(&self, i: usize) -> bool {
+        self.solid[i] != i
+    }
+
+    /// End of the lines behind `i` that are blank or start at `col` or
+    /// deeper. Blank lines at the end stay with the parent.
+    fn extent(&self, i: usize, end: usize, col: usize) -> usize {
+        let mut last = i + 1;
+        while last < end {
+            let next = self.solid[last];
+            if next >= end || self.indent[next].col < col {
+                break;
+            }
+            last = next + 1;
+        }
+        last
+    }
+
+    /// The same up to the first blank line.
+    fn block_extent(&self, i: usize, end: usize, col: usize) -> usize {
+        let mut last = i + 1;
+        while last < end && !self.is_blank(last) && self.indent[last].col >= col {
+            last += 1;
+        }
+        last
+    }
+
+    /// Smallest indent of the lines `from..to`.
+    fn least_indent(&self, from: usize, to: usize) -> Option<usize> {
+        let mut least: Option<usize> = None;
+        let mut at = from;
+        while at < to && self.solid[at] < to {
+            let col = self.indent[self.solid[at]].col;
+            least = Some(least.map_or(col, |l| l.min(col)));
+            at = self.solid[at] + 1;
+        }
+        least
+    }
+
+    fn keep_lines(&mut self, from: usize, to: usize) {
+        for line in &self.lines[from..to] {
+            self.out.keep(line);
+        }
+    }
+
+    /// Go on with `body` at line `at`, behind the bodies that are put on the
+    /// stack after this one.
+    fn resume(&mut self, body: Body, at: usize) {
+        self.bodies.push(Body {
+            at,
+            first: None,
+            after_text: false,
+            markers: 0,
+            ..body
+        });
+    }
+
+    /// Emit the element that starts at `body.at`.
+    fn element(&mut self, body: Body) {
+        let i = body.at;
+        let body = Body {
+            after_text: i < self.text_until,
+            ..body
         };
-        let body_end = if code_body_end > code_body_start {
-            code_body_end
+        let line = &self.lines[i];
+        if self.literal_at == Some((i, body.col)) {
+            self.literal_at = None;
+            let end = self.literal_end(body, i);
+            if end > i {
+                self.resume(body, end);
+                return;
+            }
+        }
+        if self.is_blank(i) {
+            self.out.flush();
+            self.out
+                .regions
+                .push(SpannedRegion::blank(self.out.input, line.span()));
+            let kind = match body.kind {
+                Kind::Options => Kind::Plain,
+                kind => kind,
+            };
+            self.resume(
+                Body {
+                    kind,
+                    definition: false,
+                    ..body
+                },
+                i + 1,
+            );
+            return;
+        }
+        let pragma = super::check_pragma(line.text);
+        if let Some(on) = pragma {
+            self.pragma_off = !on;
+        }
+        if pragma.is_some() || self.pragma_off {
+            self.out.keep(line);
+            self.resume(body, i + 1);
+            return;
+        }
+        if body.first.is_none() && self.indent[i].col > body.col {
+            // A block quote, or text that is indented by mistake.
+            let end = self.extent(i, body.end, body.col + 1);
+            let col = self.least_indent(i, end).unwrap_or(body.col + 1);
+            self.resume(body, end);
+            self.bodies.push(Body {
+                end,
+                col,
+                after_text: false,
+                ..body
+            });
+            return;
+        }
+        if body.markers > MAX_MARKERS_ON_LINE {
+            self.keep_lines(i, body.end);
+            return;
+        }
+
+        let base = body.first.unwrap_or(self.indent[i].bytes);
+        let view = View::new(line.text, base, self.column(i, base));
+        let text = view.text.as_str();
+
+        if text.starts_with(|c: char| c.is_whitespace()) {
+            // A wide space is text, whatever comes behind it.
+            self.text(body, text);
+            return;
+        }
+
+        // Docutils RFC2822Body: `Name: value`, only as the first construct.
+        if std::mem::take(&mut self.allow_rfc2822)
+            && body.first.is_none()
+            && let Some(marker) = rst_rfc2822_marker_len(text)
+            && marker < text.len()
+            && self.extent(i, body.end, body.col + 1) == i + 1
+        {
+            // Docutils reads a paragraph, so the text does not hang.
+            self.allow_rfc2822 = true;
+            let from = view.offset(marker);
+            self.out.flush();
+            self.out.slice(line.start, line.start + from);
+            self.out.push(line, from);
+            self.out.flush();
+            self.resume(body, i + 1);
+            return;
+        }
+        let marker = rst_field_marker_len(text);
+        let subtitle = marker.is_some_and(|len| rst_bibliographic_body_field(text[..len].trim()));
+        if body.kind == Kind::Options && marker.is_some() && !subtitle {
+            let end = self.block_extent(i, body.end, 0);
+            self.keep_lines(i, end);
+            self.resume(body, end);
+            return;
+        }
+        if let Some(marker) = self.list_marker(body, text)
+            && (!body.after_text || rst_docutils_bullet_interrupts_paragraph(text))
+        {
+            let body = Body {
+                after_text: false,
+                ..body
+            };
+            let known = body_col_behind(text, marker);
+            let col = known.map(|chars| self.column(i, base) + chars);
+            self.item(body, &view, marker, col, Kind::Plain);
+            return;
+        }
+        if let Some(marker) = marker {
+            self.field(body, &view, marker);
+            return;
+        }
+        if let Some(marker) = rst_option_column_len(text)
+            && (marker < text.len() || self.extent(i, body.end, body.col + 1) > i + 1)
+        {
+            self.item(body, &view, marker, None, Kind::Plain);
+            return;
+        }
+        if is_rst_doctest_opener(text) {
+            let alone = is_rst_empty_doctest_opener(text);
+            let end = if alone {
+                i + 1
+            } else {
+                self.block_extent(i, body.end, 0)
+            };
+            self.out.flush();
+            self.out.slice(line.start, self.lines[end - 1].end);
+            self.resume(body, end);
+            return;
+        }
+        if let Some(marker) = rst_line_block_marker_len(text) {
+            self.line_block(body, &view, marker);
+            return;
+        }
+        if let Some(end) = self.table(body, text) {
+            for row in i..end {
+                if self.is_blank(row) {
+                    self.out.flush();
+                    let blank = SpannedRegion::blank(self.out.input, self.lines[row].span());
+                    self.out.regions.push(blank);
+                } else {
+                    self.out.keep(&self.lines[row]);
+                }
+            }
+            self.resume(body, end);
+            return;
+        }
+        if is_explicit_markup(text) {
+            // The `::` at the end of such a paragraph opens a literal block,
+            // so what follows is not the content of a directive.
+            match self.literal_at {
+                Some((literal, col)) if col == body.col && i < literal => {
+                    self.keep_lines(i, literal);
+                    self.resume(body, literal);
+                }
+                _ => self.explicit(body, &view),
+            }
+            return;
+        }
+        if is_rst_anonymous_target(text) {
+            let end = self.block_extent(i, body.end, body.col + 1);
+            self.keep_lines(i, end);
+            self.resume(body, end);
+            return;
+        }
+        if is_rst_jinja_statement(text) {
+            self.out.keep(line);
+            self.resume(body, i + 1);
+            self.text_goes_on(i + 1, body.end, body.col);
+            return;
+        }
+        if text != "::" && (is_underline(text) || text.starts_with('+')) {
+            // A transition, or the line above a title. A title may be
+            // indented there.
+            let titled = i + 2 < body.end
+                && is_underline(text)
+                && self.lines[i + 2].text.trim_end() == line.text.trim_end();
+            let end = if titled { i + 3 } else { i + 1 };
+            self.keep_lines(i, end);
+            self.resume(body, end);
+            // Three characters are too few for a rule, and `+--+` is none.
+            if !titled && (text.len() < 4 || text.starts_with('+')) {
+                self.text_goes_on(end, body.end, body.col);
+            }
+            return;
+        }
+        self.text(body, text);
+    }
+
+    /// Column of byte `at` of line `i`.
+    fn column(&self, i: usize, at: usize) -> usize {
+        self.lines[i].text[..at].chars().fold(
+            0,
+            |col, c| {
+                if c == '\t' { col / 8 * 8 + 8 } else { col + 1 }
+            },
+        )
+    }
+
+    /// Length of a bullet or an enumerator at the start of `text`.
+    fn list_marker(&mut self, body: Body, text: &str) -> Option<usize> {
+        let bare = rst_one_list_marker_len(text)?;
+        let blanks = text[bare..].len() - text[bare..].trim_start_matches(' ').len();
+        let marker = bare + blanks;
+        if rst_enumerator_marker_len(text).is_some() && !self.enumerates(body, text) {
+            return None;
+        }
+        Some(marker)
+    }
+
+    /// Docutils `is_enumerated_list_item`: `3. text` is an item when the line
+    /// below it is blank, indented, or the next item. Otherwise it is text.
+    fn enumerates(&mut self, body: Body, text: &str) -> bool {
+        let next = body.at + 1;
+        if next >= body.end || self.is_blank(next) || self.indent[next].col > body.col {
+            return true;
+        }
+        if self.indent[next].col < body.col {
+            return true;
+        }
+        let below = &self.lines[next].text[self.indent[next].bytes..];
+        next_enumerator(text).is_some_and(|marker| below.starts_with(&marker))
+            || below.starts_with("#. ")
+            || self.is_mixed_list(body)
+    }
+
+    /// Lines that each start with a number of another kind than the line above
+    /// (`a.`, `(1)`, `i.`). Docutils reads them as text, but nobody means that.
+    fn is_mixed_list(&mut self, body: Body) -> bool {
+        let i = body.at;
+        if i < self.mixed_until {
+            return true;
+        }
+        let mut last = None;
+        let mut end = i;
+        while end < body.end && !self.is_blank(end) {
+            let from = match body.first {
+                Some(first) if end == i => first,
+                _ if self.indent[end].col == body.col => self.indent[end].bytes,
+                _ => return false,
+            };
+            let text = &self.lines[end].text[from..];
+            let style = enumerator_style(text);
+            if rst_enumerator_marker_len(text).is_none() || last == Some(style) {
+                return false;
+            }
+            last = Some(style);
+            end += 1;
+        }
+        self.mixed_until = end;
+        true
+    }
+
+    /// An element whose first text may stand behind its marker. `col` is the
+    /// column of its text when the marker sets it. Otherwise the lines below
+    /// the first one do.
+    fn item(&mut self, body: Body, view: &View, marker: usize, col: Option<usize>, kind: Kind) {
+        let i = body.at;
+        let end = self.extent(i, body.end, col.unwrap_or(body.col + 1));
+        let below = self.least_indent(i + 1, end);
+        let has_text = marker < view.text.len();
+        self.resume(body, end);
+        if !has_text || body.after_text {
+            self.out.keep_marker(&self.lines[i]);
+            // The lines right below go on with the text of the first line.
+            if let Some(col) = below.filter(|_| has_text && !self.is_blank(i + 1)) {
+                self.text_goes_on(i + 1, end, col);
+            }
+            self.bodies.push(Body {
+                at: i + 1,
+                end,
+                col: below.unwrap_or(0),
+                first: None,
+                kind,
+                after_text: false,
+                markers: 0,
+                definition: body.definition,
+            });
+            return;
+        }
+        let first = view.offset(marker);
+        self.bodies.push(Body {
+            at: i,
+            end,
+            col: col.or(below).unwrap_or_else(|| self.column(i, first)),
+            first: Some(first),
+            kind,
+            after_text: false,
+            markers: body.markers + 1,
+            definition: body.definition,
+        });
+    }
+
+    /// `:name: value`. Most values stay on the line of the name.
+    fn field(&mut self, body: Body, view: &View, marker: usize) {
+        let name = view.text[..marker].trim();
+        let interior_colon = name
+            .strip_prefix(':')
+            .and_then(|s| s.strip_suffix(':'))
+            .is_some_and(|inner| inner.contains(':'));
+        let hangs = interior_colon || body.kind == Kind::Meta || rst_bibliographic_body_field(name);
+        let body = Body {
+            after_text: !hangs,
+            ..body
+        };
+        self.item(body, view, marker, None, Kind::Plain);
+    }
+
+    /// `| text`, with the lines the text goes on over.
+    fn line_block(&mut self, body: Body, view: &View, marker: usize) {
+        let i = body.at;
+        let end = self.block_extent(i, body.end, body.col + 1);
+        self.resume(body, end);
+        if marker >= view.text.len() || body.after_text {
+            self.keep_lines(i, end);
+            return;
+        }
+        let text = Body {
+            end,
+            first: Some(view.offset(marker)),
+            ..body
+        };
+        self.paragraph(text, end, false);
+    }
+
+    /// End of the table that starts at `body.at`, if one does.
+    fn table(&self, body: Body, text: &str) -> Option<usize> {
+        let lines = &self.lines[..body.end];
+        if is_rst_grid_table_top(text) {
+            return Some(rst_grid_table_end(lines, body.at) + 1);
+        }
+        if is_simple_table_border(text) {
+            return Some(simple_table_end(lines, body.at).unwrap_or(body.at) + 1);
+        }
+        None
+    }
+
+    /// `.. ` in front of a footnote, a target, a directive, or a comment.
+    fn explicit(&mut self, body: Body, view: &View) {
+        let i = body.at;
+        let text = view.text.as_str();
+        if let Some(marker) = rst_footnote_citation_marker_len(text) {
+            self.item(body, view, marker, None, Kind::Plain);
+            return;
+        }
+        if let Some(marker) = rst_substitution_replace_marker_len(text) {
+            self.item(body, view, marker, None, Kind::Plain);
+            return;
+        }
+        let end = self.extent(i, body.end, body.col + 1);
+        if let Some(name) = rst_directive_name(text) {
+            self.directive(body, view, &name, end);
+            return;
+        }
+        let end = if is_substitution_definition(text) {
+            end
         } else {
-            footer.start
+            // A target or a comment.
+            self.block_extent(i, body.end, body.col + 1)
         };
-        regions.push(SpannedRegion::code(
-            input,
-            code_lang.take(),
-            code_header,
-            ByteSpan::new(code_body_start, body_end),
-            footer,
-        ));
+        self.keep_lines(i, end);
+        self.resume(body, end);
     }
-    regions
+
+    fn directive(&mut self, body: Body, view: &View, name: &str, end: usize) {
+        let i = body.at;
+        let text = view.text.as_str();
+        let line = &self.lines[i];
+        if let Some(lang) = code_directive_lang(text) {
+            let lang = lang.map(str::to_string);
+            let behind = self.solid[end].min(body.end);
+            self.out.flush();
+            self.out.regions.push(SpannedRegion::code(
+                self.out.input,
+                lang,
+                line.span(),
+                ByteSpan::new(line.end, self.lines[end - 1].end),
+                ByteSpan::new(self.lines[end - 1].end, self.lines[behind - 1].end),
+            ));
+            self.resume(body, behind);
+            return;
+        }
+        // Every line end shows in these. Only a text on one line is split,
+        // and what such a split leaves behind reads the same.
+        if matches!(name, "parsed-literal" | "line-block") {
+            let same_line = rst_note_marker_len(text).filter(|&len| len < text.len());
+            let split = same_line.map(|len| self.column(i, view.offset(len)));
+            let mut solid = (i + 1..end).filter(|&at| !self.is_blank(at));
+            let one_line = match split {
+                Some(col) => solid.all(|at| self.indent[at].col == col),
+                None => solid.nth(1).is_none(),
+            };
+            if !one_line {
+                self.keep_lines(i, end);
+                self.resume(body, end);
+                return;
+            }
+        }
+        if let Some(marker) = rst_note_marker_len(text) {
+            self.item(body, view, marker, None, Kind::Options);
+            return;
+        }
+        self.resume(body, end);
+        let content = |at: usize, kind: Kind, col: Option<usize>| Body {
+            at,
+            end,
+            col: col.unwrap_or(0),
+            first: None,
+            kind,
+            after_text: false,
+            markers: 0,
+            definition: body.definition,
+        };
+        if is_rst_meta_directive(name) || is_rst_container_directive(name) {
+            self.out.keep(line);
+            let kind = if is_rst_meta_directive(name) {
+                Kind::Meta
+            } else {
+                Kind::Options
+            };
+            let col = self.least_indent(i + 1, end);
+            self.bodies.push(content(i + 1, kind, col));
+            return;
+        }
+        // The title of a table and the text behind a file name are prose.
+        let marker = rst_table_marker_len(text).or_else(|| rst_include_marker_len(text));
+        let titled = marker.is_some_and(|marker| marker < text.len());
+        let mut head = i + 1;
+        if let Some(marker) = marker.filter(|_| titled && !body.after_text) {
+            // Lines right below the title are more of it.
+            let first = view.offset(marker);
+            let col = self.column(i, first);
+            while head < end && !self.is_blank(head) && self.indent[head].col == col {
+                head += 1;
+            }
+            let title = Body {
+                col,
+                first: Some(first),
+                ..body
+            };
+            self.paragraph(title, head, false);
+        } else {
+            self.out.keep(line);
+        }
+        if name != "table" && name != "csv-table" {
+            self.keep_lines(head, end);
+            return;
+        }
+        // Up to a blank line the title goes on, or options follow.
+        let from = head;
+        head = self.block_extent(from - 1, end, 0);
+        self.keep_lines(from, head);
+        let bare = !titled && head == i + 1;
+        if name == "table" || bare {
+            let col = self.least_indent(head, end);
+            let kind = Kind::Plain;
+            let mut table = content(head, kind, col);
+            if name == "csv-table" {
+                // One paragraph in front of the data is a title.
+                let first = self.solid[head].min(end);
+                table.end = self.block_extent(first, end, 0).min(end);
+                let rest = table.end;
+                self.bodies.push(content(rest, Kind::Options, col));
+            }
+            self.bodies.push(table);
+        } else {
+            self.keep_lines(head, end);
+        }
+    }
+
+    /// A paragraph, a section title, or a definition.
+    fn text(&mut self, body: Body, text: &str) {
+        let i = body.at;
+        let goes_on =
+            |at: usize| at < body.end && !self.is_blank(at) && self.indent[at].col == body.col;
+        if goes_on(i + 1) && body.first.is_none() && !self.starts_element(i + 1) {
+            // `::` below a longer line is the mark of a literal block.
+            let rule = self.lines[i + 1].text.trim();
+            let width = text.chars().count();
+            let single = width == 1
+                && rule.len() == 1
+                && rule.starts_with(|c: char| c.is_ascii_punctuation());
+            if single || is_underline(rule) && (rule != "::" || width <= 2) {
+                self.keep_lines(i, i + 2);
+                self.resume(body, i + 2);
+                if rule.len() < 4 && width > rule.len() {
+                    self.text_goes_on(i + 2, body.end, body.col);
+                }
+                return;
+            }
+        }
+        let mut end = i + 1;
+        let mut stopped = false;
+        while goes_on(end) {
+            if self.starts_element(end) {
+                stopped = true;
+                break;
+            }
+            // Joined into one line, the text above a rule would be a title.
+            let line = self.lines[end].text.trim();
+            if end > i + 1 && line != "::" && is_underline(line) {
+                self.keep_lines(i, end + 1);
+                self.resume(body, end + 1);
+                self.text_goes_on(end + 1, body.end, body.col);
+                return;
+            }
+            end += 1;
+        }
+        let below = end < body.end && !self.is_blank(end) && self.indent[end].col > body.col;
+
+        // `3. text` above more text is not an item, but it would be one as
+        // soon as it stands alone. The same goes for an option.
+        let marker = !text.starts_with(char::is_whitespace)
+            && (rst_enumerator_marker_len(text).is_some()
+            || rst_option_column_len(text).is_some()
+            // The line that names the author of a quotation.
+            || (body.col > 0 && (text.starts_with("--") || text.starts_with('\u{2014}'))));
+        if text_ends_in_literal(self.lines[end - 1].text) && !stopped {
+            if marker {
+                self.keep_lines(i, end);
+            } else {
+                self.paragraph(body, end, true);
+            }
+            let literal = self.literal_end(body, end);
+            self.resume(body, literal);
+            return;
+        }
+        if below && end == i + 1 {
+            // A term, with its definition on the lines below.
+            self.out.keep(&self.lines[i]);
+            let last = self.extent(i, body.end, body.col + 1);
+            let col = self.least_indent(i + 1, last).unwrap_or(body.col + 1);
+            self.resume(body, last);
+            self.bodies.push(Body {
+                at: i + 1,
+                end: last,
+                col,
+                first: None,
+                kind: Kind::Plain,
+                after_text: false,
+                markers: 0,
+                definition: true,
+            });
+            return;
+        }
+        // Text above an indented line would be a term if it were one line.
+        if marker || below {
+            self.keep_lines(i, end);
+        } else {
+            self.paragraph(body, end, false);
+        }
+        self.resume(body, end);
+        if stopped {
+            self.text_goes_on(end, body.end, body.col);
+        }
+    }
+
+    /// Line `at` and those right below it are text, whatever they look like.
+    fn text_goes_on(&mut self, at: usize, end: usize, col: usize) {
+        if at >= self.text_until {
+            // It ends at a blank line, or at one with another indent.
+            let ends = |&at: &usize| self.is_blank(at) || self.indent[at].col != col;
+            self.text_until = (at..end).find(ends).unwrap_or(end);
+            let last = self.text_until - 1;
+            if last >= at
+                && (self.text_until == end || self.is_blank(self.text_until))
+                && text_ends_in_literal(self.lines[last].text)
+            {
+                self.literal_at = Some((self.text_until, col));
+            }
+        }
+    }
+
+    /// Line `i` of a paragraph starts an element as soon as the author puts a
+    /// blank line above it. It stays on its own line.
+    fn starts_element(&self, i: usize) -> bool {
+        let text = &self.lines[i].text[self.indent[i].bytes..];
+        super::check_pragma(text).is_some()
+            || is_explicit_markup(text)
+            || is_rst_doctest_opener(text)
+            || is_rst_anonymous_target(text)
+            || rst_line_block_marker_len(text).is_some()
+            || is_rst_grid_table_top(text.trim_end())
+            || is_simple_table_border(&text.replace('\t', " "))
+            || is_rst_field_list_line(text.trim_end())
+            || text.starts_with(['\u{2022}', '\u{2023}', '\u{2043}'])
+    }
+
+    /// Emit the lines `body.at..end` of a paragraph. `literal` says that the
+    /// last line ends in the `::` of a literal block.
+    fn paragraph(&mut self, body: Body, end: usize, literal: bool) {
+        let i = body.at;
+        let mut open = false;
+        self.out.flush();
+        // A line below the first one that stays at its own column would be
+        // text of another block when the first one hangs at its marker.
+        let tab = (i + 1..end).any(|at| {
+            let line = self.lines[at].text;
+            line[..self.indent[at].bytes].contains('\t')
+        });
+        let overlong = longest_sentence(&self.lines[i..end]) > MAX_LINE;
+        for at in i..end {
+            let line = &self.lines[at];
+            let from = match body.first {
+                Some(first) if at == i => first,
+                _ => self.indent[at].bytes,
+            };
+            let text = &line.text[from..];
+            let hangs = match body.first {
+                // The lines below go under the text of the first line. Text
+                // that comes later in the body sets another column.
+                Some(first) if at == i => {
+                    let marker = &line.text[..first];
+                    !marker.contains('\t')
+                        && crate::reflow::is_hanging_marker(marker)
+                        && (self.column(i, first) == body.col
+                            || (self.solid[end] >= body.end && !tab))
+                }
+                _ => !line.text[..from].contains('\t'),
+            };
+            let kept = body.definition
+                || overlong
+                || !hangs
+                || (literal && at + 1 == end)
+                || space_only(text)
+                // How wide a tab is depends on where it stands, and the
+                // backslash takes one blank of it.
+                || text.contains("\\\t")
+                || (at > i && stays_on_its_line(text));
+            if kept {
+                if at > i && rst_docutils_bullet_interrupts_paragraph(text) {
+                    self.out.keep_marker(line);
+                } else {
+                    self.out.keep(line);
+                }
+                open = false;
+                continue;
+            }
+            if !open {
+                self.out.flush();
+                self.out.slice(line.start, line.start + from);
+                open = true;
+            }
+            self.out.push(line, from);
+        }
+    }
+
+    /// Emit the literal block behind the paragraph that ends at `at`.
+    fn literal_end(&mut self, body: Body, at: usize) -> usize {
+        let first = self.solid[at];
+        if first >= body.end {
+            return at;
+        }
+        if self.indent[first].col > body.col {
+            let end = self.extent(first, body.end, body.col + 1);
+            self.keep_lines(at, end);
+            return end;
+        }
+        let quoted = &self.lines[first].text[self.indent[first].bytes..];
+        let Some(quote) = rst_quoted_literal_quote(quoted) else {
+            return at;
+        };
+        if self.indent[first].col < body.col {
+            return at;
+        }
+        for i in at..first {
+            self.out.flush();
+            let blank = SpannedRegion::blank(self.out.input, self.lines[i].span());
+            self.out.regions.push(blank);
+        }
+        let mut end = first;
+        while end < body.end
+            && self.indent[end].col == body.col
+            && self.lines[end].text.as_bytes().get(self.indent[end].bytes) == Some(&quote)
+        {
+            end += 1;
+        }
+        self.keep_lines(first, end);
+        end
+    }
+}
+
+/// Docutils does not read a file with a line of more than 10,000 characters.
+const MAX_LINE: usize = 9_000;
+
+/// Characters in the longest stretch without the end of a sentence, which is
+/// how long a line can get when `lines` are joined.
+fn longest_sentence(lines: &[Line<'_>]) -> usize {
+    if lines.iter().map(|line| line.text.len()).sum::<usize>() <= MAX_LINE {
+        return 0;
+    }
+    let (mut longest, mut run, mut ended, mut letters) = (0, 0, false, 0);
+    for c in lines.iter().flat_map(|line| line.text.chars().chain([' '])) {
+        if c == ' ' && ended {
+            run = 0;
+        }
+        // `J. Doe` goes on behind its full stop.
+        ended = matches!(c, '!' | '?') || (c == '.' && letters > 2);
+        letters = if c.is_alphanumeric() { letters + 1 } else { 0 };
+        run += 1;
+        longest = longest.max(run);
+    }
+    longest
+}
+
+/// Characters of `text` up to the text behind a marker of `marker` bytes.
+/// `None` when nothing stands behind it.
+fn body_col_behind(text: &str, marker: usize) -> Option<usize> {
+    (marker < text.len()).then(|| text[..marker].chars().count())
+}
+
+fn is_explicit_markup(text: &str) -> bool {
+    text.trim_end() == ".." || text.starts_with(".. ") || text.starts_with("..\t")
+}
+
+/// `.. |name| directive::`
+fn is_substitution_definition(text: &str) -> bool {
+    text.strip_prefix("..")
+        .map(|rest| rest.trim_start())
+        .is_some_and(|rest| rest.starts_with('|') && rest.contains("::"))
+}
+
+/// The paragraph ends in `::`, which opens a literal block.
+fn text_ends_in_literal(line: &str) -> bool {
+    line.trim_end().ends_with("::")
+}
+
+/// A line inside a paragraph that is not joined with its neighbours: a rule,
+/// a template statement, or a bullet that Docutils readers know on sight.
+fn stays_on_its_line(text: &str) -> bool {
+    is_underline(text)
+        || is_rst_jinja_statement(text)
+        || text.starts_with('+')
+        || rst_docutils_bullet_interrupts_paragraph(text)
+}
+
+/// What tells two numberings apart: the brackets and the kind of number.
+fn enumerator_style(text: &str) -> (bool, Option<char>, u8) {
+    let open = text.starts_with('(');
+    let rest = text.trim_start_matches('(');
+    let kind = match rest.chars().next() {
+        Some('i' | 'I') => b'i',
+        Some(c) if c.is_ascii_digit() => b'1',
+        Some(c) if c.is_ascii_lowercase() => b'a',
+        Some(c) if c.is_ascii_uppercase() => b'A',
+        _ => b'#',
+    };
+    (open, rest.chars().find(|c| matches!(c, '.' | ')')), kind)
+}
+
+/// Marker of the item that follows the enumerator at the start of `text`.
+fn next_enumerator(text: &str) -> Option<String> {
+    let open = if text.starts_with('(') { "(" } else { "" };
+    let rest = &text[open.len()..];
+    let len = rest.find(['.', ')'])?;
+    let (word, close) = (&rest[..len], &rest[len..len + 1]);
+    let next = if let Ok(number) = word.parse::<u64>() {
+        number.checked_add(1)?.to_string()
+    } else if word == "#" {
+        "#".to_string()
+    } else if word.len() == 1 && !word.eq_ignore_ascii_case("i") {
+        let letter = word.bytes().next()?;
+        if letter.eq_ignore_ascii_case(&b'z') {
+            return None;
+        }
+        char::from(letter + 1).to_string()
+    } else {
+        let roman = to_roman(from_roman(word)? + 1);
+        if word.starts_with(|c: char| c.is_ascii_lowercase()) {
+            roman.to_ascii_lowercase()
+        } else {
+            roman
+        }
+    };
+    Some(format!("{open}{next}{close} "))
+}
+
+const ROMAN: [(&str, u32); 13] = [
+    ("M", 1000),
+    ("CM", 900),
+    ("D", 500),
+    ("CD", 400),
+    ("C", 100),
+    ("XC", 90),
+    ("L", 50),
+    ("XL", 40),
+    ("X", 10),
+    ("IX", 9),
+    ("V", 5),
+    ("IV", 4),
+    ("I", 1),
+];
+
+fn from_roman(word: &str) -> Option<u32> {
+    let word = word.to_ascii_uppercase();
+    let mut rest = word.as_str();
+    let mut value = 0;
+    for (digits, worth) in ROMAN {
+        while let Some(behind) = rest.strip_prefix(digits) {
+            rest = behind;
+            value += worth;
+        }
+    }
+    (rest.is_empty() && value > 0).then_some(value)
+}
+
+fn to_roman(mut value: u32) -> String {
+    let mut out = String::new();
+    for (digits, worth) in ROMAN {
+        while value >= worth {
+            out.push_str(digits);
+            value -= worth;
+        }
+    }
+    out
 }
 
 /// Docutils `Body.patterns['doctest']`: `>>>( +|$)`.
@@ -905,9 +1222,19 @@ pub(crate) fn is_rst_jinja_statement(trimmed: &str) -> bool {
 /// `None` when the line is a comment or other explicit markup.
 pub(crate) fn rst_footnote_citation_marker_len(line: &str) -> Option<usize> {
     let indent = line.len() - line.trim_start().len();
-    FOOTNOTE_CITATION_MARKER_RE
-        .find(&line[indent..])
-        .map(|m| indent + m.end())
+    let rest = line[indent..].strip_prefix("..")?;
+    let label = rest.trim_start_matches(' ').strip_prefix('[')?;
+    if !rest.starts_with(' ') {
+        return None;
+    }
+    let len = match label.chars().next()? {
+        '*' => 1,
+        '#' => 1 + simple_name_len(&label[1..]),
+        _ => simple_name_len(label),
+    };
+    let behind = label[len..].strip_prefix(']').filter(|_| len > 0)?;
+    let text = behind.trim_start_matches(' ');
+    (text.is_empty() || text.len() < behind.len()).then_some(line.len() - text.len())
 }
 
 /// Docutils directive name on a `.. name::` line, ASCII-lowercased.
@@ -919,15 +1246,18 @@ fn rst_directive_name(trimmed: &str) -> Option<String> {
     }
     let rest = rest.trim_start();
     let name_end = rest.find("::")?;
-    let name = rest[..name_end].trim();
-    if name.is_empty()
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    {
+    // `name::` in front of a blank or the end, with `c:function` for a name.
+    let behind = &rest[name_end + 2..];
+    if !behind.is_empty() && !behind.starts_with([' ', '\t']) {
         return None;
     }
-    Some(name.to_ascii_lowercase())
+    let name = rest[..name_end].trim_end_matches(' ');
+    let valid = name.starts_with(char::is_alphanumeric)
+        && name.ends_with(char::is_alphanumeric)
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '+' | ':'));
+    valid.then(|| name.to_lowercase())
 }
 
 /// Docutils specific admonitions plus leftover body.py names with no
@@ -1082,7 +1412,21 @@ fn rst_include_marker_len(line: &str) -> Option<usize> {
     Some(colons_at + 2 + pad + fname_end + fname_pad)
 }
 
+/// Opener of a directive whose text behind the `::` goes on below that text.
+/// The reflow stage asks this for the hang, so it also knows the title of a
+/// table and what stands behind the file name of an include.
 pub(crate) fn rst_admonition_marker_len(line: &str) -> Option<usize> {
+    rst_note_marker_len(line)
+        .or_else(|| rst_table_marker_len(line))
+        .or_else(|| {
+            let argument = line.trim_end();
+            let len = rst_include_marker_len(&format!("{argument} x"))?;
+            (line.len() == len && argument.len() < line.len()).then_some(len)
+        })
+}
+
+/// `.. note:: ` and the other directives without an argument.
+fn rst_note_marker_len(line: &str) -> Option<usize> {
     let indent = line.len() - line.trim_start().len();
     let trimmed = &line[indent..];
     let rest = trimmed.strip_prefix("..")?;
@@ -1310,7 +1654,11 @@ pub(crate) fn rst_line_block_marker_len(line: &str) -> Option<usize> {
 
 /// Docutils `Body.grid_table_top_pat`: `\+-[-+]+-\+ *$`.
 pub(crate) fn is_rst_grid_table_top(trimmed: &str) -> bool {
-    GRID_TABLE_TOP_RE.is_match(trimmed)
+    let line = trimmed.trim_end_matches(' ');
+    line.len() > 4
+        && line.starts_with("+-")
+        && line.ends_with("-+")
+        && line.bytes().all(|b| matches!(b, b'+' | b'-'))
 }
 
 /// Byte length of the RST option column on `line`, including leading
@@ -1319,7 +1667,12 @@ pub(crate) fn is_rst_grid_table_top(trimmed: &str) -> bool {
 pub(crate) fn rst_option_column_len(line: &str) -> Option<usize> {
     let indent = line.len() - line.trim_start().len();
     let t = &line[indent..];
-    OPTION_MARKER_RE.find(t).map(|m| indent + m.end())
+    let mut end = option_len(t)?;
+    while let Some(next) = t[end..].strip_prefix(", ").and_then(option_len) {
+        end += 2 + next;
+    }
+    let blanks = t[end..].len() - t[end..].trim_start_matches(' ').len();
+    (blanks > 1 || end + blanks == t.len()).then_some(indent + end + blanks)
 }
 
 /// Byte length of one compact RST list opener at the start of `t`
@@ -1516,11 +1869,6 @@ fn rst_quoted_literal_quote(line: &str) -> Option<u8> {
     is_rst_quote_char(b).then_some(b)
 }
 
-fn rst_quoted_literal_continues(line: &str, quote: u8) -> bool {
-    let indent = line.len() - line.trim_start().len();
-    indent == 0 && line.as_bytes().first() == Some(&quote)
-}
-
 /// Check if a line is a section underline (2+ repeated punctuation chars).
 /// Docutils `Body.patterns['line']` / `pats.nonalphanum7bit`: any printable
 /// 7-bit ASCII except alphanumerics (same set as quoted-literal quotes).
@@ -1574,75 +1922,43 @@ pub(crate) fn is_simple_table_border(line: &str) -> bool {
     saw_space_between && groups >= 2
 }
 
-/// Indent of a definition immediately under a list item, if any.
-///
-/// Docutils treats a line indented past the item hang as a definition of
-/// the item text (`  * Term` + five-space body), not a continuation
-/// paragraph. A hang-width wrap (`    body` after `  * `) is not a
-/// definition. A following list marker is a nested item, not a body.
-fn list_item_definition_indent(lines: &[Line<'_>], i: usize, hang: usize) -> Option<usize> {
-    let next = lines.get(i + 1)?.text;
-    if next.trim().is_empty() {
-        return None;
-    }
-    if rst_list_marker_len(next).is_some() {
-        return None;
-    }
-    let next_indent = indent_len(next);
-    (next_indent > hang).then_some(next_indent)
-}
-
-/// Indent of the next non-blank line after `i`, if any.
-fn next_nonblank_indent(lines: &[Line<'_>], i: usize) -> Option<usize> {
-    for line in lines.iter().skip(i + 1) {
-        if line.text.trim().is_empty() {
-            continue;
-        }
-        return Some(indent_len(line.text));
-    }
-    None
-}
-
-/// True when `lines[i]` is a definition-list term: the next physical line
-/// is non-blank and indented further than this one. RST forbids a blank
-/// between term and definition.
-fn is_definition_term(lines: &[Line<'_>], i: usize) -> bool {
-    let next = match lines.get(i + 1) {
-        Some(line) => line.text,
-        None => return false,
-    };
-    if next.trim().is_empty() {
-        return false;
-    }
-    indent_len(next) > indent_len(lines[i].text)
-}
-
 /// Last line of a simple table starting at `start`.
 ///
-/// Docutils `isolate_simple_table` (states.py 1858-1898) scans to a
-/// matching-width `=` border and does not stop on blanks. Close on the
-/// second matching-width border, or on the first when the next line is
-/// blank or the input ends. A different-width `=` border is malformed
-/// and is not a closer. No matching closer: `None`, and the caller
-/// keeps the top as Structure (GitHub #347 / `simple_table_top`).
+/// Docutils `isolate_simple_table` scans for `=` borders as long as the top
+/// one and does not stop at blank lines. The table ends at the second such
+/// border, or at the first one with a blank line or the end below it. A
+/// border of another length ends the scan. Without a closer it is `None`, and
+/// the caller keeps the top line as it is.
 fn simple_table_end(lines: &[Line<'_>], start: usize) -> Option<usize> {
-    let toplen = lines[start].text.trim().len();
-    let mut found = 0u32;
-    let mut end = None;
-    for (j, line) in lines.iter().enumerate().skip(start + 1) {
-        if !is_simple_table_border(line.text) {
-            continue;
+    let column = measure_indent(lines[start].text).col;
+    let border = |line: &Line<'_>| {
+        let trimmed = line.text.trim();
+        if !trimmed.starts_with('=') || trimmed.contains(|c| !matches!(c, '=' | ' ' | '\t')) {
+            return None;
         }
-        if line.text.trim().len() != toplen {
+        let indent = measure_indent(line.text);
+        // A deeper one belongs to a table inside a cell.
+        if indent.col != column {
+            return None;
+        }
+        Some(View::new(line.text, indent.bytes, indent.col).text.len())
+    };
+    let top = border(&lines[start])?;
+    let mut end = None;
+    for (at, line) in lines.iter().enumerate().skip(start + 1) {
+        let Some(len) = border(line) else {
+            continue;
+        };
+        if len != top {
             break;
         }
-        found += 1;
-        end = Some(j);
-        let next_blank_or_eof = match lines.get(j + 1) {
-            None => true,
-            Some(next) => next.text.trim().is_empty(),
-        };
-        if found == 2 || next_blank_or_eof {
+        let second = end.is_some();
+        end = Some(at);
+        if second
+            || lines
+                .get(at + 1)
+                .is_none_or(|next| next.text.trim().is_empty())
+        {
             break;
         }
     }
@@ -5381,5 +5697,42 @@ mod tests {
                 .any(|r| matches!(r, Region::Prose(s) if s.contains("example.com"))),
             "indented anonymous target must not be Prose, got {regions:?}"
         );
+    }
+
+    /// The matchers are written out by hand. These are the patterns of
+    /// Docutils they stand for.
+    #[test]
+    fn markers_match_the_docutils_patterns() {
+        use regex::Regex;
+        let arg = r"([a-zA-Z][a-zA-Z0-9_-]*|<[^<>]+>)";
+        let option =
+            format!(r"((-|\+)[a-zA-Z0-9]( ?{arg})?|(--|/)[a-zA-Z0-9][a-zA-Z0-9_-]*([ =]{arg})?)");
+        let options = Regex::new(&format!(r"^{option}(, {option})*(  +| ?$)")).unwrap();
+        let name = "[A-Za-z0-9]+(?:[-._+:][A-Za-z0-9]+)*";
+        let note = format!(r"^\.\. +\[(?:[0-9]+|#(?:{name})?|\*|{name})\](?: +|$)");
+        let note = Regex::new(&note).unwrap();
+        let grid = Regex::new(r"^\+-[-+]+-\+ *$").unwrap();
+        let parts = [
+            "-", "--", "+", "/", "a", "foo", "=", " ", "  ", ", ", "<", ">", "1", "_", "..", ".. ",
+            "[", "]", "#", "*", ".", ":",
+        ];
+        for a in parts {
+            for b in parts {
+                for c in parts {
+                    for d in parts {
+                        for tail in ["", "a", "]", "-+", "  x"] {
+                            let text = format!("{a}{b}{c}{d}{tail}");
+                            // The parser looks at text without an indent.
+                            let text = text.trim_start();
+                            let len = options.find(text).map(|m| m.end());
+                            assert_eq!(rst_option_column_len(text), len, "{text:?}");
+                            let len = note.find(text).map(|m| m.end());
+                            assert_eq!(rst_footnote_citation_marker_len(text), len, "{text:?}");
+                            assert_eq!(is_rst_grid_table_top(text), grid.is_match(text));
+                        }
+                    }
+                }
+            }
+        }
     }
 }

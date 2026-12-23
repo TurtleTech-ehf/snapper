@@ -522,11 +522,6 @@ pub(crate) fn trim_line_text(piece: &str) -> &str {
     }
 }
 
-/// Length of the indentation of `line`. A no-break space is not a part of it.
-pub(crate) fn indent_len(line: &str) -> usize {
-    line.len() - line.trim_start_matches(is_break_space).len()
-}
-
 /// Insert the join between accumulated prose lines.
 ///
 /// A source newline after sentence punctuation is a break. Replacing it

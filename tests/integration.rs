@@ -62,6 +62,8 @@ mod md_compact_dl_markers;
 mod md_compact_dl_terms;
 #[path = "md_containers.rs"]
 mod md_containers;
+#[path = "md_definition_as_text.rs"]
+mod md_definition_as_text;
 #[path = "md_definition_lists.rs"]
 mod md_definition_lists;
 #[path = "md_dollar_period.rs"]
@@ -174,6 +176,8 @@ mod org_dollar_space;
 mod org_drawer_word_names;
 #[path = "org_dynamic_block.rs"]
 mod org_dynamic_block;
+#[path = "org_element_blocks.rs"]
+mod org_element_blocks;
 #[path = "org_empty_list_item.rs"]
 mod org_empty_list_item;
 #[path = "org_export_snippet.rs"]
@@ -236,8 +240,14 @@ mod org_wrap_created_link;
 mod org_wrap_file_token;
 #[path = "pandoc_ast_backend.rs"]
 mod pandoc_ast_backend;
+#[path = "pandoc_region_markdown.rs"]
+mod pandoc_region_markdown;
+#[path = "pandoc_roundtrip.rs"]
+mod pandoc_roundtrip;
 #[path = "path_rules.rs"]
 mod path_rules;
+#[path = "range_context.rs"]
+mod range_context;
 #[path = "rst_abbrev_list_continuation.rs"]
 mod rst_abbrev_list_continuation;
 #[path = "rst_anonymous_targets.rs"]
@@ -260,6 +270,8 @@ mod rst_definition_after_directive;
 mod rst_directive_title;
 #[path = "rst_doctest_blocks.rs"]
 mod rst_doctest_blocks;
+#[path = "rst_docutils_blocks.rs"]
+mod rst_docutils_blocks;
 #[path = "rst_empty_doctest.rs"]
 mod rst_empty_doctest;
 #[path = "rst_empty_explicit_comment.rs"]

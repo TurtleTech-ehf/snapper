@@ -1,0 +1,20 @@
+#+TITLE: Hello *world*
+
+See [[https://example.com/a][the docs]] and a footnote[fn:1].
+
+* Heading
+
+/em/ and *strong* and ~code~ and $E = mc^2$.
+
+#+BEGIN_SRC python
+print(1)
+#+END_SRC
+
+- bullet
+- two
+
+#+BEGIN_EXPORT html
+<div>raw</div>
+#+END_EXPORT
+
+[fn:1] Note body with a second sentence.
