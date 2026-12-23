@@ -411,7 +411,7 @@ impl ProjectConfig {
     fn relative_candidates(&self, path: &Path) -> Vec<String> {
         let mut out = Vec::new();
         let mut push = |rel: &Path| {
-            let text = rel.to_string_lossy().replace('\\', "/");
+            let text = slashed(rel);
             let text = text.trim_start_matches("./").to_string();
             if !text.is_empty() && !out.iter().any(|existing| existing == &text) {
                 out.push(text);
@@ -508,7 +508,10 @@ fn normalized_ignore_pattern(pattern: &str) -> std::borrow::Cow<'_, str> {
     if out.as_os_str().is_empty() {
         return std::borrow::Cow::Borrowed(pattern);
     }
-    std::borrow::Cow::Owned(out.to_string_lossy().replace('\\', "/"))
+    // A backslash stays a letter of the name, except on Windows where it
+    // separates directories. The glob then sees the same pattern as one
+    // written without the `./`.
+    std::borrow::Cow::Owned(slashed(&out))
 }
 
 /// Path of `path` relative to `root`, after joining a relative `path` onto `cwd`.
@@ -524,9 +527,20 @@ pub(crate) fn path_relative_to_config(root: &Path, cwd: &Path, path: &Path) -> O
     if rel.as_os_str().is_empty() {
         return None;
     }
-    let text = rel.to_string_lossy().replace('\\', "/");
+    let text = slashed(rel);
     let text = text.trim_start_matches("./").to_string();
     if text.is_empty() { None } else { Some(text) }
+}
+
+/// `path` with slashes. A backslash is a letter of the name except on Windows,
+/// and `docs\a.md` is no file in `docs`.
+pub(crate) fn slashed(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
 }
 
 /// Canonicalize the longest prefix of `path` that exists and append the rest.
@@ -534,7 +548,7 @@ pub(crate) fn path_relative_to_config(root: &Path, cwd: &Path, path: &Path) -> O
 /// `..` after a symlink leaves the directory the link points at, not the one
 /// that holds the link. Only in the part that does not exist, where there is
 /// no link to follow, is `..` taken off by name.
-fn resolve_existing(path: &Path) -> PathBuf {
+pub(crate) fn resolve_existing(path: &Path) -> PathBuf {
     let parts: Vec<Component> = path.components().collect();
     let (mut out, resolved) = (1..=parts.len())
         .rev()
@@ -1103,6 +1117,22 @@ ignore = true
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_backslash_in_a_name_is_not_a_directory() {
+        let mut config =
+            ProjectConfig::parse("[[path]]\nglob = \"docs/*.md\"\nignore = true\n").unwrap();
+        let name = Path::new(r"/work/docs\a.md");
+        for root in [None, Some(PathBuf::from("/work"))] {
+            config.root = root;
+            assert!(!config.path_ignored(name));
+            assert_ne!(
+                config.path_ignored(Path::new("/work/docs/a.md")),
+                config.root.is_none()
+            );
+        }
+    }
+
     #[test]
     fn unsupported_globs_are_named_once() {
         assert!(unsupported_glob_reason("docs/**/*.md").is_none());
@@ -1134,6 +1164,28 @@ ignore = true
         std::fs::write(&cfg_path, "ignore = [\"docs/generated/*\"]\n").unwrap();
         let config = ProjectConfig::load(&cfg_path).unwrap();
         assert!(config.is_ignored(&file));
+    }
+
+    /// A backslash is a letter of the name. Dropping a `./` prefix must not
+    /// turn it into a slash, or `docs/a.md` is ignored in place of the file
+    /// the pattern names.
+    #[cfg(all(unix, any(feature = "cli", feature = "watch")))]
+    #[test]
+    fn an_ignore_pattern_keeps_a_backslash_in_the_name() {
+        let dotted = ProjectConfig::parse("ignore = [\"./docs\\\\a.md\"]\n").unwrap();
+        let plain = ProjectConfig::parse("ignore = [\"docs\\\\a.md\"]\n").unwrap();
+        let slash = Path::new("docs/a.md");
+        assert!(
+            !dotted.is_ignored(slash),
+            "docs/a.md is a different file from one whose name holds a backslash"
+        );
+        assert_eq!(dotted.is_ignored(slash), plain.is_ignored(slash));
+        let named = Path::new(r"docs\a.md");
+        assert_eq!(
+            dotted.is_ignored(named),
+            plain.is_ignored(named),
+            "dropping ./ must not change which file the pattern ignores"
+        );
     }
 
     #[cfg(any(feature = "cli", feature = "watch"))]

@@ -174,6 +174,7 @@ test("dist assets stay same-origin and index only links to Snapper/TurtleTech", 
     "https://snapper.turtletech.us/",
     "https://snapper.turtletech.us/docs/",
     "https://turtletech.us/",
+    "https://antics.turtletech.us/",
     "https://github.com/TurtleTech-ehf/snapper",
   ]);
   const allowedMeta = new Set([
@@ -327,4 +328,46 @@ test("the copied wasm matches the wasm-pack output", () => {
     hash(path.join(dist, "snapper_neural.js")),
     hash(path.join(web, "pkg-neural", "snapper_neural.js")),
   );
+});
+
+test("an unknown address has a page of its own", () => {
+  // Without 404.html the host answers every address with the app and status 200.
+  const html = read("404.html");
+  assert.ok(html.includes(csp), "meta policy missing");
+  assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.match(html, /<main[ >]/);
+  assert.match(html, /<a href="\/">/);
+  // The address may have any depth, so files are named from the root.
+  for (const [, file] of html.matchAll(/(?:href|src)="([^"]*)"/g)) assert.match(file, /^\//, file);
+  assert.equal(/<script|style=|<style|https?:\/\//.test(html.replace(csp, "")), false);
+});
+
+test("the page describes itself for search and for links", () => {
+  const html = read("index.html");
+  const value = (key) => new RegExp(`(?:name|property)="${key}" content="([^"]*)"`).exec(html)?.[1];
+  const title = /<title>([^<]*)<\/title>/.exec(html)[1];
+  assert.equal(value("og:title"), title);
+  assert.equal(value("twitter:title"), title);
+  assert.ok(value("description").length <= 170, value("description"));
+  assert.equal(value("og:description"), value("description"));
+  assert.ok(value("og:image:alt"), "og:image:alt");
+  const data = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)[1]);
+  assert.equal(data.offers.price, "0");
+  assert.equal(data.description, value("description"));
+});
+
+test("pictures are no larger than the page needs", () => {
+  assert.ok(fs.statSync(path.join(dist, "snapper_logo.png")).size < 12_000);
+  // Only a phone that puts the page on its home screen loads the large icon.
+  assert.match(read("index.html"), /<link rel="apple-touch-icon" href="apple-touch-icon.png">/);
+  assert.equal(read("sw.js").includes("apple-touch-icon"), false);
+});
+
+test("the footer links to the statistics service that the page uses", () => {
+  const html = read("index.html");
+  const link = /<a href="https:\/\/antics\.turtletech\.us\/"[^>]*>\s*<img src="antics-badge\.svg"[^>]*>/.exec(html);
+  assert.ok(link, "no link to Antics");
+  assert.match(link[0], /alt="Stats by Antics"/);
+  assert.ok(fs.statSync(path.join(dist, "antics-badge.svg")).size > 0);
+  assert.ok(read("sw.js").includes("antics-badge.svg"), "the badge is missing offline");
 });

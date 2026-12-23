@@ -5,17 +5,31 @@
   --sy-c-brand-text: #004D40;
   --sy-c-link: #004D40;
   --sy-c-link-hover: #00695C;
+  --yue-c-code-text: #004D40;
+  /* Edges of controls: 3 to 1 or more on the backgrounds of the theme. */
+  --snapper-edge: #71877a;
+  --snapper-hint: #5a6e5f;
+}
+
+html.dark {
+  --sy-c-brand: #4db6ac;
+  --sy-c-brand-hover: #80cbc4;
+  --sy-c-brand-text: #4db6ac;
+  --sy-c-link: #4db6ac;
+  --sy-c-link-hover: #80cbc4;
+  --yue-c-code-text: #80cbc4;
+  --snapper-edge: #6b8574;
+  --snapper-hint: #8fa898;
 }
 
 /* Accent color matching the landing page */
 .sy-head {
-  border-bottom-color: #004D40;
+  border-bottom-color: var(--sy-c-brand);
 }
 
 /* Sidebar active link */
-.sy-sidebar-tree a.current {
-  color: #004D40;
-  border-left-color: #004D40;
+.sy-lside a.current {
+  color: var(--sy-c-brand-text);
 }
 
 /* Code block accents */
@@ -23,9 +37,61 @@
   background-color: rgba(0, 77, 64, 0.08);
 }
 
+/* Long lines wrap. A box that scrolls sideways hides code on a phone and is
+   one more stop of the Tab key. */
+.yue pre,
+.yue .highlight > pre,
+.yue pre.literal-block {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.searchbox input {
+  border: 1px solid var(--snapper-edge);
+}
+
+.searchbox input::placeholder {
+  color: var(--snapper-hint);
+  opacity: 1;
+}
+
+#copy-page-trigger {
+  border-color: var(--snapper-edge);
+}
+
+:focus-visible,
+.searchbox input:focus-visible {
+  outline: 2px solid var(--sy-c-link);
+  outline-offset: 2px;
+}
+
+/* These boxes clip what is outside of them. */
+#copy-page-trigger button:focus-visible,
+.nav-languages button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The theme opens the list of languages for a mouse only. */
+.nav-languages:focus-within .nav-languages-choices {
+  visibility: visible;
+}
+
+/* A closed side panel is moved off the screen. Its links must not take the focus. */
+@media (max-width: 767.98px) {
+  .sy-lside:not([aria-hidden="false"]) {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 1279.98px) {
+  .sy-rside:not([aria-hidden="false"]) {
+    visibility: hidden;
+  }
+}
+
 /* Admonition accent */
 .admonition.note {
-  border-left-color: #004D40;
+  border-left-color: var(--sy-c-brand);
 }
 
 .admonition.tip {
@@ -34,4 +100,10 @@
 
 .admonition.warning {
   border-left-color: #FF655D;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }

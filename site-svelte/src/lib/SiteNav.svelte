@@ -14,7 +14,7 @@
 <header class="masthead">
   <nav aria-label="Snapper">
     <a class="brand" aria-current={current === 'home' ? 'page' : undefined} href="/">
-      <img src="/apple-touch-icon.png" alt="" width="34" height="34" />Snapper
+      <img src="/snapper-mark.webp" alt="" width="34" height="34" />Snapper
     </a>
     <div class="links">
       <a href="/community/" aria-current={current === 'community' ? 'page' : undefined}>{labels.reader_nav}</a>
@@ -58,7 +58,7 @@
   }
   @media (min-width: 46.01rem) and (min-height: 34rem) {
     .masthead { position: sticky; top: 0; }
-    :global(html) { scroll-padding-top: 5.5rem; }
+    :global(html) { scroll-padding-top: 4.5rem; }
   }
   @media (prefers-reduced-motion: reduce) {
     :global(html) { scroll-behavior: auto; }

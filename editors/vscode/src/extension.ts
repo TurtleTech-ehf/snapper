@@ -1,4 +1,5 @@
-import { execFile, execFileSync } from "child_process";
+import { ChildProcess, execFile, execFileSync, spawn } from "child_process";
+import { statSync } from "fs";
 import { promisify } from "util";
 import {
     commands,
@@ -16,36 +17,59 @@ import {
     ErrorAction,
     LanguageClient,
     LanguageClientOptions,
-    ServerOptions,
-    Executable,
     State,
 } from "vscode-languageclient/node";
-import { resolveSnapperPath } from "./snapperPath.mts";
+import { failureReason, foundChanges, MAX_OUTPUT, type RunFailure } from "./runResult.mts";
+import { type Server, ServerSlot } from "./serverSlot.mts";
+import { locateSnapper, resolveSnapperPath } from "./snapperPath.mts";
 
 const execFileAsync = promisify(execFile);
 
-let client: LanguageClient | undefined;
-let statusBarItem: StatusBarItem;
-
-function getSnapperPath(): string {
-    // Workspace and folder values are ignored. A repo must not choose the
-    // executable that `startClient` and Initialize Project run.
-    return resolveSnapperPath(workspace.getConfiguration("snapper").inspect<string>("path"));
+interface SnapperServer extends Server {
+    client: LanguageClient;
 }
 
-function checkBinary(
-    snapperPath: string,
-    outputChannel: LogOutputChannel,
-): boolean {
+let server: ServerSlot<SnapperServer> | undefined;
+let statusBarItem: StatusBarItem;
+
+function isFile(candidate: string): boolean {
     try {
-        const version = execFileSync(snapperPath, ["--version"], {
+        return statSync(candidate).isFile();
+    } catch {
+        return false;
+    }
+}
+
+/** The absolute path of the snapper program, or undefined with a note in the log. */
+function findSnapper(outputChannel: LogOutputChannel): string | undefined {
+    // Workspace and folder values are ignored. A repo must not choose the
+    // executable that the extension runs.
+    const setting = resolveSnapperPath(
+        workspace.getConfiguration("snapper").inspect<string>("path"),
+    );
+    const program = locateSnapper(setting, {
+        platform: process.platform,
+        searchPath: process.env.PATH ?? process.env.Path ?? "",
+        isFile,
+    });
+    if (!program) {
+        outputChannel.appendLine(
+            `Binary not found: ${setting}. Set snapper.path to a full path, or put snapper on your PATH.`,
+        );
+    }
+    return program;
+}
+
+function answersVersion(program: string, outputChannel: LogOutputChannel): boolean {
+    try {
+        const version = execFileSync(program, ["--version"], {
             timeout: 5000,
             encoding: "utf-8",
         }).trim();
-        outputChannel.appendLine(`Found ${version} at: ${snapperPath}`);
+        outputChannel.appendLine(`Found ${version} at: ${program}`);
         return true;
-    } catch {
-        outputChannel.appendLine(`Binary not found: ${snapperPath}`);
+    } catch (err: unknown) {
+        outputChannel.appendLine(`${program} did not start: ${failureReason(err as RunFailure)}`);
         return false;
     }
 }
@@ -70,28 +94,29 @@ async function showBinaryNotFound(): Promise<void> {
     }
 }
 
-async function startClient(
-    context: ExtensionContext,
-    outputChannel: LogOutputChannel,
-): Promise<void> {
-    const snapperPath = getSnapperPath();
+/** Starts `snapper lsp`. The caller owns the process and can always end it. */
+function launch(program: string): Promise<ChildProcess> {
+    return new Promise((resolve, reject) => {
+        const child = spawn(program, ["lsp"], {
+            cwd: workspace.workspaceFolders?.[0]?.uri.fsPath,
+        });
+        child.once("error", reject);
+        child.once("spawn", () => resolve(child));
+    });
+}
 
-    if (!checkBinary(snapperPath, outputChannel)) {
+function createServer(outputChannel: LogOutputChannel): SnapperServer | undefined {
+    const program = findSnapper(outputChannel);
+    if (!program || !answersVersion(program, outputChannel)) {
         statusBarItem.text = "$(warning) snapper";
         statusBarItem.tooltip = "snapper: binary not found";
-        showBinaryNotFound();
-        return;
+        void showBinaryNotFound();
+        return undefined;
     }
 
-    const runExecutable: Executable = {
-        command: snapperPath,
-        args: ["lsp"],
-    };
-
-    const serverOptions: ServerOptions = {
-        run: runExecutable,
-        debug: runExecutable,
-    };
+    let child: ChildProcess | undefined;
+    let ended = false;
+    const configWatcher = workspace.createFileSystemWatcher("**/.snapperrc.toml");
 
     const clientOptions: LanguageClientOptions = {
         documentSelector: [
@@ -104,14 +129,11 @@ async function startClient(
             { scheme: "file", pattern: "**/*.typ" },
         ],
         synchronize: {
-            fileEvents: workspace.createFileSystemWatcher("**/.snapperrc.toml"),
+            fileEvents: configWatcher,
         },
         outputChannel,
         initializationFailedHandler: (error) => {
             outputChannel.appendLine(`LSP initialization failed: ${error}`);
-            window.showErrorMessage(
-                "snapper LSP failed to start. Check Output > snapper for details.",
-            );
             return false;
         },
         errorHandler: {
@@ -140,10 +162,14 @@ async function startClient(
             },
         },
     };
-    client = new LanguageClient(
+    const client = new LanguageClient(
         "snapper",
         "snapper Language Server",
-        serverOptions,
+        async () => {
+            child = await launch(program);
+            if (ended) child.kill();
+            return child;
+        },
         clientOptions,
     );
 
@@ -164,7 +190,16 @@ async function startClient(
         }
     });
 
-    await client.start();
+    return {
+        client,
+        start: () => client.start(),
+        stop: () => client.stop(),
+        kill: () => {
+            ended = true;
+            configWatcher.dispose();
+            child?.kill();
+        },
+    };
 }
 
 export function activate(context: ExtensionContext): void {
@@ -179,23 +214,32 @@ export function activate(context: ExtensionContext): void {
     statusBarItem.show();
     context.subscriptions.push(statusBarItem);
 
+    const slot = new ServerSlot(() => createServer(outputChannel));
+    server = slot;
+    const restart = async () => {
+        try {
+            await slot.restart();
+        } catch (err: unknown) {
+            outputChannel.appendLine(`Server not started: ${failureReason(err as RunFailure)}`);
+            statusBarItem.text = "$(warning) snapper";
+            statusBarItem.tooltip = "snapper: LSP failed to start";
+            window.showErrorMessage(
+                "snapper LSP failed to start. Check Output > snapper for details.",
+            );
+        }
+    };
+
     // Commands
     context.subscriptions.push(
         commands.registerCommand("snapper.showOutputChannel", () => {
             outputChannel.show();
         }),
 
-        commands.registerCommand("snapper.restartServer", async () => {
-            if (client) {
-                await client.stop();
-                client = undefined;
-            }
-            await startClient(context, outputChannel);
-        }),
+        commands.registerCommand("snapper.restartServer", restart),
 
         commands.registerCommand("snapper.formatDocument", async () => {
             // Wait for the LSP client to be ready before attempting to format
-            if (client && client.state === State.Running) {
+            if (slot.current?.client.state === State.Running) {
                 await commands.executeCommand("editor.action.formatDocument");
             } else {
                 window.showErrorMessage(
@@ -212,7 +256,11 @@ export function activate(context: ExtensionContext): void {
                 );
                 return;
             }
-            const snapperPath = getSnapperPath();
+            const snapperPath = findSnapper(outputChannel);
+            if (!snapperPath) {
+                void showBinaryNotFound();
+                return;
+            }
             try {
                 const { stdout, stderr } = await execFileAsync(
                     snapperPath,
@@ -232,8 +280,7 @@ export function activate(context: ExtensionContext): void {
                     "Created .snapperrc.toml and .gitattributes in workspace root.",
                 );
             } catch (err: unknown) {
-                const msg = err instanceof Error ? err.message : String(err);
-                window.showErrorMessage(`snapper init failed: ${msg}`);
+                window.showErrorMessage(`snapper init failed: ${failureReason(err as RunFailure)}`);
             }
         }),
 
@@ -244,20 +291,18 @@ export function activate(context: ExtensionContext): void {
                 return;
             }
             const filePath = editor.document.uri.fsPath;
-            const snapperPath = getSnapperPath();
+            const snapperPath = findSnapper(outputChannel);
+            if (!snapperPath) {
+                void showBinaryNotFound();
+                return;
+            }
             try {
                 await execFileAsync(snapperPath, ["--native", "--check", filePath], {
                     timeout: 30000,
                 });
                 window.showInformationMessage("File is already formatted.");
             } catch (err: unknown) {
-                // Exit code 1 means file needs formatting
-                if (
-                    err &&
-                    typeof err === "object" &&
-                    "code" in err &&
-                    err.code === 1
-                ) {
+                if (foundChanges(err as RunFailure)) {
                     const action = await window.showWarningMessage(
                         "File needs formatting.",
                         "Format Now",
@@ -266,9 +311,7 @@ export function activate(context: ExtensionContext): void {
                         commands.executeCommand("editor.action.formatDocument");
                     }
                 } else {
-                    const msg =
-                        err instanceof Error ? err.message : String(err);
-                    window.showErrorMessage(`snapper check failed: ${msg}`);
+                    window.showErrorMessage(`snapper check failed: ${failureReason(err as RunFailure)}`);
                 }
             }
         }),
@@ -280,35 +323,25 @@ export function activate(context: ExtensionContext): void {
                 return;
             }
             const filePath = editor.document.uri.fsPath;
-            const snapperPath = getSnapperPath();
+            const snapperPath = findSnapper(outputChannel);
+            if (!snapperPath) {
+                void showBinaryNotFound();
+                return;
+            }
             try {
-                const { stdout } = await execFileAsync(
-                    snapperPath,
-                    ["--native", "--diff", filePath],
-                    {
-                        timeout: 30000,
-                    },
-                );
-                if (stdout) {
+                await execFileAsync(snapperPath, ["--native", "--diff", filePath], {
+                    timeout: 30000,
+                    maxBuffer: MAX_OUTPUT,
+                });
+                window.showInformationMessage("No changes needed.");
+            } catch (err: unknown) {
+                const failure = err as RunFailure;
+                if (foundChanges(failure) && failure.stdout) {
                     outputChannel.appendLine("--- Diff preview ---");
-                    outputChannel.appendLine(stdout);
+                    outputChannel.appendLine(failure.stdout);
                     outputChannel.show();
                 } else {
-                    window.showInformationMessage("No changes needed.");
-                }
-            } catch (err: unknown) {
-                // Exit code 1 means there are diffs to show
-                if (err && typeof err === "object" && "stdout" in err) {
-                    const stdout = (err as { stdout: string }).stdout;
-                    if (stdout) {
-                        outputChannel.appendLine("--- Diff preview ---");
-                        outputChannel.appendLine(stdout);
-                        outputChannel.show();
-                    }
-                } else {
-                    const msg =
-                        err instanceof Error ? err.message : String(err);
-                    window.showErrorMessage(`snapper diff failed: ${msg}`);
+                    window.showErrorMessage(`snapper diff failed: ${failureReason(failure)}`);
                 }
             }
         }),
@@ -318,13 +351,13 @@ export function activate(context: ExtensionContext): void {
     context.subscriptions.push(
         workspace.onDidChangeConfiguration((e) => {
             if (e.affectsConfiguration("snapper.path")) {
-                commands.executeCommand("snapper.restartServer");
+                void restart();
             }
         }),
     );
 
     // Start the LSP client
-    startClient(context, outputChannel);
+    void restart();
 
     // Welcome message (first activation only)
     if (!context.globalState.get("snapper.welcomed")) {
@@ -345,8 +378,5 @@ export function activate(context: ExtensionContext): void {
 }
 
 export function deactivate(): Thenable<void> | undefined {
-    if (!client) {
-        return undefined;
-    }
-    return client.stop();
+    return server?.stop();
 }

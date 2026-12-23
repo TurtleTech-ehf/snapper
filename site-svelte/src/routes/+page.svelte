@@ -95,24 +95,26 @@
 </script>
 
 <svelte:head>
-  <title>snapper -- Semantic Line Breaks for Academic Writing</title>
+  <title>snapper | Semantic line breaks for academic writing</title>
   <meta name="description" content="Format-aware semantic line break formatter for Org-mode, LaTeX, Markdown, RST, Typst, AsciiDoc, and plaintext. Clean git diffs for collaborative writing.">
   <meta name="keywords" content="semantic line breaks, formatter, LaTeX, Org-mode, Markdown, git diff, academic writing, sentence splitting, pre-commit">
   <link rel="canonical" href="https://snapper.turtletech.us/">
   <meta property="og:url" content="https://snapper.turtletech.us/">
-  <meta property="og:title" content="snapper - Semantic Line Breaks for Academic Writing">
+  <meta property="og:title" content="snapper | Semantic line breaks for academic writing">
   <meta property="og:description" content="A fast, format-aware semantic line break formatter. Produces clean git diffs for collaborative academic writing.">
-  <meta name="twitter:title" content="snapper - Semantic Line Breaks">
+  <meta name="twitter:title" content="snapper | Semantic line breaks for academic writing">
   <meta name="twitter:description" content="Format prose so each sentence occupies its own line. Clean git diffs for collaborative writing.">
 </svelte:head>
 
 <NoiseTexture />
+<a class="skip" href="#content">Skip to content</a>
 <SiteNav current="home" {lang} onlanguage={(l) => (lang = l)} />
 
+<main id="content" tabindex="-1">
 {#key lang}
 <HeroSection
-  logoSrc="/snapper_logo.png"
-  logoAlt="snapper - semantic line break formatter"
+  logoSrc="/snapper_logo.webp"
+  logoAlt="Snapper, a green turtle"
   title={heroTitle}
   accentWord="diff-friendly"
   tagline={t.hero_tagline}
@@ -187,8 +189,9 @@
 </section>
 
 {/key}
+</main>
 
-<ProductFooter analyticsBadge sembr="external"
+<ProductFooter analyticsBadge badgeOrigin="" sembr="external"
   links={[{ text: tr('reader_nav'), href: '/community/' }]}
   feedbackProduct="snapper"
   feedbackLabel={tr('footer_feedback')}

@@ -218,19 +218,23 @@ impl NeuralSentenceSplitter {
     }
 
     /// Custom model path plus language/extras for the shared post-pipeline.
+    ///
+    /// The bytes are read and parsed here. `NNSplit::new` would map the file
+    /// with `mapr`, and that mapper is not called.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_path_with_extras(
         path: &std::path::Path,
         language: &str,
         extras: &[String],
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        let bytes = std::fs::read(path)?;
         let options = nnsplit::NNSplitOptions::default();
-        let inner = {
+        let model = {
             let _guard = MODEL_LOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            NNSplit::new(path, options)?
+            ParsedModel::from_bytes_with_options(&bytes, options)?
         };
         Ok(Self {
-            inner: SplitEngine::Native(Box::new(inner)),
+            inner: SplitEngine::Shared(Arc::new(model)),
             post: UnicodeSentenceSplitter::for_lang(language, extras),
         })
     }

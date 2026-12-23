@@ -1,9 +1,11 @@
-use std::path::PathBuf;
-use std::sync::mpsc;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::{AccessKind, AccessMode};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::config::ProjectConfig;
 use crate::format::Format;
@@ -13,7 +15,7 @@ use crate::{FormatConfig, format_text};
 pub fn run_watch(
     patterns: &[String],
     format_override: Option<Format>,
-    config_path: Option<&std::path::Path>,
+    config_path: Option<&Path>,
     native: bool,
     use_pandoc_flag: bool,
 ) -> Result<()> {
@@ -26,18 +28,9 @@ pub fn run_watch(
         project_config.use_pandoc.unwrap_or(false)
     };
 
-    // Resolve patterns to actual file paths
-    let files = resolve_patterns(patterns)?;
+    let files = watched_files(resolve_patterns(patterns)?);
     if files.is_empty() {
         anyhow::bail!("no files matched the given patterns");
-    }
-
-    eprintln!(
-        "Watching {} file(s) for changes (Ctrl+C to stop):",
-        files.len()
-    );
-    for f in &files {
-        eprintln!("  {}", f.display());
     }
 
     let (tx, rx) = mpsc::channel();
@@ -46,7 +39,7 @@ pub fn run_watch(
 
     // Watch each file's parent directory
     let mut watched_dirs = std::collections::HashSet::new();
-    for file in &files {
+    for file in files.values() {
         let dir = watch_dir_for(file);
         if watched_dirs.insert(dir.clone()) {
             watcher
@@ -55,80 +48,163 @@ pub fn run_watch(
         }
     }
 
-    let debounce = Duration::from_millis(200);
-    let mut last_format: std::collections::HashMap<PathBuf, Instant> =
-        std::collections::HashMap::new();
+    eprintln!(
+        "Watching {} file(s) for changes (Ctrl+C to stop):",
+        files.len()
+    );
+    let mut names: Vec<_> = files.values().collect();
+    names.sort();
+    for f in names {
+        eprintln!("  {}", f.display());
+    }
 
+    // What this process wrote last. The write is an event too, and a file that
+    // still holds it needs no second look.
+    let mut written: HashMap<PathBuf, String> = HashMap::new();
+    format_on_change(&rx, &files, |path| {
+        let last = written.get(path).map(String::as_str);
+        let output = format_text_of(path, format_override, &project_config, use_pandoc, last)?;
+        let changed = output.is_some();
+        if let Some(output) = output {
+            written.insert(path.to_path_buf(), output);
+        }
+        Ok(changed)
+    })
+}
+
+/// How long a file has to rest after its last event before it is formatted.
+const DEBOUNCE: Duration = Duration::from_millis(200);
+
+/// Format each of `files` once it has been quiet for [`DEBOUNCE`].
+///
+/// `files` maps the path an event carries to the path the user gave. Only
+/// returns when the watcher is gone, which is an error.
+fn format_on_change(
+    events: &mpsc::Receiver<notify::Result<Event>>,
+    files: &HashMap<PathBuf, PathBuf>,
+    mut format: impl FnMut(&Path) -> Result<bool>,
+) -> Result<()> {
+    let mut due: HashMap<&Path, Instant> = HashMap::new();
     loop {
-        match rx.recv() {
+        let event = match due.values().min() {
+            Some(next) => events.recv_timeout(next.saturating_duration_since(Instant::now())),
+            None => events.recv().map_err(RecvTimeoutError::from),
+        };
+        match event {
             Ok(Ok(event)) => {
-                if !matches!(event.kind, EventKind::Modify(_) | EventKind::Create(_)) {
-                    continue;
-                }
-
-                for path in &event.paths {
-                    let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
-
-                    // Check if this file is in our watch list
-                    let is_watched = files
-                        .iter()
-                        .any(|f| f.canonicalize().unwrap_or_else(|_| f.clone()) == canonical);
-                    if !is_watched {
-                        continue;
-                    }
-
-                    // Debounce
-                    let now = Instant::now();
-                    if let Some(last) = last_format.get(&canonical)
-                        && now.duration_since(*last) < debounce
-                    {
-                        continue;
-                    }
-                    last_format.insert(canonical.clone(), now);
-
-                    // Format
-                    match format_file_in_place(path, format_override, &project_config, use_pandoc) {
-                        Err(e) => eprintln!("  error formatting {}: {e}", path.display()),
-                        Ok(true) => {
-                            eprintln!("  formatted: {}", path.display());
-                        }
-                        Ok(false) => {}
-                    }
+                let at = Instant::now() + DEBOUNCE;
+                if event.need_rescan() {
+                    // Events were dropped, so any file may have changed.
+                    due.extend(files.values().map(|file| (file.as_path(), at)));
+                } else if is_save(&event.kind) {
+                    let changed = event.paths.iter().filter_map(|path| files.get(path));
+                    due.extend(changed.map(|file| (file.as_path(), at)));
                 }
             }
             Ok(Err(e)) => eprintln!("  watch error: {e}"),
-            Err(e) => {
-                eprintln!("  channel error: {e}");
-                break;
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                anyhow::bail!("the file watcher stopped; no more changes are seen");
+            }
+        }
+        let now = Instant::now();
+        let ready: Vec<&Path> = due
+            .iter()
+            .filter(|(_, at)| **at <= now)
+            .map(|(file, _)| *file)
+            .collect();
+        for file in ready {
+            due.remove(file);
+            match format(file) {
+                Ok(true) => eprintln!("  formatted: {}", file.display()),
+                Ok(false) => {}
+                Err(e) if e.is::<crate::changed::ChangedSinceRead>() => {
+                    due.insert(file, Instant::now() + DEBOUNCE);
+                }
+                Err(e) => eprintln!("  error formatting {}: {e:#}", file.display()),
             }
         }
     }
-
-    Ok(())
 }
 
-fn watch_dir_for(path: &std::path::Path) -> PathBuf {
+fn is_save(kind: &EventKind) -> bool {
+    match kind {
+        EventKind::Access(access) => *access == AccessKind::Close(AccessMode::Write),
+        EventKind::Remove(_) => false,
+        EventKind::Any | EventKind::Create(_) | EventKind::Modify(_) | EventKind::Other => true,
+    }
+}
+
+/// The files to format, by the path the watcher reports for them.
+///
+/// That path is the real directory and the name in it. Resolving the path of
+/// an event instead would make a new link next to a watched file look like
+/// that file. A link itself is left out: a formatted copy in its place is not
+/// what anyone asked for.
+fn watched_files(paths: Vec<PathBuf>) -> HashMap<PathBuf, PathBuf> {
+    let mut files = HashMap::new();
+    for path in paths {
+        let is_link = std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_symlink());
+        if is_link {
+            eprintln!(
+                "  {} is a symbolic link; name the file it points to instead",
+                path.display()
+            );
+            continue;
+        }
+        let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+        files.entry(real).or_insert(path);
+    }
+    files
+}
+
+fn watch_dir_for(path: &Path) -> PathBuf {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| std::path::Path::new("."));
+        .unwrap_or_else(|| Path::new("."));
     parent
         .canonicalize()
         .unwrap_or_else(|_| parent.to_path_buf())
 }
 
+#[cfg(test)]
 fn format_file_in_place(
-    path: &std::path::Path,
+    path: &Path,
     format_override: Option<Format>,
     project_config: &ProjectConfig,
     use_pandoc: bool,
 ) -> Result<bool> {
+    format_text_of(path, format_override, project_config, use_pandoc, None)
+        .map(|output| output.is_some())
+}
+
+/// Format `path` in place. Returns the new text when the file was written.
+///
+/// A file that still holds `last`, the text written here before, is not
+/// formatted again.
+fn format_text_of(
+    path: &Path,
+    format_override: Option<Format>,
+    project_config: &ProjectConfig,
+    use_pandoc: bool,
+    last: Option<&str>,
+) -> Result<Option<String>> {
     if project_config.file_skipped(path) {
-        return Ok(false);
+        return Ok(None);
     }
 
-    let input = std::fs::read_to_string(path)
-        .with_context(|| format!("failed to read {}", path.display()))?;
+    let input = match std::fs::read_to_string(path) {
+        Ok(input) => input,
+        // Some editors move the old file away first. The new one is an event.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(err).with_context(|| format!("failed to read {}", path.display()));
+        }
+    };
+    if last == Some(input.as_str()) {
+        return Ok(None);
+    }
 
     let format = if let Some(format) = format_override {
         format
@@ -138,12 +214,12 @@ fn format_file_in_place(
     {
         match Format::from_config_key(name) {
             Some(format) => format,
-            None => return Ok(false),
+            None => return Ok(None),
         }
     } else {
         match Format::recognized_from_path(path) {
             Some(format) => format,
-            None => return Ok(false),
+            None => return Ok(None),
         }
     };
     let format_key = format.config_key();
@@ -169,13 +245,13 @@ fn format_file_in_place(
     };
 
     let output = format_text(&input, &config)?;
-    if output != input {
-        crate::changed::replace_file(path, &output, crate::changed::HardlinkPolicy::Refuse)
-            .with_context(|| format!("failed to write {}", path.display()))?;
-        return Ok(true);
+    if output == input {
+        return Ok(None);
     }
-
-    Ok(false)
+    let refuse = crate::changed::HardlinkPolicy::Refuse;
+    crate::changed::replace_read_file(path, &input, &output, refuse)
+        .with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(Some(output))
 }
 
 /// Resolve glob patterns to file paths.
@@ -226,6 +302,73 @@ mod tests {
             err.to_string().contains("max_wdith") || err.to_string().contains("unknown field"),
             "got: {err:#}"
         );
+    }
+
+    fn event(kind: EventKind, path: &Path) -> notify::Result<Event> {
+        Ok(Event::new(kind).add_path(path.to_path_buf()))
+    }
+
+    /// Run the loop over `events`, then let the watcher go away.
+    fn formatted_files(
+        files: &[&str],
+        events: Vec<notify::Result<Event>>,
+        rest: Duration,
+    ) -> (Vec<PathBuf>, String) {
+        let files = files.iter().map(|f| (f.into(), f.into())).collect();
+        let (tx, rx) = mpsc::channel();
+        for event in events {
+            tx.send(event).unwrap();
+        }
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(rest);
+            drop(tx);
+        });
+        let mut seen = Vec::new();
+        let err = format_on_change(&rx, &files, |path| {
+            seen.push(path.to_path_buf());
+            if seen.len() == 1 {
+                let path = path.to_path_buf();
+                return Err(crate::changed::ChangedSinceRead { path }.into());
+            }
+            Ok(true)
+        })
+        .unwrap_err();
+        sender.join().unwrap();
+        (seen, err.to_string())
+    }
+
+    #[test]
+    fn a_file_that_changed_while_it_was_formatted_gets_another_turn() {
+        let write = EventKind::Modify(notify::event::ModifyKind::Any);
+        let path = Path::new("/d/a.md");
+        let (seen, err) = formatted_files(
+            &["/d/a.md"],
+            vec![event(write, path), event(write, path)],
+            DEBOUNCE * 5,
+        );
+        assert_eq!(seen, [path, path], "two events, one turn, and one more");
+        assert!(err.contains("watcher stopped"), "{err}");
+    }
+
+    #[test]
+    fn dropped_events_mean_every_file() {
+        let rescan = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        let (mut seen, _) =
+            formatted_files(&["/d/a.md", "/d/b.md"], vec![Ok(rescan)], DEBOUNCE * 5);
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen, [Path::new("/d/a.md"), Path::new("/d/b.md")]);
+    }
+
+    #[test]
+    fn a_link_next_to_a_watched_file_is_another_file() {
+        let write = EventKind::Create(notify::event::CreateKind::Any);
+        let (seen, _) = formatted_files(
+            &["/d/a.md"],
+            vec![event(write, Path::new("/d/alias.md"))],
+            DEBOUNCE * 2,
+        );
+        assert!(seen.is_empty(), "{seen:?}");
     }
 
     #[test]

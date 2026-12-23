@@ -5,7 +5,16 @@ all-features = true
 
 [advisories]
 version = 2
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2022-0053", reason = "The neural feature still links mapr 0.8.0 through tract-onnx 0.15.8, but the only call is proto_model_for_path's Mmap::map and snapper reads the ONNX bytes and uses proto_model_for_read, so this entry can go when tract-onnx stops depending on mapr." },
+    { id = "RUSTSEC-2024-0436", reason = "The neural feature compiles tract-linalg 0.15.8 with the paste macro, which has no runtime and which snapper never calls, so this entry can go when tract-linalg stops depending on paste." },
+    { id = "RUSTSEC-2026-0104", reason = "The neural feature's model download uses minreq 2.14.1 with rustls 0.21, whose verifier passes an empty revocation list and never calls BorrowedCertRevocationList::from_der or OwnedCertRevocationList::from_der, so this entry can go when that stack moves to rustls-webpki 0.103.13 or newer." },
+    { id = "RUSTSEC-2026-0217", reason = "The neural feature pulls tract-nnef 0.15.8 through tract-onnx for operator types, while read_tensor runs only on an NNEF .dat payload that snapper never loads, so this entry can go when tract-nnef is at least 0.21.16." },
+    { id = "RUSTSEC-2026-0319", reason = "The neural feature's tract-linalg 0.15.8 build script pulls liquid 0.23.2, which uses anymap2 only while compiling tract, and snapper never calls anymap2, so this entry can go when that build no longer depends on anymap2." },
+    { id = "RUSTSEC-2026-0346", reason = "The neural feature's model download uses minreq 2.14.1's built-in rustls session cache, which does not format Tls12ClientSessionValue or Tls13ClientSessionValue with Debug, so this entry can go when that stack moves to rustls 0.23.46 or newer." },
+    { id = "RUSTSEC-2026-0462", reason = "The mcp feature depends on rmcp 1.8.0 with server, transport-io, and macros, and snapper only serves stdin and stdout, so the streamable HTTP client body readers are neither enabled nor called, and this entry can go when rmcp is at least 3.9.0." },
+    { id = "RUSTSEC-2026-0543", reason = "The mcp feature pulls chrono through rmcp 1.8.0 and schemars 1.2.2 and the neural build pulls it through liquid, every release is unmaintained, and snapper never calls chrono because rmcp only formats its own clock, so this entry can go when those crates drop chrono." },
+]
 
 [licenses]
 version = 2

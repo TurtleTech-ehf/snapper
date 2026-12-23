@@ -41,14 +41,12 @@ const server = http.createServer((req, res) => {
   }
   const url = new URL(req.url || "/", `http://${host}:${port}`);
   const file = fileFor(url.pathname);
-  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-    res.end("not found");
-    return;
-  }
-  const body = fs.readFileSync(file);
-  const ext = path.extname(file);
-  res.writeHead(200, {
+  const known = file && fs.existsSync(file) && fs.statSync(file).isFile();
+  // Cloudflare Pages answers an unknown address with 404.html.
+  const shown = known ? file : path.join(root, "404.html");
+  const body = fs.readFileSync(shown);
+  const ext = path.extname(shown);
+  res.writeHead(known ? 200 : 404, {
     "Content-Type": types[ext] || "application/octet-stream",
     "Content-Length": body.length,
     "Content-Security-Policy": headerCsp,

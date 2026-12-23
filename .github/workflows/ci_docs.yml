@@ -82,6 +82,11 @@ jobs:
         working-directory: site-svelte
         run: ./node_modules/.bin/playwright install --with-deps chromium && npm run test:reader
 
+      - name: Check the pages in Chromium
+        if: steps.ui.outputs.available == 'true'
+        working-directory: site-svelte
+        run: npm run test:site
+
       - name: Build docs only
         if: steps.ui.outputs.available != 'true'
         run: |

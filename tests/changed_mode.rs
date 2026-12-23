@@ -884,3 +884,178 @@ fn nlink(path: &Path) -> u64 {
         std::os::unix::fs::MetadataExt::nlink(&meta)
     }
 }
+
+/// Two paragraphs of two sentences each. Only the second one is edited, so
+/// only the second one may be formatted.
+const TWO_PARAGRAPHS: &str = "Kept here. As it is.\n\nOne. Two.\n";
+const SECOND_EDITED: &str = "Kept here. As it is.\n\nOne. Two. Three.\n";
+const SECOND_FORMATTED: &str = "Kept here. As it is.\n\nOne.\nTwo.\nThree.\n";
+
+fn assert_ok(out: &Output) {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn deleting_a_first_line_formats_the_paragraph_that_lost_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    init_repo(root);
+    let paper = root.join("paper.md");
+    fs::write(&paper, "Kept here. As it is.\n\nGone.\nOne. Two.\n").unwrap();
+    commit_all(root, "base");
+    fs::write(&paper, TWO_PARAGRAPHS).unwrap();
+    assert_ok(&run(root, &["--in-place", "--changed", "paper.md"]));
+    assert_eq!(
+        fs::read_to_string(&paper).unwrap(),
+        "Kept here. As it is.\n\nOne.\nTwo.\n"
+    );
+}
+
+/// Git lists the file under its real directory only.
+#[cfg(unix)]
+#[test]
+fn a_path_through_a_link_is_compared_with_the_file_it_reaches() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    init_repo(root);
+    fs::create_dir_all(root.join("nested/deep")).unwrap();
+    let note = root.join("nested/note.md");
+    fs::write(&note, TWO_PARAGRAPHS).unwrap();
+    symlink_to(Path::new("nested"), &root.join("sub"));
+    symlink_to(Path::new("nested/deep"), &root.join("deep"));
+    commit_all(root, "base");
+    for path in ["sub/note.md", "deep/../note.md"] {
+        fs::write(&note, SECOND_EDITED).unwrap();
+        assert_ok(&run(root, &["--in-place", "--changed", path]));
+        assert_eq!(
+            fs::read_to_string(&note).unwrap(),
+            SECOND_FORMATTED,
+            "{path}"
+        );
+    }
+}
+
+/// A file name is any bytes but NUL and the slash.
+#[cfg(target_os = "linux")]
+#[test]
+fn any_file_name_is_found_and_compared_with_itself() {
+    use std::os::unix::ffi::OsStrExt;
+    let names: [&[u8]; 5] = [
+        b"caf\xe9.md",
+        b"docs\\note.md",
+        b"a\"b.md",
+        b"line\nbreak.md",
+        b" blank .md",
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    // The checkout itself may have an odd name too.
+    let root = &dir.path().join("work ");
+    fs::create_dir_all(root.join("docs")).unwrap();
+    init_repo(root);
+    let paths: Vec<_> = names
+        .iter()
+        .map(|name| root.join(std::ffi::OsStr::from_bytes(name)))
+        .collect();
+    // Another file that `docs\note.md` must not be mistaken for.
+    fs::write(root.join("docs/note.md"), "Other. File.\n").unwrap();
+    for path in &paths {
+        fs::write(path, TWO_PARAGRAPHS).unwrap();
+    }
+    commit_all(root, "base");
+    for path in &paths {
+        fs::write(path, SECOND_EDITED).unwrap();
+    }
+    assert_eq!(run(root, &["git-diff", "HEAD"]).status.code(), Some(1));
+    assert_ok(&run(root, &["--in-place", "--changed"]));
+    for path in &paths {
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            SECOND_FORMATTED,
+            "{path:?}"
+        );
+    }
+    let listed = run(root, &["git-diff", "HEAD"]);
+    let stdout = String::from_utf8_lossy(&listed.stdout);
+    let headers = stdout.lines().filter(|l| l.starts_with("+++ ")).count();
+    assert_eq!(headers, names.len(), "{stdout}");
+    assert!(stdout.contains(r#"+++ "b/caf\351.md""#), "{stdout}");
+}
+
+/// `diff` attributes choose what `git diff` shows to people. The line numbers
+/// have to be those of the file.
+#[cfg(unix)]
+#[test]
+fn diff_attributes_do_not_change_which_lines_are_edited() {
+    for attribute in ["-diff", "diff=spaced"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        init_repo(root);
+        assert!(
+            git(root, &["config", "diff.spaced.textconv", "sed G"])
+                .status
+                .success()
+        );
+        fs::write(root.join(".gitattributes"), format!("*.md {attribute}\n")).unwrap();
+        let note = root.join("note.md");
+        fs::write(&note, TWO_PARAGRAPHS).unwrap();
+        commit_all(root, "base");
+        fs::write(&note, SECOND_EDITED).unwrap();
+        assert_ok(&run(root, &["--in-place", "--changed", "note.md"]));
+        assert_eq!(
+            fs::read_to_string(&note).unwrap(),
+            SECOND_FORMATTED,
+            "{attribute}"
+        );
+    }
+}
+
+/// Git translates its messages. The wrapper stands in for a translation, which
+/// may not be installed.
+#[cfg(unix)]
+#[test]
+fn a_new_file_is_no_error_in_any_language() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().join("repo");
+    let bin = dir.path().join("bin");
+    fs::create_dir_all(root).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    init_repo(root);
+    fs::write(root.join("old.md"), "One.\n").unwrap();
+    commit_all(root, "base");
+    fs::write(root.join("new.md"), "Two.\n").unwrap();
+    fs::remove_file(root.join("old.md")).unwrap();
+    assert!(git(root, &["add", "-A"]).status.success());
+
+    let old = std::env::var_os("PATH").unwrap_or_default();
+    let real = std::env::split_paths(&old)
+        .map(|dir| dir.join("git"))
+        .find(|path| path.is_file())
+        .unwrap();
+    let wrapper = bin.join("git");
+    let script = format!(
+        "#!/bin/sh\n[ \"$LC_ALL\" = C ] && exec '{0}' \"$@\"\n\
+         '{0}' \"$@\" 2>/dev/null || {{ echo 'Schwerwiegend: Pfad fehlt' >&2; exit 128; }}\n",
+        real.display()
+    );
+    fs::write(&wrapper, script).unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&old)));
+    let out = snapper()
+        .current_dir(root)
+        .args(["git-diff", "HEAD"])
+        .env("PATH", path.unwrap())
+        .env_remove("LC_ALL")
+        .output()
+        .expect("failed to run snapper");
+    assert_ok(&out);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("old.md is not in the working tree"),
+        "{stderr}"
+    );
+}

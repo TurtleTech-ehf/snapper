@@ -7,6 +7,7 @@ extern "C" {
 #endif
 
 /* Parse input as `format` (e.g. "markdown", "org") into a pandoc JSON AST.
+ * Both strings must be UTF-8. Other bytes are a failure, never replaced.
  * On success returns a malloc'd UTF-8 C string owned by the caller; free with
  * snapper_pandoc_free. On failure returns NULL and, if err_out is non-NULL,
  * sets *err_out to a malloc'd error message (also freed with snapper_pandoc_free).

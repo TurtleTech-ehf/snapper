@@ -111,6 +111,7 @@ jobs:
         working-directory: editors/obsidian
         run: |
           npm install
+          npm test
           npm run build
 
   build-word:

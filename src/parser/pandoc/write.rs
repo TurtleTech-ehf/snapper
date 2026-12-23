@@ -8,10 +8,7 @@
 //!
 //! A missing CLI writer is an explicit PATH error — never a silent spawn.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
-
-use super::cli::CliError;
+use super::cli::{CliError, run_pandoc};
 
 /// Help/error contract: write still needs `pandoc` on PATH when the FFI
 /// library has no writer. Parse may already have used in-process FFI.
@@ -35,34 +32,7 @@ pub fn write_ast(json: &str, format: &str) -> Result<String, CliError> {
 /// Render `json` (a pandoc AST) as `format` via the CLI writer.
 pub fn write_via_cli(json: &str, format: &str) -> Result<String, CliError> {
     let args = pandoc_writer_args(format)?;
-    let mut child = Command::new("pandoc")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| CliError::Spawn(format!("{WRITER_NEEDS_PATH}: {e}")))?;
-
-    if let Some(ref mut stdin) = child.stdin {
-        stdin
-            .write_all(json.as_bytes())
-            .map_err(|e| CliError::Spawn(format!("write stdin: {e}")))?;
-    }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|e| CliError::Spawn(e.to_string()))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(CliError::Exit(format!(
-            "writer status {}: {stderr}",
-            output.status
-        )));
-    }
-
-    String::from_utf8(output.stdout)
-        .map_err(|e| CliError::InvalidAst(format!("writer stdout not UTF-8: {e}")))
+    run_pandoc(&args, json, WRITER_NEEDS_PATH)
 }
 
 /// Built-in writer arguments. `format` is not interpolated into a shell.

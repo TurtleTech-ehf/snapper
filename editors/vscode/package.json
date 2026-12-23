@@ -27,6 +27,16 @@
     "academic",
     "formatter"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "The extension starts the snapper program, which reads the .snapperrc.toml of the workspace."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "The snapper program needs files on disk."
+    }
+  },
   "activationEvents": [
     "onLanguage:org",
     "onLanguage:latex",
@@ -78,7 +88,7 @@
           "type": "string",
           "default": "snapper",
           "scope": "machine",
-          "description": "Machine-local path to the snapper binary. Workspace settings cannot override it."
+          "description": "Full path to the snapper binary, or a name to look up on your PATH. Workspace settings cannot override it."
         },
         "snapper.trace.server": {
           "type": "string",
@@ -103,6 +113,7 @@
   "scripts": {
     "compile": "node esbuild.config.mjs",
     "watch": "node esbuild.config.mjs --watch",
+    "test": "node --test src/*.test.mts test/*.test.mjs",
     "package": "npm run compile && vsce package --no-dependencies"
   },
   "devDependencies": {

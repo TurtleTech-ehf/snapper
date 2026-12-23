@@ -6,26 +6,37 @@
 //! A `~~~` line is not a fence. In Typst `~` is a non-breaking space, so a
 //! `#set` between two `~~~` lines still scores.
 //!
-//! A line counts only when Typst 0.15.1 would accept that construct.
-//! A syntax tree still accepts `#show: h` and `math.foo`, which the
-//! compiler rejects, so those stay plaintext. A bare show body is a name
+//! A line counts only when it has the shape of a statement Typst 0.15.1
+//! accepts. The compiler rejects `#show: h` and `math.foo`, which its syntax
+//! tree still accepts, so those stay plaintext. What stands inside a balanced
+//! code group is not checked. A bare show body is a name
 //! Typst 0.15.1 compiles there (`#show heading: strong`, not
 //! `#show heading: h`). A show-all body is a content callable
-//! (`#show: strong`) or a set rule. One code-mode scan tracks strings,
-//! line comments, nested block comments, raw spans, and a bracket stack.
-//! `(` `[` `{` each close on their own closer. A mismatched closer in
-//! code ends that statement, so a later statement can still score. A
-//! `)` or `}` inside a content block is markup, and the code bracket
-//! stays open. Delimiters and `#` count outside strings and comments.
+//! (`#show: strong`) or a set rule. `#let x` without a value compiles, but it
+//! is too close to a hashtag to count.
+//!
+//! One scan tracks strings, line comments, nested block comments, raw spans,
+//! and a stack of groups. `(` `[` `{` each close on their own closer. A
+//! mismatched closer in code ends that statement, so a later statement can
+//! still score. A content block `[...]` is markup: `)` and `}` are text, `"`
+//! is a quotation mark, `\` keeps the next character from meaning anything,
+//! `$...$` is math, where brackets need not match, and `#` goes back to code.
+//! Delimiters and `#` count outside strings and comments.
 //! An open group or an unclosed string keeps every following line inside
 //! that span, so a later `#set` under `#let x = "hello (` is not its own
 //! signal. An unclosed block comment keeps those lines as well, and the
 //! opening statement still counts when the expression in front of the
 //! comment is already complete. A finished right-hand side may use
 //! Typst's operators (`1 + 2`, `not false`). `#show notes: bring the
-//! figures.` and `#show: tonight` do not score.
+//! figures.` and `#show: tonight` do not score. Neither does an expression
+//! that is nested deeper than Typst allows.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use crate::format::Format;
+use crate::pattern::literal;
 
 /// Global element functions Typst 0.15.1 accepts as a show selector.
 ///
@@ -221,6 +232,16 @@ const MATH_SELECTORS: &[&str] = &[
     "vec",
 ];
 
+/// Modules of the standard library. `#import notes: later` is prose.
+const MODULES: &[&str] = &["calc", "emoji", "html", "math", "pdf", "std", "sym", "sys"];
+
+/// Typst 0.15.1 reports "maximum parsing depth exceeded" beyond this.
+const MAX_EXPR_DEPTH: usize = 253;
+
+/// Open groups the scan keeps apart. Typst has no such limit for `[`, but each
+/// opened fence copies the stack, and a document never comes close.
+const MAX_GROUPS: usize = 1024;
+
 /// Elements of the `pdf` module. `calc`, `html`, and `sys` export none.
 const PDF_SELECTORS: &[&str] = &["artifact", "attach"];
 
@@ -235,6 +256,8 @@ pub(crate) fn score_text(text: &str) -> Format {
         org_body: false,
         org_structure: false,
         org_headline_para: false,
+        org_citation: false,
+        title_line: false,
         star_state: StarState::Idle,
         markdown_heading: false,
         pandoc_citation: false,
@@ -286,11 +309,18 @@ struct Scorer<'a> {
     embedded_latex: bool,
     org_line: bool,
     org_body: bool,
-    /// Unambiguous Org structure: a keyword, an Org citation, a TODO headline,
-    /// or a level-2+ headline.
+    /// Unambiguous Org structure: a keyword, a TODO headline, or a level-2+
+    /// headline.
     org_structure: bool,
-    /// A single-star `* Title` line followed by a prose paragraph.
+    /// A single-star `* Title` line followed by a prose paragraph, with or
+    /// without a blank line between the two. A list of one item looks the same.
+    /// Taking it for a headline keeps the line as it is.
     org_headline_para: bool,
+    /// `[cite:@key]`. Other formats mention it too, so a heading, a LaTeX
+    /// document and a Typst statement come first.
+    org_citation: bool,
+    /// The previous line is text that an underline can turn into a title.
+    title_line: bool,
     star_state: StarState,
     markdown_heading: bool,
     pandoc_citation: bool,
@@ -359,6 +389,7 @@ struct Snap {
     org_body: bool,
     org_structure: bool,
     org_headline_para: bool,
+    org_citation: bool,
     star_state: StarState,
     markdown_heading: bool,
     pandoc_citation: bool,
@@ -411,6 +442,8 @@ impl<'a> Scorer<'a> {
         self.org_body = fence.snap.org_body;
         self.org_structure = fence.snap.org_structure;
         self.org_headline_para = fence.snap.org_headline_para;
+        self.org_citation = fence.snap.org_citation;
+        self.title_line = false;
         self.star_state = fence.snap.star_state;
         self.markdown_heading = fence.snap.markdown_heading;
         self.pandoc_citation = fence.snap.pandoc_citation;
@@ -430,6 +463,7 @@ impl<'a> Scorer<'a> {
             org_body: self.org_body,
             org_structure: self.org_structure,
             org_headline_para: self.org_headline_para,
+            org_citation: self.org_citation,
             star_state: self.star_state,
             markdown_heading: self.markdown_heading,
             pandoc_citation: self.pandoc_citation,
@@ -443,11 +477,11 @@ impl<'a> Scorer<'a> {
     }
 
     fn note_signals(&mut self, line: &str, held: Held) {
+        let after_title = std::mem::take(&mut self.title_line);
         let bytes = line.as_bytes();
         let Some(&first) = bytes.first() else {
             return;
         };
-        let underline = first == b'=' || first == b'-';
         let is_org_headline = first == b'*' && line_is_org_headline(line);
         let is_single_star_headline =
             is_org_headline && !line_is_org_todo_headline(line) && !line.starts_with("**");
@@ -503,14 +537,14 @@ impl<'a> Scorer<'a> {
         if is_unordered {
             self.saw_list = true;
         }
-        if held.bracket && held.colon && line.contains("[cite:") {
-            self.org_structure = true;
+        if held.bracket && held.at && line_has_org_citation(line) {
+            self.org_citation = true;
         }
         if held.slash {
             if line_is_document_latex(line) {
                 self.document_latex = true;
             }
-            if line.contains("\\documentclass") {
+            if line.trim_start().starts_with("\\documentclass") {
                 self.latex_class = true;
             }
             if line_is_embedded_latex(line) {
@@ -523,9 +557,11 @@ impl<'a> Scorer<'a> {
         if held.colon && (line.contains(":PROPERTIES:") || line.contains(":END:")) {
             self.org_body = true;
         }
-        if (held.dot || underline) && is_rst_line(line) {
+        let underline = matches!(first, b'=' | b'-') && is_underline(line);
+        if (held.dot && is_rst_markup(line)) || (underline && after_title) {
             self.rst = true;
         }
+        self.title_line = !underline && !is_unordered && !is_atx && !line.trim().is_empty();
     }
 
     fn note_typst(&mut self, line: &str, start: usize, end: usize, held: Held) {
@@ -547,13 +583,14 @@ impl<'a> Scorer<'a> {
         if !evidence && !markup_code_owns_next(trimmed) {
             return;
         }
+        if evidence && typst_statement(trimmed) {
+            self.typst = true;
+            self.typst_stop = true;
+            return;
+        }
         let mut scan = CodeScan::default();
         scan.feed(line);
         if !scan.owns_next() {
-            if evidence && scan.finished_span() && typst_statement(trimmed) {
-                self.typst = true;
-                self.typst_stop = true;
-            }
             return;
         }
         let comment_at = scan.comment_in_feed.map(|rel| start + rel);
@@ -660,7 +697,7 @@ impl<'a> Scorer<'a> {
             Format::Markdown
         } else if self.typst {
             Format::Typst
-        } else if self.org_headline_para {
+        } else if self.org_headline_para || self.org_citation {
             Format::Org
         } else if self.pandoc_citation {
             Format::Markdown
@@ -676,10 +713,12 @@ impl<'a> Scorer<'a> {
     }
 }
 
-/// `\documentclass` or `\begin{` names the document. A heading in the same
-/// buffer does not override it.
+/// `\documentclass` or `\begin{` at the start of a line names the document. A
+/// heading in the same buffer does not override it. In the middle of a line
+/// the command is only mentioned.
 fn line_is_document_latex(line: &str) -> bool {
-    line.contains("\\documentclass") || line.contains("\\begin{")
+    let line = line.trim_start();
+    line.starts_with("\\documentclass") || line.starts_with("\\begin{")
 }
 
 /// Commands that also show up as mentions inside Org and Markdown.
@@ -691,18 +730,46 @@ fn line_is_embedded_latex(line: &str) -> bool {
         "\\cite",
         "\\ref{",
         "\\eqref",
+        "\\begin{",
         "\\end{",
+        "\\documentclass",
     ];
     NEEDLES.iter().any(|needle| line.contains(needle))
 }
 
-/// `#+KEY:` at any indent. `#+ not a keyword` is prose.
+/// `#+KEY:`, `#+CAPTION[short]:` or `#+begin_src` at any indent.
+/// `#+ not a keyword` and `#+1 for this idea` are prose.
 fn line_is_org_keyword(line: &str) -> bool {
     let trimmed = line.trim_start_matches([' ', '\t']);
     let Some(rest) = trimmed.strip_prefix("#+") else {
         return false;
     };
-    rest.starts_with(|c: char| c.is_ascii_alphabetic())
+    let len = rest
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        .count();
+    let (name, after) = rest.split_at(len);
+    let is_block = ["begin_", "end_"].iter().any(|start| {
+        name.get(..start.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(start))
+    });
+    let after = match after.strip_prefix('[').and_then(|opt| opt.split_once(']')) {
+        Some((_, after)) => after,
+        None => after,
+    };
+    is_block || (name.starts_with(|c: char| c.is_ascii_alphabetic()) && after.starts_with(':'))
+}
+
+/// `[cite:@key]` or `[cite/style:see @key]`. `[cite:docs](https://example.com)`
+/// is a Markdown link.
+fn line_has_org_citation(line: &str) -> bool {
+    line.match_indices("[cite").any(|(at, _)| {
+        let rest = &line[at + "[cite".len()..];
+        let inner = rest.split(']').next().unwrap_or_default();
+        inner.split_once(':').is_some_and(|(style, keys)| {
+            (style.is_empty() || style.starts_with('/')) && has_citation_at(keys)
+        })
+    })
 }
 
 /// Column-0 stars, a space, then a title. `**bold**` has no space, and
@@ -817,8 +884,17 @@ fn has_citation_at(inner: &str) -> bool {
     false
 }
 
-fn is_rst_line(line: &str) -> bool {
-    line.contains(".. ") || (line.len() > 3 && line.chars().all(|c| c == '=' || c == '-'))
+/// `.. directive::`, `.. _target:`, or a comment. Two dots after a word are a
+/// pause in the text.
+fn is_rst_markup(line: &str) -> bool {
+    line.trim_start().starts_with(".. ")
+}
+
+/// A line of only `=` or `-`. Below a line of text it makes a title. On its own
+/// it is a thematic break.
+fn is_underline(line: &str) -> bool {
+    let line = line.trim_end();
+    line.len() > 3 && (line.bytes().all(|b| b == b'=') || line.bytes().all(|b| b == b'-'))
 }
 
 struct BacktickFence {
@@ -902,7 +978,7 @@ fn markup_code_owns_next(line: &str) -> bool {
     if rest.is_empty() || rest.starts_with(char::is_whitespace) {
         return false;
     }
-    if expr_prec(rest, 0, 0).is_some() {
+    if expr_prec(rest, 0, 0, 0).is_some() {
         return false;
     }
     let mut scan = CodeScan::default();
@@ -910,17 +986,43 @@ fn markup_code_owns_next(line: &str) -> bool {
     scan.group_still_open()
 }
 
-/// Code-mode scan shared by statement grouping and group matching.
+/// A group the scan is inside of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+    /// `(`
+    Paren,
+    /// `{`
+    Brace,
+    /// `[`: markup up to the `]` that matches.
+    Content,
+    /// `$`: up to the next `$`.
+    Math,
+    /// `#let`, `#set`, ... in markup: code up to the end of the line or `;`.
+    Statement,
+    /// `#if`, `#for`, `#while` in markup: code up to the end of the last block.
+    Control,
+}
+
+#[derive(Clone, Copy)]
+struct Open {
+    group: Group,
+    /// Opened by a `#` expression in markup. After its end `(`, `[` and
+    /// `.field` go on with that expression.
+    chain: bool,
+}
+
+/// Scan shared by statement grouping and group matching.
 ///
 /// Strings (with `\"` escapes), line comments, nested block comments, and
-/// raw spans hide delimiters and `#`. `(`, `[`, and `{` share one stack.
-/// Content mode, while the top is `[`, treats `(` `)` `{` `}` as markup.
-/// A closer that does not match the code opener sets `extra_close` and
-/// does not pop, which ends the statement. `feed` continues across lines.
+/// raw spans hide delimiters and `#`. A closer that does not match the code
+/// opener sets `extra_close` and does not pop, which ends the statement. A `;`
+/// outside every group ends it too. `feed` continues across lines.
 #[derive(Clone, Default)]
 struct CodeScan {
-    stack: Vec<u8>,
+    stack: Vec<Open>,
     string: bool,
+    /// The string belongs to a `#` expression in markup.
+    string_chain: bool,
     escape: bool,
     line_comment: bool,
     block_comment: usize,
@@ -928,6 +1030,12 @@ struct CodeScan {
     raw_have: usize,
     code_hash: bool,
     extra_close: bool,
+    /// More than [`MAX_GROUPS`] are open. Nothing closes them any more.
+    too_deep: bool,
+    /// A `;` ended the statement.
+    done: bool,
+    /// The byte before was the end of a `#` expression in markup.
+    chain: bool,
     /// Index in the latest `feed` where an outermost block comment opened.
     comment_in_feed: Option<usize>,
 }
@@ -937,32 +1045,25 @@ impl CodeScan {
         self.comment_in_feed = None;
         let bytes = text.as_bytes();
         let mut idx = 0;
-        while idx < bytes.len() {
+        while idx < bytes.len() && !self.done && !self.too_deep {
             idx = self.step(bytes, idx);
         }
     }
 
     /// The next line is still inside this span.
     fn owns_next(&self) -> bool {
-        if self.extra_close {
+        if self.extra_close || self.done {
             return false;
         }
-        !self.stack.is_empty() || self.string || self.block_comment > 0 || self.raw_need != 0
+        self.group_still_open() || self.block_comment > 0
     }
 
     /// Brackets, the string, or a raw span are still open. A block comment
     /// is trivia Typst accepts through the end of the file, so it does not
     /// by itself keep the statement unfinished.
     fn group_still_open(&self) -> bool {
-        !self.extra_close && (!self.stack.is_empty() || self.string || self.raw_need != 0)
-    }
-
-    fn finished_span(&self) -> bool {
         !self.extra_close
-            && self.stack.is_empty()
-            && !self.string
-            && self.block_comment == 0
-            && self.raw_need == 0
+            && (self.too_deep || !self.stack.is_empty() || self.string || self.raw_need != 0)
     }
 
     fn step(&mut self, bytes: &[u8], idx: usize) -> usize {
@@ -981,7 +1082,10 @@ impl CodeScan {
         if self.block_comment > 0 {
             return self.skip_block_comment(bytes, idx);
         }
-        self.skip_code(bytes, idx)
+        match self.stack.last().map(|open| open.group) {
+            Some(Group::Content | Group::Math) => self.step_markup(bytes, idx),
+            _ => self.step_code(bytes, idx),
+        }
     }
 
     fn skip_raw(&mut self, bytes: &[u8], mut idx: usize) -> usize {
@@ -1033,6 +1137,7 @@ impl CodeScan {
                 }
                 b'"' => {
                     self.string = false;
+                    self.chain = std::mem::take(&mut self.string_chain);
                     return idx + 1;
                 }
                 _ => idx += 1,
@@ -1043,9 +1148,11 @@ impl CodeScan {
 
     fn skip_line_comment(&mut self, bytes: &[u8], idx: usize) -> usize {
         match bytes[idx..].iter().position(|&byte| byte == b'\n') {
+            // The line break stays for `step_code`, where it can end a
+            // statement in markup.
             Some(rel) => {
                 self.line_comment = false;
-                idx + rel + 1
+                idx + rel
             }
             None => bytes.len(),
         }
@@ -1082,73 +1189,174 @@ impl CodeScan {
         idx + 1
     }
 
-    fn skip_code(&mut self, bytes: &[u8], mut idx: usize) -> usize {
-        let content = self.stack.last() == Some(&b'[');
-        while idx < bytes.len() {
-            let byte = bytes[idx];
-            let special = if content {
-                matches!(byte, b'[' | b']' | b'"' | b'`' | b'/')
-            } else {
-                matches!(
-                    byte,
-                    b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'"' | b'#' | b'`' | b'/'
-                )
-            };
-            if special {
-                return self.step_visible(bytes, idx);
-            }
-            idx += 1;
+    fn open(&mut self, group: Group, chain: bool) {
+        if self.stack.len() == MAX_GROUPS {
+            self.too_deep = true;
+        } else {
+            self.stack.push(Open { group, chain });
         }
-        idx
     }
 
-    fn step_visible(&mut self, bytes: &[u8], idx: usize) -> usize {
-        let byte = bytes[idx];
-        if byte == b'/' && bytes.get(idx + 1) == Some(&b'/') {
-            self.line_comment = true;
-            return idx + 2;
+    /// Leave the innermost group. A block of `#if` is the end of that code
+    /// unless `else` follows.
+    fn close(&mut self, rest: &[u8]) {
+        let closed = self.stack.pop();
+        self.chain = closed.is_some_and(|open| open.chain);
+        let in_control = self.stack.last().map(|open| open.group) == Some(Group::Control);
+        let is_block = closed.is_some_and(|o| matches!(o.group, Group::Brace | Group::Content));
+        if in_control && is_block && !rest.trim_ascii_start().starts_with(b"else") {
+            self.stack.pop();
         }
-        if byte == b'/' && bytes.get(idx + 1) == Some(&b'*') {
-            self.comment_in_feed = Some(idx);
-            self.block_comment = 1;
-            return idx + 2;
+    }
+
+    /// `//` or `/*` at `idx`.
+    fn comment(&mut self, bytes: &[u8], idx: usize) -> Option<usize> {
+        match bytes.get(idx..idx + 2)? {
+            b"//" => self.line_comment = true,
+            b"/*" => {
+                self.comment_in_feed = Some(idx);
+                self.block_comment = 1;
+            }
+            _ => return None,
         }
-        if byte == b'"' {
-            self.string = true;
-            return idx + 1;
+        Some(idx + 2)
+    }
+
+    fn step_code(&mut self, bytes: &[u8], mut idx: usize) -> usize {
+        while idx < bytes.len()
+            && !matches!(
+                bytes[idx],
+                b'(' | b')'
+                    | b'['
+                    | b']'
+                    | b'{'
+                    | b'}'
+                    | b'"'
+                    | b'#'
+                    | b'`'
+                    | b'/'
+                    | b'$'
+                    | b';'
+                    | b'\n'
+            )
+        {
+            idx += 1;
         }
-        if byte == b'`' {
-            return self.step_raw_open(bytes, idx);
+        let Some(&byte) = bytes.get(idx) else {
+            return idx;
+        };
+        let top = self.stack.last().map(|open| open.group);
+        let in_line = matches!(top, Some(Group::Statement | Group::Control));
+        match byte {
+            b'/' => return self.comment(bytes, idx).unwrap_or(idx + 1),
+            b'`' => return self.step_raw_open(bytes, idx),
+            b'"' => self.string = true,
+            b'#' => self.code_hash = true,
+            b'(' => self.open(Group::Paren, false),
+            b'[' => self.open(Group::Content, false),
+            b'{' => self.open(Group::Brace, false),
+            b'$' => self.open(Group::Math, false),
+            b';' if top.is_none() => self.done = true,
+            b';' | b'\n' if in_line => {
+                self.stack.pop();
+            }
+            b')' if top == Some(Group::Paren) => self.close(&bytes[idx + 1..]),
+            b'}' if top == Some(Group::Brace) => self.close(&bytes[idx + 1..]),
+            b')' | b']' | b'}' if in_line => {
+                // The closer belongs to the markup around the statement.
+                self.stack.pop();
+                return idx;
+            }
+            b')' | b']' | b'}' => self.extra_close = true,
+            _ => {}
         }
-        if self.stack.last() == Some(&b'[') {
-            match byte {
-                b'[' => self.stack.push(b'['),
-                b']' => {
-                    self.stack.pop();
+        idx + 1
+    }
+
+    fn step_markup(&mut self, bytes: &[u8], mut idx: usize) -> usize {
+        if std::mem::take(&mut self.chain) {
+            match bytes[idx] {
+                b'(' => {
+                    self.open(Group::Paren, true);
+                    return idx + 1;
+                }
+                b'[' => {
+                    self.open(Group::Content, true);
+                    return idx + 1;
+                }
+                b'.' => {
+                    if let Some(len) = ident_len_at(bytes, idx + 1) {
+                        self.chain = true;
+                        return idx + 1 + len;
+                    }
                 }
                 _ => {}
             }
-            return idx + 1;
         }
-        if byte == b'#' {
-            self.code_hash = true;
-            return idx + 1;
+        let math = self.stack.last().map(|open| open.group) == Some(Group::Math);
+        while idx < bytes.len()
+            && !matches!(
+                bytes[idx],
+                b'[' | b']' | b'"' | b'`' | b'/' | b'\\' | b'$' | b'#'
+            )
+        {
+            idx += 1;
         }
+        let Some(&byte) = bytes.get(idx) else {
+            return idx;
+        };
         match byte {
-            b'(' | b'[' | b'{' => self.stack.push(byte),
-            b')' | b']' | b'}' => {
-                let want = match byte {
-                    b')' => b'(',
-                    b']' => b'[',
-                    _ => b'{',
-                };
-                if self.stack.last() == Some(&want) {
-                    self.stack.pop();
-                } else {
-                    self.extra_close = true;
+            // The byte after it is skipped. The rest of a longer character
+            // holds none of the bytes above.
+            b'\\' => return (idx + 2).min(bytes.len()),
+            b'#' => return self.enter_code(bytes, idx + 1),
+            b'/' if is_link_start(bytes, idx) => return link_end(bytes, idx),
+            b'/' => return self.comment(bytes, idx).unwrap_or(idx + 1),
+            b'$' if math => self.close(&bytes[idx + 1..]),
+            b'$' => self.open(Group::Math, false),
+            b'"' if math => self.string = true,
+            b'`' if !math => return self.step_raw_open(bytes, idx),
+            b'[' if !math => self.open(Group::Content, false),
+            b']' if !math => self.close(&bytes[idx + 1..]),
+            _ => {}
+        }
+        idx + 1
+    }
+
+    /// What a `#` in markup starts. `idx` is behind it.
+    fn enter_code(&mut self, bytes: &[u8], mut idx: usize) -> usize {
+        while let Some(len) = ident_len_at(bytes, idx) {
+            let name = &bytes[idx..idx + len];
+            idx += len;
+            match name {
+                b"let" | b"set" | b"show" | b"import" | b"include" | b"return" => {
+                    self.open(Group::Statement, false);
+                    return idx;
+                }
+                b"if" | b"for" | b"while" => {
+                    self.open(Group::Control, false);
+                    return idx;
+                }
+                b"context" => {
+                    while matches!(bytes.get(idx), Some(b' ' | b'\t')) {
+                        idx += 1;
+                    }
+                }
+                _ => {
+                    self.chain = true;
+                    return idx;
                 }
             }
-            _ => {}
+        }
+        match bytes.get(idx) {
+            Some(b'(') => self.open(Group::Paren, true),
+            Some(b'[') => self.open(Group::Content, true),
+            Some(b'{') => self.open(Group::Brace, true),
+            Some(b'"') => {
+                self.string = true;
+                self.string_chain = true;
+            }
+            _ => return idx,
         }
         idx + 1
     }
@@ -1170,6 +1378,45 @@ impl CodeScan {
     }
 }
 
+/// [`ident_len`] in bytes that come from a `str`.
+fn ident_len_at(bytes: &[u8], idx: usize) -> Option<usize> {
+    let rest = bytes.get(idx..)?;
+    // An identifier ends at the first other ASCII character at the latest.
+    let len = rest
+        .iter()
+        .position(|b| b.is_ascii() && !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'-'))
+        .unwrap_or(rest.len());
+    ident_len(std::str::from_utf8(&rest[..len]).ok()?)
+}
+
+/// `//` at `idx` belongs to a bare link, not to a comment.
+fn is_link_start(bytes: &[u8], idx: usize) -> bool {
+    bytes[idx..].starts_with(b"//")
+        && (bytes[..idx].ends_with(b"http:") || bytes[..idx].ends_with(b"https:"))
+}
+
+/// End of a bare link at `idx`: the first character a link cannot hold, or a
+/// closer the link did not open itself.
+fn link_end(bytes: &[u8], mut idx: usize) -> usize {
+    let mut open = Vec::new();
+    while let Some(&byte) = bytes.get(idx) {
+        let goes_on = match byte {
+            b'(' | b'[' => {
+                open.push(byte);
+                true
+            }
+            b')' => open.pop() == Some(b'('),
+            b']' => open.pop() == Some(b'['),
+            _ => byte.is_ascii_alphanumeric() || b"!#$%&*+,-./:;=?@_~'".contains(&byte),
+        };
+        if !goes_on {
+            break;
+        }
+        idx += 1;
+    }
+    idx
+}
+
 /// End of the group that opens at `open_idx`.
 ///
 /// `reject_hash` is for code groups: a `#` in code rejects the group, and
@@ -1183,7 +1430,7 @@ fn group_end(text: &str, open_idx: usize, reject_hash: bool) -> Option<usize> {
             return None;
         }
         idx = scan.step(bytes, idx);
-        if scan.extra_close || (reject_hash && scan.code_hash) {
+        if scan.extra_close || scan.too_deep || (reject_hash && scan.code_hash) {
             return None;
         }
         let hidden = scan.string || scan.block_comment > 0 || scan.raw_need != 0;
@@ -1193,152 +1440,165 @@ fn group_end(text: &str, open_idx: usize, reject_hash: bool) -> Option<usize> {
     }
 }
 
-fn let_statement(rest: &str) -> bool {
-    let rest = rest.trim_start();
-    if rest.starts_with('(') {
-        let Some(end) = skip_group(rest, 0) else {
-            return false;
-        };
-        let Some(rhs) = rest[end..].trim_start().strip_prefix('=') else {
-            return false;
-        };
-        return expr_ends_statement(rhs);
-    }
-    let Some(len) = ident_len(rest) else {
-        return false;
-    };
-    let after = &rest[len..];
-    if after.starts_with('(') {
-        let Some(end) = skip_group(rest, len) else {
-            return false;
-        };
-        let Some(rhs) = rest[end..].trim_start().strip_prefix('=') else {
-            return false;
-        };
-        return expr_ends_statement(rhs);
-    }
-    let Some(rhs) = after.trim_start().strip_prefix('=') else {
-        return false;
-    };
-    expr_ends_statement(rhs)
+/// Nothing but blanks and comments up to the end, or a `;`.
+fn ends_statement(text: &str, idx: usize) -> bool {
+    let idx = skip_ws(text, idx);
+    text[idx..].is_empty() || text[idx..].starts_with(';')
 }
 
-/// The right-hand side is one expression that ends the statement.
-fn expr_ends_statement(rhs: &str) -> bool {
-    let rhs = rhs.trim();
-    !rhs.is_empty() && expr_consumes(rhs)
+fn let_statement(rest: &str) -> bool {
+    let start = skip_ws(rest, 0);
+    let end = if rest[start..].starts_with('(') {
+        skip_group(rest, start)
+    } else {
+        ident_len(&rest[start..]).and_then(|len| {
+            let end = start + len;
+            if rest[end..].starts_with('(') {
+                skip_group(rest, end)
+            } else {
+                Some(end)
+            }
+        })
+    };
+    let Some(end) = end else {
+        return false;
+    };
+    let equals = skip_ws(rest, end);
+    rest[equals..].starts_with('=') && expr_ends_statement(rest, equals + 1)
+}
+
+/// One expression that ends the statement.
+fn expr_ends_statement(text: &str, idx: usize) -> bool {
+    expr_prec(text, idx, 0, 0).is_some_and(|end| ends_statement(text, end))
 }
 
 /// `#set text(...)`. Typst 0.15.1 requires `(` immediately after the name.
 /// The argument list has to close; an unclosed `(` is not evidence.
 fn set_statement(rest: &str) -> bool {
-    set_body(rest.trim_start())
+    let Some(end) = set_end(rest, skip_ws(rest, 0)) else {
+        return false;
+    };
+    let next = skip_ws(rest, end);
+    match word_at(rest, next) {
+        Some(("if", len)) => expr_ends_statement(rest, next + len),
+        _ => ends_statement(rest, end),
+    }
 }
 
 /// `#import "path"` / `#include "path"`. A label (`#include <stdio.h>`) is not
-/// a Typst path, and the quote has to follow whitespace. After the string,
-/// import allows the end of the line, `: items`, or `as name`. Include allows
-/// only the end of the line. Trailing prose does not score.
+/// a Typst path, and neither is a C header. After the string, import allows the
+/// end of the statement, `: items`, or `as name`. Include allows only the end.
+/// Trailing prose does not score. A module of the standard library can take the
+/// place of the string when items follow.
 fn quoted_module(rest: &str) -> bool {
     module_path(rest, false)
 }
 
 fn module_path(rest: &str, include: bool) -> bool {
-    let rest = rest.trim_start();
-    let Some(end) = string_end(rest) else {
-        return false;
+    let start = skip_ws(rest, 0);
+    let Some(len) = string_end(&rest[start..]) else {
+        return !include
+            && word_at(rest, start).is_some_and(|(name, len)| {
+                let colon = skip_ws(rest, start + len);
+                MODULES.contains(&name)
+                    && rest[colon..].starts_with(':')
+                    && import_items(rest, colon + 1)
+            });
     };
-    let after = rest[end..].trim_start();
+    let end = start + len;
     if include {
-        return after.is_empty();
+        return !rest[..end].ends_with(".h\"") && ends_statement(rest, end);
     }
-    import_after_path(after)
+    import_after_path(rest, end)
 }
 
-fn import_after_path(after: &str) -> bool {
-    if after.is_empty() {
+fn import_after_path(text: &str, idx: usize) -> bool {
+    if ends_statement(text, idx) {
         return true;
     }
-    if let Some(rest) = keyword_rest(after, "as") {
-        let rest = rest.trim_start();
-        let Some(len) = ident_len(rest) else {
+    let mut idx = skip_ws(text, idx);
+    if let Some(("as", len)) = word_at(text, idx) {
+        let name = skip_ws(text, idx + len);
+        let Some(len) = ident_len(&text[name..]) else {
             return false;
         };
-        let rest = rest[len..].trim_start();
-        if rest.is_empty() {
+        if ends_statement(text, name + len) {
             return true;
         }
-        if let Some(items) = rest.strip_prefix(':') {
-            return import_items(items);
-        }
-        return false;
+        idx = skip_ws(text, name + len);
     }
-    if let Some(items) = after.strip_prefix(':') {
-        return import_items(items);
-    }
-    false
+    text[idx..].starts_with(':') && import_items(text, idx + 1)
 }
 
-fn import_items(text: &str) -> bool {
-    let text = text.trim_start();
-    if text.starts_with('(') {
-        let Some(end) = skip_group(text, 0) else {
-            return false;
-        };
-        if !text[end..].trim().is_empty() {
-            return false;
+/// `*`, or names with commas between them, which one pair of parentheses may
+/// enclose.
+fn import_items(text: &str, idx: usize) -> bool {
+    let mut idx = skip_ws(text, idx);
+    if text[idx..].starts_with('*') {
+        return ends_statement(text, idx + 1);
+    }
+    let parens = text[idx..].starts_with('(');
+    if parens {
+        idx = skip_ws(text, idx + 1);
+    }
+    let closes = |idx: usize| {
+        if parens {
+            text[idx..].starts_with(')') && ends_statement(text, idx + 1)
+        } else {
+            ends_statement(text, idx)
         }
-        let inner = text[1..end - 1].trim();
-        return inner.is_empty() || import_items(inner);
+    };
+    if parens && closes(idx) {
+        return true;
     }
-    if let Some(rest) = text.strip_prefix('*') {
-        return rest.trim().is_empty();
-    }
-    let mut rest = text;
     loop {
-        let Some(len) = ident_len(rest) else {
+        let Some(end) = import_item(text, idx) else {
             return false;
         };
-        rest = rest[len..].trim_start();
-        while let Some(stripped) = rest.strip_prefix('.') {
-            rest = stripped.trim_start();
-            let Some(len) = ident_len(rest) else {
-                return false;
-            };
-            rest = rest[len..].trim_start();
-        }
-        if let Some(renamed) = keyword_rest(rest, "as") {
-            let renamed = renamed.trim_start();
-            let Some(len) = ident_len(renamed) else {
-                return false;
-            };
-            rest = renamed[len..].trim_start();
-        }
-        if rest.is_empty() {
+        idx = skip_ws(text, end);
+        if closes(idx) {
             return true;
         }
-        if let Some(next) = rest.strip_prefix(',') {
-            rest = next.trim_start();
-            if rest.is_empty() {
-                return true;
-            }
-            continue;
+        if !text[idx..].starts_with(',') {
+            return false;
         }
-        return false;
+        idx = skip_ws(text, idx + 1);
+        if closes(idx) {
+            return true;
+        }
+    }
+}
+
+/// `name`, `name.field`, or either with `as other`.
+fn import_item(text: &str, idx: usize) -> Option<usize> {
+    let mut end = idx + ident_len(&text[idx..])?;
+    loop {
+        let next = skip_ws(text, end);
+        if text[next..].starts_with('.') {
+            let field = skip_ws(text, next + 1);
+            end = field + ident_len(&text[field..])?;
+        } else if let Some(("as", len)) = word_at(text, next) {
+            let name = skip_ws(text, next + len);
+            return Some(name + ident_len(&text[name..])?);
+        } else {
+            return Some(end);
+        }
     }
 }
 
 /// `#context counter(page)` or `#context text.lang`, not `#context opens`.
+/// Markup may follow on the same line.
 fn context_expr(rest: &str) -> bool {
-    let rest = rest.trim_start();
-    if rest.starts_with(['(', '[', '{']) {
-        return true;
-    }
-    let Some(len) = ident_len(rest) else {
-        return false;
+    let start = skip_ws(rest, 0);
+    let Some(end) = expr_prec(rest, start, 0, 0) else {
+        // `#context text.lang and more`: the text goes on as markup.
+        return primary(rest, start, 0).is_some_and(|end| is_more_than_a_name(&rest[start..end]));
     };
-    let after = rest[len..].trim_start();
-    after.starts_with('(') || after.starts_with('.')
+    is_more_than_a_name(&rest[start..end])
+}
+
+fn is_more_than_a_name(expr: &str) -> bool {
+    ident_len(expr) != Some(expr.len())
 }
 
 /// `#show: body` or `#show <selector>: body`.
@@ -1369,21 +1629,17 @@ fn show_rule(rest: &str) -> bool {
 }
 
 fn show_body(body: &str, show_all: bool) -> bool {
-    let body = body.trim();
-    if body.is_empty() {
-        return false;
-    }
-    if is_bare_ident(body) {
-        let Some(len) = ident_len(body) else {
-            return false;
+    let start = skip_ws(body, 0);
+    if let Some((name, len)) = word_at(body, start)
+        && ends_statement(body, start + len)
+    {
+        return if show_all {
+            is_show_all(name)
+        } else {
+            name == "none" || is_selector_body(name)
         };
-        let name = &body[..len];
-        if show_all {
-            return is_show_all(name);
-        }
-        return is_selector_body(name);
     }
-    expr_consumes(body)
+    expr_ends_statement(body, start)
 }
 
 fn is_global_selector(name: &str) -> bool {
@@ -1407,38 +1663,29 @@ fn module_selector(module: &str, elem: &str) -> bool {
     list.binary_search(&elem).is_ok()
 }
 
-fn is_bare_ident(text: &str) -> bool {
-    ident_len(text).is_some_and(|len| text[len..].trim().is_empty())
-}
-
-/// `true` when `text` is one expression that reaches the end of the line.
-///
-/// Binary and unary operators follow Typst 0.15.1 precedence: `* /`, then
-/// `+ -`, then comparisons, `in`, and `not in`, then `and`, then `or`.
-/// `not`, `+`, and `-` are unary. A trailing word with no operator stays
-/// outside the expression.
-fn expr_consumes(text: &str) -> bool {
-    let text = text.trim();
-    let Some(end) = expr_prec(text, 0, 0) else {
-        return false;
-    };
-    skip_ws(text, end) == text.len()
-}
-
 struct CodeOp {
     end: usize,
     prec: u8,
 }
 
-fn expr_prec(text: &str, idx: usize, min_prec: u8) -> Option<usize> {
+/// End of the expression at `idx`.
+///
+/// Binary and unary operators follow Typst 0.15.1 precedence: `* /`, then
+/// `+ -`, then comparisons, `in`, and `not in`, then `and`, then `or`.
+/// `not`, `+`, and `-` are unary. A trailing word with no operator stays
+/// outside the expression. `depth` counts the expressions around this one.
+fn expr_prec(text: &str, idx: usize, min_prec: u8, depth: usize) -> Option<usize> {
+    if depth > MAX_EXPR_DEPTH {
+        return None;
+    }
     let start = skip_ws(text, idx);
     if start >= text.len() {
         return None;
     }
     let mut idx = if let Some(op) = unary_op(text, start) {
-        expr_prec(text, op.end, op.prec)?
+        expr_prec(text, op.end, op.prec, depth + 1)?
     } else {
-        primary(text, start)?
+        primary(text, start, depth)?
     };
     loop {
         let next = skip_ws(text, idx);
@@ -1448,15 +1695,20 @@ fn expr_prec(text: &str, idx: usize, min_prec: u8) -> Option<usize> {
         if op.prec < min_prec {
             return Some(idx);
         }
-        idx = expr_prec(text, op.end, op.prec + 1)?;
+        idx = expr_prec(text, op.end, op.prec + 1, depth + 1)?;
     }
 }
 
 fn unary_op(text: &str, idx: usize) -> Option<CodeOp> {
     let rest = text.get(idx..)?;
-    if rest.starts_with('+') || rest.starts_with('-') {
+    // U+2212 is the minus sign. Typst reads it like a hyphen.
+    if let Some(sign) = rest
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '+' | '-' | '\u{2212}'))
+    {
         return Some(CodeOp {
-            end: idx + 1,
+            end: idx + sign.len_utf8(),
             prec: 7,
         });
     }
@@ -1479,6 +1731,7 @@ fn binary_op(text: &str, idx: usize) -> Option<CodeOp> {
         (">=", 4),
         ("+", 5),
         ("-", 5),
+        ("\u{2212}", 5),
         ("*", 6),
         ("/", 6),
         ("<", 4),
@@ -1521,66 +1774,137 @@ fn word_at(text: &str, idx: usize) -> Option<(&str, usize)> {
     Some((&rest[..len], len))
 }
 
-fn primary(text: &str, idx: usize) -> Option<usize> {
+/// End of an operand: a literal, a name, a group, or a keyword expression, and
+/// the calls and fields behind it.
+fn primary(text: &str, idx: usize, depth: usize) -> Option<usize> {
     let idx = skip_ws(text, idx);
-    if idx >= text.len() {
-        return None;
-    }
-    let rest = &text[idx..];
+    let rest = text.get(idx..)?;
     if let Some(end) = numeric_end(rest) {
         return Some(idx + end);
     }
-    if rest.starts_with('[') {
-        return skip_group(text, idx);
-    }
-    if rest.starts_with('(') || rest.starts_with('{') {
-        let end = code_group_end(text, idx)?;
-        if rest.starts_with('(') {
-            let after = skip_ws(text, end);
-            if text[after..].starts_with("=>") {
-                return expr_prec(text, after + 2, 0);
+    let mut end = match rest.as_bytes().first()? {
+        b'[' => skip_group(text, idx)?,
+        b'{' => code_group_end(text, idx)?,
+        b'$' => math_end(text, idx)?,
+        b'(' => {
+            let end = code_group_end(text, idx)?;
+            if let Some(body) = arrow(text, end) {
+                return expr_prec(text, body, 0, depth + 1);
             }
+            end
         }
-        return Some(end);
-    }
-    if rest.starts_with('"') {
-        return string_end(rest).map(|end| idx + end);
-    }
-    if let Some((word, len)) = word_at(text, idx)
-        && word == "set"
-    {
-        return set_end(text, skip_ws(text, idx + len));
-    }
-    let (name, len) = word_at(text, idx)?;
-    if is_operator_keyword(name) {
-        return None;
-    }
-    if is_literal_keyword(name) {
-        return Some(idx + len);
-    }
-    let mut end = idx + len;
-    let mut extended = false;
+        b'"' => idx + string_end(rest)?,
+        b'<' => idx + label_end(rest)?,
+        b'`' => raw_end(text, idx)?,
+        _ => {
+            let (name, len) = word_at(text, idx)?;
+            let end = idx + len;
+            match name {
+                "set" => return set_end(text, skip_ws(text, end)),
+                "context" => return expr_prec(text, end, 0, depth + 1),
+                "include" => {
+                    let path = skip_ws(text, end);
+                    return string_end(&text[path..]).map(|len| path + len);
+                }
+                "if" => return if_end(text, end, depth),
+                "while" => {
+                    let condition = expr_prec(text, end, 0, depth + 1)?;
+                    return block_end(text, condition);
+                }
+                "for" => return for_end(text, end, depth),
+                _ if is_operator_keyword(name) => return None,
+                _ => {}
+            }
+            if let Some(body) = arrow(text, end) {
+                return expr_prec(text, body, 0, depth + 1);
+            }
+            if is_literal_keyword(name) {
+                return Some(end);
+            }
+            end
+        }
+    };
     loop {
         if text[end..].starts_with('(') {
             end = code_group_end(text, end)?;
-            extended = true;
+            continue;
+        }
+        if text[end..].starts_with('[') {
+            end = skip_group(text, end)?;
             continue;
         }
         let dot = skip_ws(text, end);
-        if text[dot..].starts_with('.') {
+        if text[dot..].starts_with('.') && !text[dot..].starts_with("..") {
             let after = skip_ws(text, dot + 1);
-            let field = ident_len(text.get(after..)?)?;
-            end = after + field;
-            extended = true;
+            end = after + ident_len(text.get(after..)?)?;
             continue;
         }
-        break;
+        return Some(end);
     }
-    if !extended {
-        let after = skip_ws(text, end);
-        if text[after..].starts_with("=>") {
-            return expr_prec(text, after + 2, 0);
+}
+
+/// Start of the body when `=>` follows `end`.
+fn arrow(text: &str, end: usize) -> Option<usize> {
+    let after = skip_ws(text, end);
+    text[after..].starts_with("=>").then_some(after + 2)
+}
+
+/// `{...}` or `[...]` after a condition.
+fn block_end(text: &str, idx: usize) -> Option<usize> {
+    let idx = skip_ws(text, idx);
+    match text.as_bytes().get(idx)? {
+        b'{' => code_group_end(text, idx),
+        b'[' => skip_group(text, idx),
+        _ => None,
+    }
+}
+
+/// `idx` is behind `if`.
+fn if_end(text: &str, mut idx: usize, depth: usize) -> Option<usize> {
+    loop {
+        idx = block_end(text, expr_prec(text, idx, 0, depth + 1)?)?;
+        let next = skip_ws(text, idx);
+        let Some(("else", len)) = word_at(text, next) else {
+            return Some(idx);
+        };
+        let after = skip_ws(text, next + len);
+        match word_at(text, after) {
+            Some(("if", len)) => idx = after + len,
+            _ => return block_end(text, after),
         }
+    }
+}
+
+/// `idx` is behind `for`.
+fn for_end(text: &str, idx: usize, depth: usize) -> Option<usize> {
+    let pattern = skip_ws(text, idx);
+    let end = if text[pattern..].starts_with('(') {
+        code_group_end(text, pattern)?
+    } else {
+        pattern + ident_len(&text[pattern..])?
+    };
+    let next = skip_ws(text, end);
+    let ("in", len) = word_at(text, next)? else {
+        return None;
+    };
+    block_end(text, expr_prec(text, next + len, 0, depth + 1)?)
+}
+
+/// End of `$...$` at `idx`.
+fn math_end(text: &str, idx: usize) -> Option<usize> {
+    group_end(text, idx, false)
+}
+
+/// End of the raw text at `idx`.
+fn raw_end(text: &str, idx: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut scan = CodeScan::default();
+    let mut end = scan.step_raw_open(bytes, idx);
+    while scan.raw_need != 0 {
+        if end >= bytes.len() {
+            return None;
+        }
+        end = scan.skip_raw(bytes, end);
     }
     Some(end)
 }
@@ -1610,11 +1934,6 @@ fn is_operator_keyword(name: &str) -> bool {
             | "include"
             | "as"
     )
-}
-
-fn set_body(rest: &str) -> bool {
-    let rest = rest.trim_start();
-    set_end(rest, 0).is_some_and(|end| skip_ws(rest, end) == rest.len())
 }
 
 fn set_end(text: &str, idx: usize) -> Option<usize> {
@@ -1655,6 +1974,11 @@ fn parse_selector(text: &str) -> Option<(usize, Option<&str>)> {
             None
         };
         return Some((end, bare));
+    }
+    if name == "regex" || name == "selector" {
+        let end = skip_group(text, len)?;
+        let (end, _) = extend_chain(text, end)?;
+        return Some((end, None));
     }
     if name == "math" || name == "pdf" {
         let end = module_element(text, len)?;
@@ -1744,12 +2068,14 @@ fn string_end(text: &str) -> Option<usize> {
     if bytes.first() != Some(&b'"') {
         return None;
     }
-    let mut scan = CodeScan::default();
-    let mut idx = 0;
-    while idx < bytes.len() && (idx == 0 || scan.string) {
-        idx = scan.step(bytes, idx);
+    let mut idx = 1;
+    loop {
+        match bytes.get(idx)? {
+            b'"' => return Some(idx + 1),
+            b'\\' => idx += 2,
+            _ => idx += 1,
+        }
     }
-    if scan.string { None } else { Some(idx) }
 }
 
 /// End of a code group. A `#` in code is rejected; a `#` inside a content
@@ -1775,6 +2101,9 @@ fn numeric_end(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
         return None;
+    }
+    if let Some(end) = radix_number_end(bytes) {
+        return Some(end);
     }
     let mut idx = if bytes[0].is_ascii_digit() {
         let mut idx = 1;
@@ -1826,6 +2155,19 @@ fn numeric_end(text: &str) -> Option<usize> {
     Some(idx)
 }
 
+/// `0xff`, `0o17` or `0b101`.
+fn radix_number_end(bytes: &[u8]) -> Option<usize> {
+    let is_digit: fn(&u8) -> bool = match bytes.get(..2)? {
+        b"0x" => u8::is_ascii_hexdigit,
+        b"0o" => |b| matches!(b, b'0'..=b'7'),
+        b"0b" => |b| matches!(b, b'0' | b'1'),
+        _ => return None,
+    };
+    let digits = bytes[2..].iter().take_while(|b| is_digit(b)).count();
+    let next = bytes.get(2 + digits);
+    (digits > 0 && !next.is_some_and(u8::is_ascii_alphanumeric)).then_some(2 + digits)
+}
+
 fn unit_len(text: &str) -> Option<usize> {
     const UNITS: &[&str] = &["pt", "mm", "cm", "in", "deg", "rad", "em", "fr", "%"];
     for unit in UNITS {
@@ -1849,11 +2191,7 @@ fn skip_ws(text: &str, idx: usize) -> usize {
     let mut i = idx;
     while i < bytes.len() {
         if scan.line_comment || scan.block_comment > 0 {
-            let next = scan.step(bytes, i);
-            if next == i {
-                break;
-            }
-            i = next;
+            i = scan.step(bytes, i);
             continue;
         }
         let Some(ch) = text[i..].chars().next() else {
@@ -1872,33 +2210,35 @@ fn skip_ws(text: &str, idx: usize) -> usize {
     i
 }
 
-/// Length of a Typst identifier. A hyphen is part of the name when a
-/// letter, digit, or underscore follows it, as in `script-size`.
+/// Length of a Typst identifier. A hyphen after the first character is part of
+/// the name, as in `script-size`.
 fn ident_len(text: &str) -> Option<usize> {
-    let mut chars = text.chars();
-    let first = chars.next()?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
+    let first = text.chars().next()?;
+    if !is_id_start(first) {
         return None;
     }
-    let mut len = first.len_utf8();
-    while let Some(ch) = text[len..].chars().next() {
-        if ch.is_ascii_alphanumeric() || ch == '_' {
-            len += ch.len_utf8();
-            continue;
-        }
-        if ch == '-' {
-            let after = &text[len + ch.len_utf8()..];
-            let Some(next) = after.chars().next() else {
-                break;
-            };
-            if next.is_ascii_alphanumeric() || next == '_' {
-                len += ch.len_utf8() + next.len_utf8();
-                continue;
-            }
-        }
-        break;
-    }
-    Some(len)
+    let end = text
+        .char_indices()
+        .skip(1)
+        .find(|(_, c)| !is_id_continue(*c))
+        .map_or(text.len(), |(at, _)| at);
+    Some(end)
+}
+
+fn is_id_start(c: char) -> bool {
+    static XID_START: LazyLock<Regex> = LazyLock::new(|| literal(r"^\p{XID_Start}$"));
+    c.is_ascii_alphabetic() || c == '_' || (!c.is_ascii() && matches_char(&XID_START, c))
+}
+
+fn is_id_continue(c: char) -> bool {
+    static XID_CONTINUE: LazyLock<Regex> = LazyLock::new(|| literal(r"^\p{XID_Continue}$"));
+    c.is_ascii_alphanumeric()
+        || matches!(c, '_' | '-')
+        || (!c.is_ascii() && matches_char(&XID_CONTINUE, c))
+}
+
+fn matches_char(class: &Regex, c: char) -> bool {
+    class.is_match(c.encode_utf8(&mut [0; 4]))
 }
 
 #[cfg(test)]
@@ -2550,6 +2890,120 @@ See the sample. Next sentence.
             "* Dr. Smith showed the bound, e.g. for smooth data. Next sentence.\n* Another item stays. Fused too.\n",
             Format::Markdown,
         );
+    }
+
+    /// Each of these asked for one more call, or one more look at the same
+    /// text, for every character.
+    #[test]
+    fn hostile_nesting_neither_overflows_nor_stalls() {
+        let deep = 200_000;
+        let started = std::time::Instant::now();
+        for text in [
+            format!("#let x = {}1\n", "+".repeat(deep)),
+            format!("#{}1\n", "+".repeat(deep)),
+            format!("#let x = {}1\n", "not ".repeat(deep)),
+            format!("#let x = {}1\n", "a => ".repeat(deep)),
+            format!("#let x = {}a {{}}\n", "if ".repeat(deep)),
+            format!("#let x = {}\n", "(".repeat(deep)),
+            format!("#let x = {}{}\n", "[".repeat(deep), "]".repeat(deep)),
+            format!("#import \"a\": {}x{}\n", "(".repeat(deep), ")".repeat(deep)),
+            format!(
+                "#let x = {}\n{}",
+                "(".repeat(deep),
+                "```\n```\n".repeat(deep)
+            ),
+        ] {
+            assert_text(&text, Format::Plaintext);
+        }
+        assert!(
+            started.elapsed().as_secs_f64() < 20.0,
+            "took {:?}",
+            started.elapsed()
+        );
+        assert_text(&format!("#let x = {}1\n", "+".repeat(250)), Format::Typst);
+        assert_text(
+            &format!("#let x = {}1\n", "+".repeat(254)),
+            Format::Plaintext,
+        );
+    }
+
+    #[test]
+    fn a_mention_of_an_org_citation_does_not_make_the_text_org() {
+        for (text, format) in [
+            (
+                "# Title\n\nSee [cite:docs](https://example.com).\n",
+                Format::Markdown,
+            ),
+            ("See [cite:docs](https://example.com).\n", Format::Plaintext),
+            ("# Title\n\nOrg writes [cite:@key].\n", Format::Markdown),
+            (
+                "\\begin{document}\nOrg writes [cite:@key].\n",
+                Format::Latex,
+            ),
+            (
+                "#set text(size: 12pt)\n// Org uses [cite:@key]\n",
+                Format::Typst,
+            ),
+            ("It was shown before [cite:@smith2020].\n", Format::Org),
+            ("It was shown [cite/t:see @smith2020 p. 3].\n", Format::Org),
+            (
+                "It was shown [cite:@smith2020] by \\cite{x}.\n",
+                Format::Org,
+            ),
+        ] {
+            assert_text(text, format);
+        }
+    }
+
+    #[test]
+    fn two_dots_or_a_rule_do_not_make_the_text_rst() {
+        for (text, format) in [
+            ("Wait.. what next.\n", Format::Plaintext),
+            ("- item.. more\n", Format::Markdown),
+            ("One.\n\n----\n\nTwo.\n", Format::Plaintext),
+            ("----\n", Format::Plaintext),
+            ("- item\n\n----\n\n- item\n", Format::Markdown),
+            ("- item\n----\n", Format::Markdown),
+            (".. note:: Text.\n", Format::Rst),
+            ("   .. _target:\n", Format::Rst),
+            ("====\nName\n====\n\nText.\n", Format::Rst),
+            ("Name\n----\n", Format::Rst),
+        ] {
+            assert_text(text, format);
+        }
+    }
+
+    #[test]
+    fn a_command_in_the_middle_of_a_line_is_only_mentioned() {
+        for (text, format) in [
+            (
+                "# Notes\n\nStart with `\\documentclass{article}` here.\n",
+                Format::Markdown,
+            ),
+            (
+                "# Notes\n\nClose every `\\begin{align}`.\n",
+                Format::Markdown,
+            ),
+            ("  \\documentclass{article}\n# Title\n", Format::Latex),
+            ("So \\begin{math}x\\end{math} holds.\n", Format::Latex),
+            ("#+1 for this idea. Next.\n", Format::Plaintext),
+            ("#+begin_src sh\nls\n#+END_SRC\n", Format::Org),
+            ("#+CAPTION[short]: A long one.\n", Format::Org),
+            ("#+title: Notes\n", Format::Org),
+        ] {
+            assert_text(text, format);
+        }
+    }
+
+    /// Most org files have a blank line below a headline. One star line above a
+    /// paragraph is no list then.
+    #[test]
+    fn a_headline_may_have_a_blank_line_below_it() {
+        assert_text(
+            "* Methods\n\nThe mesh is fine.\n\n* Results\n\nIt holds.\n",
+            Format::Org,
+        );
+        assert_text("* one\n\n* two\n\nA paragraph.\n", Format::Markdown);
     }
 
     #[test]

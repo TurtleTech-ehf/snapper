@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -23,6 +24,18 @@ pub struct SnapperLsp {
 /// replaced as a whole.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Run `work` on the text of one request. A panic in it is `None`.
+///
+/// The requests of all documents share one task. A panic that gets through
+/// ends the server, and with it formatting for every open file.
+fn guarded<T>(work: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(AssertUnwindSafe(work)).ok()
+}
+
+fn format_guarded(text: &str, config: &FormatConfig) -> Option<String> {
+    guarded(|| format_text(text, config).ok()).flatten()
 }
 
 impl SnapperLsp {
@@ -86,22 +99,26 @@ impl SnapperLsp {
         if self.path_is_ignored(uri) {
             return None;
         }
-        let docs = lock(&self.documents);
-        let (text, format) = docs.get(uri)?;
-        let config = self.make_config(*format, uri);
-        let formatted = format_text(text, &config).ok()?;
-        whole_document_edit(text, formatted)
+        let (text, format) = self.document(uri)?;
+        let config = self.make_config(format, uri);
+        let formatted = format_guarded(&text, &config)?;
+        whole_document_edit(&text, formatted)
+    }
+
+    /// A copy of the open document. No lock is held while it is formatted, so
+    /// a long file does not hold up the other requests.
+    fn document(&self, uri: &Url) -> Option<(String, Format)> {
+        lock(&self.documents).get(uri).cloned()
     }
 
     fn compute_diagnostics(&self, uri: &Url) -> Vec<Diagnostic> {
         if self.path_is_ignored(uri) {
             return vec![];
         }
-        let docs = lock(&self.documents);
-        let Some((text, format)) = docs.get(uri) else {
+        let Some((text, format)) = self.document(uri) else {
             return vec![];
         };
-        let config = self.make_config(*format, uri);
+        let config = self.make_config(format, uri);
         let Ok(splitter) = build_splitter(&config) else {
             return vec![];
         };
@@ -115,7 +132,11 @@ impl SnapperLsp {
         };
 
         let source_lines: Vec<&str> = text.lines().collect();
-        collect_diagnostics(text, *format, splitter.as_ref(), threshold, Some(&config))
+        let found = guarded(|| {
+            collect_diagnostics(&text, format, splitter.as_ref(), threshold, Some(&config))
+        });
+        found
+            .unwrap_or_default()
             .into_iter()
             .map(|d| {
                 let line = d.line.saturating_sub(1) as u32;
@@ -293,21 +314,17 @@ impl LanguageServer for SnapperLsp {
         }
         let range = params.range;
 
-        let docs = lock(&self.documents);
-        let Some((text, format)) = docs.get(uri) else {
+        let Some((text, format)) = self.document(uri) else {
             return Ok(None);
         };
 
-        let config = self.make_config(*format, uri);
+        let config = self.make_config(format, uri);
         // A range that already covers the whole buffer, final break
         // included, is the same edit as format document. Slicing through
         // `lines` drops that break and the replacement can put it back.
-        if range_covers_document(text, range) {
-            let formatted = match format_text(text, &config) {
-                Ok(formatted) => formatted,
-                Err(_) => return Ok(None),
-            };
-            return Ok(whole_document_edit(text, formatted));
+        if range_covers_document(&text, range) {
+            return Ok(format_guarded(&text, &config)
+                .and_then(|formatted| whole_document_edit(&text, formatted)));
         }
 
         // The end position is exclusive. A range that stops at column 0
@@ -320,7 +337,7 @@ impl LanguageServer for SnapperLsp {
             end_line -= 1;
         }
 
-        Ok(format_line_slice(text, start_line, end_line, &config).map(|edit| vec![edit]))
+        Ok(format_line_slice(&text, start_line, end_line, &config).map(|edit| vec![edit]))
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
@@ -356,8 +373,7 @@ impl LanguageServer for SnapperLsp {
             .filter(|d| d.source.as_deref() == Some("snapper"))
             .collect();
 
-        let docs = lock(&self.documents);
-        let Some((text, format)) = docs.get(uri) else {
+        let Some((text, format)) = self.document(uri) else {
             return Ok(if actions.is_empty() {
                 None
             } else {
@@ -365,11 +381,11 @@ impl LanguageServer for SnapperLsp {
             });
         };
 
-        let config = self.make_config(*format, uri);
+        let config = self.make_config(format, uri);
 
         for diag in &snapper_diags {
             let Some(edit) = format_line_slice(
-                text,
+                &text,
                 diag.range.start.line as usize,
                 diag.range.end.line as usize,
                 &config,
@@ -402,12 +418,12 @@ impl LanguageServer for SnapperLsp {
 
     async fn code_lens(&self, params: CodeLensParams) -> Result<Option<Vec<CodeLens>>> {
         let uri = &params.text_document.uri;
-        let docs = lock(&self.documents);
-        let Some((_, format)) = docs.get(uri) else {
+        let format = lock(&self.documents).get(uri).map(|(_, format)| *format);
+        let Some(format) = format else {
             return Ok(None);
         };
 
-        let config = self.make_config(*format, uri);
+        let config = self.make_config(format, uri);
         let width_display = if config.max_width == 0 {
             "unlimited".to_string()
         } else {
@@ -479,17 +495,16 @@ impl LanguageServer for SnapperLsp {
         }
         let pos = params.text_document_position_params.position;
 
-        let docs = lock(&self.documents);
-        let Some((text, format)) = docs.get(uri) else {
+        let Some((text, format)) = self.document(uri) else {
             return Ok(None);
         };
 
-        let line = split_lines_with_endings(text)
+        let line = split_lines_with_endings(&text)
             .get(pos.line as usize)
             .map(|(line, _)| *line)
             .unwrap_or("");
-        let config = self.make_config(*format, uri);
-        let formatted = format_text(line, &config).unwrap_or_default();
+        let config = self.make_config(format, uri);
+        let formatted = format_guarded(line, &config).unwrap_or_default();
 
         // Show hover preview only if the line actually needs formatting
         if formatted.trim() != line.trim() && formatted.lines().count() > 1 {
@@ -620,7 +635,7 @@ fn format_line_slice(
         .collect::<Vec<_>>()
         .join("\n");
 
-    let formatted = format_text(&range_text, config).ok()?;
+    let formatted = format_guarded(&range_text, config)?;
     if formatted == range_text {
         return None;
     }
@@ -1889,6 +1904,66 @@ mod tests {
         assert_eq!(reproduced, "One.\nTwo.\n");
         assert_eq!(reproduced_again, "One.\nTwo.\n");
         assert_eq!(trailing_newlines(&reproduced_again), 1);
+    }
+
+    /// One panic with a lock held must not be the end of all later requests.
+    #[tokio::test]
+    async fn a_panic_does_not_stop_later_requests() {
+        fn poison<T: Send>(mutex: &std::sync::Mutex<T>) {
+            std::thread::scope(|scope| {
+                let holder = scope.spawn(|| {
+                    let _held = mutex.lock();
+                    panic!("a request that went wrong");
+                });
+                assert!(holder.join().is_err());
+            });
+            assert!(mutex.is_poisoned());
+        }
+        let (service, _socket) = LspService::new(SnapperLsp::new);
+        let server = service.inner();
+        poison(&server.documents);
+        poison(&server.project_config);
+        poison(&server.root_path);
+
+        let uri = Url::parse("file:///tmp/note.md").expect("uri");
+        let document = TextDocumentIdentifier::new(uri.clone());
+        server.reload_config();
+        server
+            .did_open(DidOpenTextDocumentParams {
+                text_document: TextDocumentItem::new(
+                    uri.clone(),
+                    "markdown".into(),
+                    1,
+                    "One. Two.\n".into(),
+                ),
+            })
+            .await;
+        assert_eq!(server.compute_diagnostics(&uri).len(), 1);
+        let edits = server
+            .formatting(DocumentFormattingParams {
+                text_document: document.clone(),
+                options: FormattingOptions::default(),
+                work_done_progress_params: WorkDoneProgressParams::default(),
+            })
+            .await
+            .expect("formatting")
+            .expect("one edit");
+        assert_eq!(edits[0].new_text, "One.\nTwo.\n");
+        server
+            .did_close(DidCloseTextDocumentParams {
+                text_document: document,
+            })
+            .await;
+        assert!(server.format_document(&uri).is_none());
+    }
+
+    #[test]
+    fn a_panic_in_the_formatter_costs_one_answer() {
+        assert_eq!(
+            guarded(|| -> u8 { panic!("a parser that went wrong") }),
+            None
+        );
+        assert_eq!(guarded(|| 1), Some(1));
     }
 
     #[tokio::test]

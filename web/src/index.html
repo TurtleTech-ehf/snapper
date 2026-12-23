@@ -7,23 +7,24 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="__CSP__">
   <meta name="description" content="In-browser semantic line break formatter for Markdown, LaTeX, Org-mode, reStructuredText, Typst, AsciiDoc, and plaintext. Everything stays in your browser.">
-  <title>Snapper — Semantic Line Breaks</title>
+  <title>Snapper | Semantic line breaks in your browser</title>
   <link rel="canonical" href="https://app.snapper.turtletech.us/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Snapper">
   <meta property="og:url" content="https://app.snapper.turtletech.us/">
-  <meta property="og:title" content="Snapper — Semantic Line Breaks">
+  <meta property="og:title" content="Snapper | Semantic line breaks in your browser">
   <meta property="og:description" content="In-browser semantic line break formatter for Markdown, LaTeX, Org-mode, reStructuredText, Typst, AsciiDoc, and plaintext. Everything stays in your browser.">
   <meta property="og:image" content="https://app.snapper.turtletech.us/og-card.png">
+  <meta property="og:image:alt" content="Snapper, a semantic line break formatter. Clean git diffs for prose.">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Snapper — Semantic Line Breaks">
+  <meta name="twitter:title" content="Snapper | Semantic line breaks in your browser">
   <meta name="twitter:description" content="In-browser semantic line break formatter for Markdown, LaTeX, Org-mode, reStructuredText, Typst, AsciiDoc, and plaintext. Everything stays in your browser.">
   <meta name="twitter:image" content="https://app.snapper.turtletech.us/og-card.png">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="snapper_logo.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="app.css">
   <script type="application/ld+json">
     {
@@ -34,6 +35,8 @@
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Any",
       "description": "In-browser semantic line break formatter for Markdown, LaTeX, Org-mode, reStructuredText, Typst, AsciiDoc, and plaintext. Everything stays in your browser.",
+      "browserRequirements": "Requires JavaScript and WebAssembly",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
       "image": "https://app.snapper.turtletech.us/og-card.png",
       "isPartOf": {
         "@type": "WebSite",
@@ -169,15 +172,15 @@
           <div class="pane-head-right">
             <span class="pane-meta" id="output-stats">0 lines</span>
             <div class="view-tabs" role="tablist" aria-label="Output view">
-              <button type="button" class="view-tab active" role="tab" aria-selected="true" data-view="text">Text</button>
-              <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="sentences">Sentences</button>
-              <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="diff">Diff</button>
+              <button type="button" class="view-tab active" role="tab" id="view-text" aria-controls="output" aria-selected="true" data-view="text">Text</button>
+              <button type="button" class="view-tab" role="tab" id="view-sentences" aria-controls="preview-sentences" aria-selected="false" tabindex="-1" data-view="sentences">Sentences</button>
+              <button type="button" class="view-tab" role="tab" id="view-diff" aria-controls="preview-diff" aria-selected="false" tabindex="-1" data-view="diff">Diff</button>
             </div>
           </div>
         </div>
         <textarea id="output" readonly autocomplete="off" spellcheck="false" placeholder="Formatted semantic line breaks appear here."></textarea>
-        <div id="preview-sentences" class="preview-box hidden" aria-live="polite"></div>
-        <pre id="preview-diff" class="preview-box diff-box hidden" aria-live="polite"></pre>
+        <div id="preview-sentences" role="tabpanel" aria-labelledby="view-sentences" tabindex="0" class="preview-box hidden" aria-live="polite"></div>
+        <pre id="preview-diff" role="tabpanel" aria-labelledby="view-diff" tabindex="0" class="preview-box diff-box hidden" aria-live="polite"></pre>
       </div>
     </section>
 
@@ -191,11 +194,11 @@
     <div class="footer-inner">
       <p class="footer-meta">
         MIT License
-        <span class="sep">&middot;</span>
+        <span class="sep" aria-hidden="true">&middot;</span>
         <a href="https://snapper.turtletech.us/" rel="noopener noreferrer">Snapper Home</a>
-        <span class="sep">&middot;</span>
+        <span class="sep" aria-hidden="true">&middot;</span>
         <a href="https://snapper.turtletech.us/docs/" rel="noopener noreferrer">Documentation</a>
-        <span class="sep">&middot;</span>
+        <span class="sep" aria-hidden="true">&middot;</span>
         <a href="https://github.com/TurtleTech-ehf/snapper" rel="noopener noreferrer">GitHub</a>
       </p>
       <div class="footer-brand">
@@ -205,6 +208,9 @@
           TurtleTech ehf.
         </a>
       </div>
+      <p class="footer-badge">
+        <a href="https://antics.turtletech.us/" rel="noopener noreferrer"><img src="antics-badge.svg" width="172" height="36" alt="Stats by Antics"></a>
+      </p>
     </div>
   </footer>
 

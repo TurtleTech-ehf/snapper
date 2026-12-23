@@ -1,4 +1,9 @@
-use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDiffConfig};
+use std::fmt::{self, Write};
+
+use imara_diff::{
+    Algorithm, BasicLineDiffPrinter, Diff, InternedInput, Interner, Token, UnifiedDiffConfig,
+    UnifiedDiffPrinter,
+};
 
 /// When colored unified-diff output should be emitted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -32,8 +37,11 @@ pub fn colorize_unified_diff(diff: &str) -> String {
         return String::new();
     }
     let mut output = String::with_capacity(diff.len() + 32);
+    let mut in_header = true;
     for line in diff.lines() {
-        if line.starts_with("--- ") || line.starts_with("+++ ") {
+        // Below the first hunk `--- ` is a removed line that starts with `-- `.
+        in_header &= !line.starts_with("@@");
+        if in_header && (line.starts_with("--- ") || line.starts_with("+++ ")) {
             output.push_str("\x1b[1m");
             output.push_str(line);
             output.push_str("\x1b[0m\n");
@@ -65,6 +73,54 @@ pub fn colorize_unified_diff(diff: &str) -> String {
     output
 }
 
+/// Prints lines like [`BasicLineDiffPrinter`] and marks a last line that has no
+/// line break. Without the mark `patch` does not find that line in the file.
+struct LinePrinter<'a>(&'a Interner<&'a str>);
+
+impl LinePrinter<'_> {
+    fn line(&self, f: &mut impl Write, sign: char, token: Token) -> fmt::Result {
+        let line = self.0[token];
+        write!(f, "{sign}{line}")?;
+        if !line.ends_with('\n') {
+            f.write_str("\n\\ No newline at end of file\n")?;
+        }
+        Ok(())
+    }
+}
+
+impl UnifiedDiffPrinter for LinePrinter<'_> {
+    fn display_header(
+        &self,
+        f: impl Write,
+        start_before: u32,
+        start_after: u32,
+        len_before: u32,
+        len_after: u32,
+    ) -> fmt::Result {
+        BasicLineDiffPrinter(self.0).display_header(
+            f,
+            start_before,
+            start_after,
+            len_before,
+            len_after,
+        )
+    }
+
+    fn display_context_token(&self, mut f: impl Write, token: Token) -> fmt::Result {
+        self.line(&mut f, ' ', token)
+    }
+
+    fn display_hunk(&self, mut f: impl Write, before: &[Token], after: &[Token]) -> fmt::Result {
+        for &token in before {
+            self.line(&mut f, '-', token)?;
+        }
+        for &token in after {
+            self.line(&mut f, '+', token)?;
+        }
+        Ok(())
+    }
+}
+
 /// Produce a unified diff between original and formatted text using
 /// imara-diff's histogram algorithm (same as git's default).
 ///
@@ -78,13 +134,58 @@ pub fn unified_diff(path: &str, original: &str, formatted: &str) -> String {
     config.context_len(3);
 
     let body = diff
-        .unified_diff(&BasicLineDiffPrinter(&input.interner), config, &input)
+        .unified_diff(&LinePrinter(&input.interner), config, &input)
         .to_string();
 
     if body.is_empty() {
         return String::new();
     }
-    format!("--- a/{path}\n+++ b/{path}\n{body}")
+    let old = header_name("a/", path.as_bytes());
+    let new = header_name("b/", path.as_bytes());
+    format!("--- {old}\n+++ {new}\n{body}")
+}
+
+/// `prefix` and `name` the way git writes them into a diff header.
+///
+/// A name with a line break would end the header line, and what follows would
+/// be read as more headers and hunks. Git puts such a name into quotes and
+/// escapes it, and so does this. Letters outside ASCII stay as they are, a
+/// byte that is not UTF-8 becomes its octal number.
+pub(crate) fn header_name(prefix: &str, name: &[u8]) -> String {
+    let is_plain = |c: char| !c.is_control() && c != '"' && c != '\\';
+    if let Ok(text) = std::str::from_utf8(name)
+        && text.chars().all(is_plain)
+    {
+        return format!("{prefix}{text}");
+    }
+    let mut out = format!("\"{prefix}");
+    for chunk in name.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            match c {
+                '"' | '\\' => out.extend(['\\', c]),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if is_plain(c) => out.push(c),
+                c => push_octal(&mut out, c.encode_utf8(&mut [0; 4]).as_bytes()),
+            }
+        }
+        push_octal(&mut out, chunk.invalid());
+    }
+    out.push('"');
+    out
+}
+
+fn push_octal(out: &mut String, bytes: &[u8]) {
+    for byte in bytes {
+        out.push_str(&format!("\\{byte:03o}"));
+    }
+}
+
+/// [`header_name`] for a path of this system.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn header_path(prefix: &str, path: &std::path::Path) -> String {
+    header_name(prefix, path.as_os_str().as_encoded_bytes())
 }
 
 /// Print a unified diff to stdout. No-op if texts are identical.
@@ -138,6 +239,58 @@ mod tests {
     fn file_headers_present() {
         let diff = unified_diff("foo.org", "a\n", "b\n");
         assert!(diff.starts_with("--- a/foo.org\n+++ b/foo.org\n"));
+    }
+
+    #[test]
+    fn a_line_break_in_the_path_stays_inside_the_header() {
+        let path = "notes.md\n+++ b/other.md\n@@ -1 +1 @@\n+injected\r\n";
+        let diff = unified_diff(path, "a\n", "b\n");
+        let lines: Vec<&str> = diff.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                r#"--- "a/notes.md\n+++ b/other.md\n@@ -1 +1 @@\n+injected\r\n""#,
+                r#"+++ "b/notes.md\n+++ b/other.md\n@@ -1 +1 @@\n+injected\r\n""#,
+                "@@ -1,1 +1,1 @@",
+                "-a",
+                "+b",
+            ]
+        );
+    }
+
+    /// What git prints with `core.quotePath=false`, except for the last name:
+    /// this output is UTF-8, and git would print the raw byte.
+    #[test]
+    fn names_are_quoted_like_git_does() {
+        for (name, expected) in [
+            ("docs/my file.md".as_bytes(), "a/docs/my file.md"),
+            ("docs/café.md".as_bytes(), "a/docs/café.md"),
+            (br#"a"b.md"#, r#""a/a\"b.md""#),
+            (br"a\b.md", r#""a/a\\b.md""#),
+            (b"a\tb\x1b.md", r#""a/a\tb\033.md""#),
+            (b"caf\xe9.md", r#""a/caf\351.md""#),
+        ] {
+            assert_eq!(header_name("a/", name), expected);
+        }
+    }
+
+    #[test]
+    fn a_missing_last_line_break_is_marked() {
+        let diff = unified_diff("a.md", "Top.\nOne. Two.", "Top.\nOne.\nTwo.");
+        let (_, body) = diff.split_once("@@\n").unwrap();
+        assert_eq!(
+            body,
+            " Top.\n\
+             -One. Two.\n\\ No newline at end of file\n\
+             +One.\n+Two.\n\\ No newline at end of file\n"
+        );
+    }
+
+    #[test]
+    fn a_removed_rule_is_not_a_header() {
+        let colored = colorize_unified_diff("--- a/t.md\n+++ b/t.md\n@@ -1 +1 @@\n--- x\n+++ y\n");
+        assert!(colored.contains("\x1b[31m--- x\x1b[0m"), "{colored:?}");
+        assert!(colored.contains("\x1b[32m+++ y\x1b[0m"), "{colored:?}");
     }
 
     #[test]

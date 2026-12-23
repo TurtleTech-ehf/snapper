@@ -3,27 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Page not found · snapper</title>
+<title>Page not found | snapper</title>
 <meta name="robots" content="noindex">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,200..800;1,200..800&display=swap" rel="stylesheet">
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<script>
+  try {
+    const theme = localStorage.getItem("snapper-theme");
+    if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+  } catch {}
+</script>
 <style>
-:root { --bg:#f4f1ea; --text:#1b241f; --heading:#0d3b2e; --muted:#5c6b63; }
+:root { color-scheme:light; --bg:#fdfcf9; --text:#1a2e1f; --heading:#2d5a3d; --link:#004d40; }
+[data-theme=dark] { color-scheme:dark; --bg:#0d1a12; --text:#e0e8e2; --heading:#a5d6a7; --link:#26a69a; }
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme=light]) { color-scheme:dark; --bg:#0d1a12; --text:#e0e8e2; --heading:#a5d6a7; --link:#26a69a; }
+}
 * { box-sizing:border-box; }
-body { margin:0; font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
-.wrap { max-width:36rem; margin:18vh auto; padding:0 1.25rem; }
-p.brand { letter-spacing:.04em; text-transform:uppercase; font-size:.75rem; color:var(--muted); margin:0 0 .75rem; }
-h1 { font-size:1.75rem; color:var(--heading); margin:0 0 .75rem; }
+body { margin:0; font:1.1rem/1.5 'Atkinson Hyperlegible Next',system-ui,sans-serif; background:var(--bg); color:var(--text); }
+main { max-width:36rem; margin:18vh auto; padding:0 1.25rem; }
+img { display:block; margin-bottom:1rem; }
+h1 { font-size:1.75rem; line-height:1.2; color:var(--heading); margin:0 0 .75rem; }
 p { margin:0 0 1rem; }
-a { color:var(--heading); font-weight:600; }
+a { color:var(--link); font-weight:600; text-underline-offset:.2em; }
+a:focus-visible { outline:3px solid var(--link); outline-offset:3px; }
 </style>
 </head>
 <body>
-<div class="wrap">
-<p class="brand">snapper</p>
+<main>
+<img src="/snapper-mark.webp" alt="" width="72" height="72">
 <h1>This page does not exist.</h1>
 <p>The link is wrong or the page was removed.</p>
-<p><a href="/">Back to snapper</a></p>
-</div>
+<p><a href="/">Snapper home page</a> or <a href="/docs/">documentation</a></p>
+</main>
 </body>
 </html>

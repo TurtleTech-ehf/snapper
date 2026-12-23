@@ -1,33 +1,35 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path};
 
 use serde_json::{Value, json};
 
 use crate::check::{DiagnosticKind, LineDiagnostic};
+use crate::config::resolve_existing;
 
-/// SARIF artifact URI: repo-relative when `path` is under `cwd`, else `file:`.
+/// SARIF artifact URI: relative when `path` is under `cwd`, else `file:`.
+///
+/// A relative URI never leaves `cwd`. What reads the report joins it to a
+/// directory of its own, and `../` would name a file there that nobody checked.
 pub fn sarif_artifact_uri(path: &str, cwd: Option<&Path>) -> String {
     if path == "<stdin>" || path == "stdin" {
         return "stdin".to_string();
     }
-    let given = Path::new(path);
-    if let Some(cwd) = cwd {
-        if let Ok(rel) = given.strip_prefix(cwd) {
-            return uri_path(rel);
-        }
-        if given.is_relative() {
-            return uri_path(given);
-        }
-        if let (Ok(abs), Ok(cwd_abs)) = (given.canonicalize(), cwd.canonicalize())
-            && let Ok(rel) = abs.strip_prefix(cwd_abs)
-        {
-            return uri_path(rel);
-        }
+    let Some(cwd) = cwd else {
+        return if Path::new(path).is_absolute() {
+            absolute_file_uri(path)
+        } else {
+            uri_path(Path::new(path))
+        };
+    };
+    let full = cwd.join(path);
+    let has_parent = full.components().any(|c| c == Component::ParentDir);
+    if !has_parent && let Ok(rel) = full.strip_prefix(cwd) {
+        return uri_path(rel);
     }
-    if given.is_relative() {
-        return uri_path(given);
+    let full = resolve_existing(&full);
+    match full.strip_prefix(resolve_existing(cwd)) {
+        Ok(rel) => uri_path(rel),
+        Err(_) => absolute_file_uri(&full.to_string_lossy()),
     }
-    let abs = given.canonicalize().unwrap_or_else(|_| PathBuf::from(path));
-    absolute_file_uri(&abs.to_string_lossy())
 }
 
 fn file_uri(path: &Path) -> String {
@@ -47,7 +49,13 @@ fn absolute_file_uri(abs: &str) -> String {
     } else {
         abs.strip_prefix(r"\\?\").unwrap_or(abs).to_string()
     };
-    let slashed = plain.replace('\\', "/");
+    // A path that starts with a slash is not from Windows, and a backslash in
+    // it is a letter of a name.
+    let slashed = if plain.starts_with('/') {
+        plain
+    } else {
+        plain.replace('\\', "/")
+    };
     let bytes = slashed.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return format!(
@@ -65,7 +73,12 @@ fn absolute_file_uri(abs: &str) -> String {
 /// A path as a URI path. Spaces, `#`, `?`, `%`, and non-ASCII bytes would
 /// otherwise read as URI syntax or make the URI invalid.
 fn uri_path(path: &Path) -> String {
-    encode_uri_path(&path.to_string_lossy().replace('\\', "/"))
+    let names: Vec<_> = path
+        .components()
+        .filter(|c| *c != Component::CurDir)
+        .map(|c| encode_uri_path(&c.as_os_str().to_string_lossy()))
+        .collect();
+    names.join("/")
 }
 
 fn encode_uri_path(path: &str) -> String {
@@ -227,6 +240,36 @@ mod tests {
             sarif_artifact_uri("fused.txt", Some(Path::new("/tmp/work"))),
             "fused.txt"
         );
+    }
+
+    /// The part of the tree that exists decides, so `..` after a link works too.
+    #[test]
+    fn a_path_outside_the_directory_is_a_file_uri() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let cwd = root.join("work");
+        std::fs::create_dir_all(cwd.join("sub")).unwrap();
+        std::fs::write(root.join("out.md"), "").unwrap();
+        let outside = format!("file://{}/out.md", root.display());
+        let absolute = cwd.join("../out.md").display().to_string();
+        for (path, expected) in [
+            ("../out.md", outside.as_str()),
+            ("sub/../../out.md", &outside),
+            (&absolute, &outside),
+            ("../work/in.md", "in.md"),
+            ("sub/../in.md", "in.md"),
+            ("./sub/./in.md", "sub/in.md"),
+        ] {
+            assert_eq!(sarif_artifact_uri(path, Some(&cwd)), expected, "{path}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backslash_in_a_name_is_not_a_slash() {
+        let uri = sarif_artifact_uri(r"..\..\x.md", Some(Path::new("/tmp/work")));
+        assert_eq!(uri, "..%5C..%5Cx.md");
+        assert_eq!(absolute_file_uri(r"/tmp/a\b.md"), "file:///tmp/a%5Cb.md");
     }
 
     #[test]

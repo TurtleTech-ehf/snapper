@@ -1,0 +1,74 @@
+// Serves the assembled site the way Cloudflare Pages does: a folder ends with a
+// slash, a page has no suffix, and an unknown address gets 404.html.
+import { existsSync, readFileSync, statSync } from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+export const dist = process.env.SITE_DIR ?? fileURLToPath(new URL("../../dist", import.meta.url));
+const types = {
+  ".css": "text/css", ".html": "text/html; charset=utf-8", ".ico": "image/x-icon", ".js": "text/javascript",
+  ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8",
+  ".webp": "image/webp", ".woff2": "font/woff2", ".xml": "application/xml",
+};
+const isFile = (file) => existsSync(file) && statSync(file).isFile();
+
+export function resolve(pathname) {
+  const file = path.join(dist, path.normalize(decodeURIComponent(pathname)));
+  if (pathname.endsWith("/")) return { file: isFile(`${file}index.html`) ? `${file}index.html` : null };
+  if (isFile(file)) return { file };
+  if (isFile(`${file}.html`)) return { file: `${file}.html` };
+  if (isFile(`${file}/index.html`)) return { redirect: `${pathname}/` };
+  return { file: null };
+}
+
+/** A server and a browser that send nothing to other hosts. */
+export async function open(browserType = chromium) {
+  if (!isFile(path.join(dist, "index.html"))) {
+    throw new Error(`${dist} has no site. Run scripts/assemble_site.sh first.`);
+  }
+  const server = http.createServer((request, response) => {
+    const { pathname } = new URL(request.url, "http://localhost");
+    const { file, redirect } = resolve(pathname);
+    if (redirect) return response.writeHead(308, { location: redirect }).end();
+    const shown = file ?? path.join(dist, "404.html");
+    response.writeHead(file ? 200 : 404, { "content-type": types[path.extname(shown)] ?? "application/octet-stream" });
+    response.end(readFileSync(shown));
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await browserType.launch();
+
+  async function page(address, { width = 1440, height = 900, system = "light", chosen, ...options } = {}) {
+    const context = await browser.newContext({
+      viewport: { width, height }, colorScheme: system, reducedMotion: "reduce", ...options,
+    });
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === base) return route.continue();
+      // The pages name their own public address. Answer it from the build.
+      if (url.origin === "https://snapper.turtletech.us") {
+        const { file } = resolve(url.pathname);
+        if (file) return route.fulfill({ path: file, contentType: types[path.extname(file)] });
+      }
+      return route.abort();
+    });
+    if (chosen) {
+      await context.addInitScript((theme) => {
+        localStorage.setItem("snapper-theme", theme);
+        localStorage.setItem("_theme", theme);
+      }, chosen);
+    }
+    const tab = await context.newPage();
+    if (address) await tab.goto(base + address, { waitUntil: "load" });
+    return tab;
+  }
+  return { base, page, async close() { await browser.close(); server.close(); } };
+}
+
+export const widths = [390, 835, 1440];
+export const modes = [
+  { system: "light" }, { system: "dark" },
+  { system: "light", chosen: "dark" }, { system: "dark", chosen: "light" },
+];

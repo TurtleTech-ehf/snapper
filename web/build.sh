@@ -48,8 +48,10 @@ mkdir -p "$dist"
 csp="$(tr -d '\n' < "$web/csp.txt")"
 sed "s|__CSP__|${csp}|g" "$web/src/index.html" > "$dist/index.html"
 
-cp "$web/src/app.js" "$web/src/app.css" "$web/src/sw.js" "$web/src/favicon.svg" "$dist/"
-cp "$root/site-svelte/static/apple-touch-icon.png" "$dist/snapper_logo.png"
+sed "s|__CSP__|${csp}|g" "$web/src/404.html" > "$dist/404.html"
+cp "$web/src/app.js" "$web/src/app.css" "$web/src/sw.js" "$web/src/favicon.svg" "$web/src/snapper_logo.png" "$dist/"
+cp "$root/site-svelte/static/apple-touch-icon.png" "$dist/apple-touch-icon.png"
+cp "$root/site-svelte/static/antics-badge.svg" "$dist/antics-badge.svg"
 cp "$root/site-svelte/static/favicon.ico" "$dist/favicon.ico"
 cp "$root/site-svelte/static/og-card.png" "$dist/og-card.png"
 mkdir -p "$dist/fonts"
@@ -177,6 +179,12 @@ done
   echo ""
   echo "/og-card.png"
   echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
+  echo ""
+  echo "/apple-touch-icon.png"
+  echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
+  echo ""
+  echo "/antics-badge.svg"
+  echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
   for font in \
     atkinson-hyperlegible-next-400.woff2 \
     atkinson-hyperlegible-next-500.woff2 \
@@ -225,6 +233,8 @@ default_names = [
     "app.css",
     "app.js",
     "favicon.svg",
+    "snapper_logo.png",
+    "antics-badge.svg",
     "sw.js",
     "fonts/atkinson-hyperlegible-next-400.woff2",
     "fonts/atkinson-hyperlegible-next-500.woff2",
@@ -278,6 +288,7 @@ allowed_hrefs = {
     "https://snapper.turtletech.us/",
     "https://snapper.turtletech.us/docs/",
     "https://turtletech.us/",
+    "https://antics.turtletech.us/",
     "https://github.com/TurtleTech-ehf/snapper",
 }
 allowed_meta_urls = {

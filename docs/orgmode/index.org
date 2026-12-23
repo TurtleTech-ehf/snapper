@@ -9,7 +9,8 @@ snapper
 :Author: `Rohit Goswami <https://rgoswami.me>`_
 #+end_export
 
-file:../../branding/logo/snapper_logo.png
+#+attr_rst: :alt Snapper, a green turtle :width 260px
+file:../../site-svelte/static/snapper_logo.webp
 
 A fast, format-aware semantic line break formatter.
 Reformats prose so each sentence occupies its own line, producing minimal and meaningful git diffs when collaborating on papers and documentation.

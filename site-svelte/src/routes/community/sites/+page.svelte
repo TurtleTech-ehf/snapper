@@ -10,6 +10,18 @@
   const title = 'Sites using Snapper | Community directory';
   const description = 'Find blogs, research groups and documentation that let you read one sentence per line with Snapper. Try the switch in each site’s footer.';
   const size = 6;
+  const structured = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: 'Sites using Snapper',
+    url,
+    description,
+    isPartOf: { '@type': 'WebSite', name: 'snapper', url: 'https://snapper.turtletech.us/' },
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: sites.map((site, i) => ({ '@type': 'ListItem', position: i + 1, name: site.name, url: site.url })),
+    },
+  }).replaceAll('<', '\\u003c');
   let interactive = $state(false);
   let input: HTMLInputElement;
   onMount(() => { interactive = true; });
@@ -47,6 +59,7 @@
   <meta property="og:description" content={description} />
   <meta name="twitter:title" content={title} />
   <meta name="twitter:description" content={description} />
+  {@html `<script type="application/ld+json">${structured}<${'/'}script>`}
 </svelte:head>
 
 <a class="skip" href="#results">Skip to sites</a>
@@ -113,15 +126,13 @@
     <a href="/community/#badge"><img src="/snapper-badge.svg" width="172" height="36" alt="Get the Read with Snapper badge" /></a>
   </aside>
 </main>
-<ProductFooter analyticsBadge sembr="external" license="MIT License" repoUrl="https://github.com/TurtleTech-ehf/snapper" />
+<ProductFooter analyticsBadge badgeOrigin="" sembr="external" license="MIT License" repoUrl="https://github.com/TurtleTech-ehf/snapper" />
 
 <style>
   main { width: min(60rem, 90%); margin: clamp(1.6rem, 4vw, 3.2rem) auto; }
   a, button { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; font: inherit; font-weight: 650; color: var(--primary); }
   a:hover, button:hover { text-decoration: underline; text-underline-offset: .22em; }
   :is(a,button):focus-visible, .search:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
-  .skip { position: absolute; top: -10rem; left: 1rem; z-index: 20; background: var(--bg); padding: 1rem; }
-  .skip:focus { top: .5rem; }
   .intro, nav, aside { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; }
   .intro { align-items: flex-end; }
   h1 { font-size: clamp(2.4rem, 6vw, 4rem); line-height: 1.06; letter-spacing: -.045em; color: var(--heading); }
