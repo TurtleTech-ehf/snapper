@@ -1,6 +1,7 @@
 // build.sh replaces __BUILD__ with a digest of the shipped files, so a new
 // release opens a new cache and the worker drops the old one.
 const CACHE = "snapper-web-__BUILD__";
+const CACHE_PREFIX = "snapper-web-";
 const FILES = [
   "",
   "index.html",
@@ -55,7 +56,9 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(FILES.map((file) => scopeUrl(file).href)))
+      // The browser may still hold files of the last release. Ask for each file,
+      // so that the new cache does not mix two releases.
+      .then((cache) => cache.addAll(FILES.map((file) => new Request(scopeUrl(file).href, { cache: "no-cache" }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -64,40 +67,61 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      // Cache storage belongs to the whole origin. Other apps keep their caches.
+      .then((keys) => keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE))
+      .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
 
-async function networkFirst(request) {
-  const cache = await caches.open(CACHE);
+async function fromCache(request) {
   try {
-    const fresh = await fetch(request);
-    if (fresh.ok) await cache.put(request, fresh.clone());
-    return fresh;
+    const cache = await caches.open(CACHE);
+    return await cache.match(request);
   } catch {
-    const hit = await cache.match(request);
-    if (hit) return hit;
-    return new Response("Offline, and this file is not cached.", {
-      status: 503,
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
+    return undefined;
   }
 }
 
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE);
-  const hit = await cache.match(request);
+// The page gets its file whether or not the cache can keep a copy. Storage may
+// be full or blocked, and a cache takes no partial response.
+async function keepCopy(request, response) {
+  try {
+    const cache = await caches.open(CACHE);
+    await cache.put(request, response);
+  } catch {
+    // The next visit asks the network again.
+  }
+}
+
+async function fromNetwork(event) {
+  const fresh = await fetch(event.request);
+  if (fresh.status === 200) event.waitUntil(keepCopy(event.request, fresh.clone()));
+  return fresh;
+}
+
+function notCached() {
+  return new Response("Offline, and this file is not cached.", {
+    status: 503,
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
+async function networkFirst(event) {
+  try {
+    return await fromNetwork(event);
+  } catch {
+    return (await fromCache(event.request)) || notCached();
+  }
+}
+
+async function cacheFirst(event) {
+  const hit = await fromCache(event.request);
   if (hit) return hit;
   try {
-    const fresh = await fetch(request);
-    if (fresh.ok) await cache.put(request, fresh.clone());
-    return fresh;
+    return await fromNetwork(event);
   } catch {
-    return new Response("Offline, and this file is not cached.", {
-      status: 503,
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
+    return notCached();
   }
 }
 
@@ -107,10 +131,10 @@ self.addEventListener("fetch", (event) => {
   const rel = relativePath(new URL(request.url));
   if (rel == null) return;
   if (isShell(rel)) {
-    event.respondWith(networkFirst(request));
+    event.respondWith(networkFirst(event));
     return;
   }
   if (isNeuralAsset(rel)) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(cacheFirst(event));
   }
 });

@@ -64,6 +64,8 @@ let neuralMod = null;
 let neuralPromise = null;
 let loadedLang = "";
 let loadToken = 0;
+// Reading a file takes time. Only the last thing that was opened may be shown.
+let openToken = 0;
 let activeView = "text";
 
 function themeIsDark() {
@@ -316,6 +318,7 @@ document.querySelector("#lang").addEventListener("change", () => {
 formatBtn.addEventListener("click", () => formatNow());
 
 document.querySelector("#clear-btn").addEventListener("click", () => {
+  openToken++;
   openedName = "";
   source.value = "";
   output.value = "";
@@ -331,6 +334,7 @@ for (const btn of document.querySelectorAll(".sample-btn")) {
     const key = btn.dataset.sample;
     const sample = key && SAMPLES[key];
     if (!sample) return;
+    openToken++;
     openedName = `sample.${key === "latex" ? "tex" : key === "markdown" ? "md" : key === "org" ? "org" : "txt"}`;
     formatSelect.value = sample.format;
     source.value = sample.text;
@@ -441,12 +445,19 @@ neuralBox.addEventListener("change", () => {
 
 async function loadFile(file) {
   if (!file) return;
-  if (!ready) {
-    status.textContent = "The formatter is still loading.";
+  const token = ++openToken;
+  if (!ready) status.textContent = "The formatter is still loading.";
+  let text;
+  try {
+    text = await file.text();
+  } catch {
+    if (token === openToken) status.textContent = `Could not open ${file.name}. The browser cannot read it.`;
     return;
   }
+  await loading;
+  if (!ready || token !== openToken) return;
   openedName = file.name;
-  source.value = await file.text();
+  source.value = text;
   const detected = plain.detectFormat(file.name);
   let note;
   if (detected === undefined || detected === null) {
@@ -516,12 +527,13 @@ source.addEventListener("keydown", (event) => {
 initTheme();
 updateStats("", "");
 
-init()
+const loading = init()
   .then(() => {
     ready = true;
     neuralBox.disabled = false;
     syncFormatButton();
     status.textContent = `Ready. Snapper ${plain.version()}. Text stays in this browser.`;
+    if (source.value) formatNow();
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
