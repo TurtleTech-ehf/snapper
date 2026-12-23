@@ -113,7 +113,7 @@ tract-onnx = { version = "0.22.7", optional = true }
 tower-lsp = { version = "0.20", optional = true }
 tower = { version = "0.4.13", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"], optional = true }
-notify = { version = "7", optional = true }
+notify = { version = "8", optional = true }
 pandoc_ast = { version = "0.8", optional = true }
 libloading = { version = "0.8", optional = true }
 sha2 = { version = "0.10", optional = true }
