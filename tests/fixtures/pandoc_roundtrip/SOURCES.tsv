@@ -1,0 +1,110 @@
+# Vendored so the roundtrip test does not use the network.
+# name<TAB>upstream<TAB>commit<TAB>original path<TAB>license
+# License texts are in LICENSES/.
+
+md/src--appendix-03-derivable-traits.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/appendix-03-derivable-traits.md	MIT OR Apache-2.0
+md/src--appendix-06-translation.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/appendix-06-translation.md	MIT OR Apache-2.0
+md/src--ch01-03-hello-cargo.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch01-03-hello-cargo.md	MIT OR Apache-2.0
+md/src--ch03-01-variables-and-mutability.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch03-01-variables-and-mutability.md	MIT OR Apache-2.0
+md/src--ch03-04-comments.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch03-04-comments.md	MIT OR Apache-2.0
+md/src--ch04-01-what-is-ownership.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch04-01-what-is-ownership.md	MIT OR Apache-2.0
+md/src--ch05-00-structs.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch05-00-structs.md	MIT OR Apache-2.0
+md/src--ch05-03-method-syntax.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch05-03-method-syntax.md	MIT OR Apache-2.0
+md/src--ch06-02-match.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch06-02-match.md	MIT OR Apache-2.0
+md/src--ch07-01-packages-and-crates.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch07-01-packages-and-crates.md	MIT OR Apache-2.0
+md/src--ch07-04-bringing-paths-into-scope-with-the-use-keyword.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch07-04-bringing-paths-into-scope-with-the-use-keyword.md	MIT OR Apache-2.0
+md/src--ch08-01-vectors.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch08-01-vectors.md	MIT OR Apache-2.0
+md/src--ch09-00-error-handling.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch09-00-error-handling.md	MIT OR Apache-2.0
+md/src--ch09-03-to-panic-or-not-to-panic.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch09-03-to-panic-or-not-to-panic.md	MIT OR Apache-2.0
+md/src--ch10-02-traits.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch10-02-traits.md	MIT OR Apache-2.0
+md/src--ch11-01-writing-tests.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch11-01-writing-tests.md	MIT OR Apache-2.0
+md/src--ch12-00-an-io-project.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch12-00-an-io-project.md	MIT OR Apache-2.0
+md/src--ch12-03-improving-error-handling-and-modularity.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch12-03-improving-error-handling-and-modularity.md	MIT OR Apache-2.0
+md/src--ch12-06-writing-to-stderr-instead-of-stdout.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch12-06-writing-to-stderr-instead-of-stdout.md	MIT OR Apache-2.0
+md/src--ch13-02-iterators.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch13-02-iterators.md	MIT OR Apache-2.0
+md/src--ch14-00-more-about-cargo.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch14-00-more-about-cargo.md	MIT OR Apache-2.0
+md/src--ch14-03-cargo-workspaces.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch14-03-cargo-workspaces.md	MIT OR Apache-2.0
+md/src--ch15-00-smart-pointers.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch15-00-smart-pointers.md	MIT OR Apache-2.0
+md/src--ch15-03-drop.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch15-03-drop.md	MIT OR Apache-2.0
+md/src--ch15-06-reference-cycles.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch15-06-reference-cycles.md	MIT OR Apache-2.0
+md/src--ch16-02-message-passing.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch16-02-message-passing.md	MIT OR Apache-2.0
+md/src--ch17-00-async-await.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch17-00-async-await.md	MIT OR Apache-2.0
+md/src--ch17-03-more-futures.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch17-03-more-futures.md	MIT OR Apache-2.0
+md/src--ch17-06-futures-tasks-threads.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch17-06-futures-tasks-threads.md	MIT OR Apache-2.0
+md/src--ch18-02-trait-objects.md	https://github.com/rust-lang/book	0dc9b6b273e51160f839868c1b8287a4e4221cec	src/ch18-02-trait-objects.md	MIT OR Apache-2.0
+rst/doc--extdev--appapi.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/extdev/appapi.rst	BSD-2-Clause
+rst/doc--usage--extensions--autosectionlabel.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/extensions/autosectionlabel.rst	BSD-2-Clause
+rst/doc--extdev--builderapi.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/extdev/builderapi.rst	BSD-2-Clause
+rst/doc--usage--domains--c.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/domains/c.rst	BSD-2-Clause
+rst/doc--usage--domains--cpp.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/domains/cpp.rst	BSD-2-Clause
+rst/doc--usage--extensions--doctest.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/extensions/doctest.rst	BSD-2-Clause
+rst/doc--usage--extensions--duration.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/extensions/duration.rst	BSD-2-Clause
+rst/doc--extdev--envapi.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/extdev/envapi.rst	BSD-2-Clause
+rst/doc--development--tutorials--extending_build.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/development/tutorials/extending_build.rst	BSD-2-Clause
+rst/doc--usage--extensions--extlinks.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/extensions/extlinks.rst	BSD-2-Clause
+rst/doc--tutorial--first-steps.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/tutorial/first-steps.rst	BSD-2-Clause
+rst/doc--glossary.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/glossary.rst	BSD-2-Clause
+rst/doc--extdev--i18n.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/extdev/i18n.rst	BSD-2-Clause
+rst/doc--index.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/index.rst	BSD-2-Clause
+rst/doc--tutorial--index.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/tutorial/index.rst	BSD-2-Clause
+rst/doc--extdev--index.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/extdev/index.rst	BSD-2-Clause
+rst/doc--usage--extensions--index.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/extensions/index.rst	BSD-2-Clause
+rst/doc--usage--domains--index.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/domains/index.rst	BSD-2-Clause
+rst/doc--usage--installation.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/installation.rst	BSD-2-Clause
+rst/doc--usage--advanced--intl.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/advanced/intl.rst	BSD-2-Clause
+rst/doc--usage--extensions--linkcode.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/extensions/linkcode.rst	BSD-2-Clause
+rst/doc--extdev--markupapi.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/extdev/markupapi.rst	BSD-2-Clause
+rst/doc--tutorial--narrative-documentation.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/tutorial/narrative-documentation.rst	BSD-2-Clause
+rst/doc--extdev--parserapi.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/extdev/parserapi.rst	BSD-2-Clause
+rst/doc--usage--domains--python.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/domains/python.rst	BSD-2-Clause
+rst/doc--usage--referencing.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/referencing.rst	BSD-2-Clause
+rst/doc--usage--restructuredtext--roles.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/usage/restructuredtext/roles.rst	BSD-2-Clause
+rst/doc--development--howtos--setup_extension.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/development/howtos/setup_extension.rst	BSD-2-Clause
+rst/doc--man--sphinx-build.rst	https://github.com/sphinx-doc/sphinx	456bf308c6fdf530a7f3e03098462470381bca93	doc/man/sphinx-build.rst	BSD-2-Clause
+tex/example-book--main.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	example-book/main.tex	MIT
+tex/example-book-multifile--backmatter.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	example-book-multifile/backmatter.tex	MIT
+tex/example-book-multifile--content--chapters.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	example-book-multifile/content/chapters.tex	MIT
+tex/example-cites--main.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	example-cites/main.tex	MIT
+tex/example-fzf-lua--main.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	example-fzf-lua/main.tex	MIT
+tex/example-quick-start--main.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	example-quick-start/main.tex	MIT
+tex/example-snacks--main.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	example-snacks/main.tex	MIT
+tex/perf-syntax--main.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	perf-syntax/main.tex	MIT
+tex/test-compiler-selected--reference3.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-compiler-selected/reference3.tex	MIT
+tex/test-completion-bibtex--test_backend.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-completion-bibtex/test_backend.tex	MIT
+tex/test-completion-commands--test-custom-cmds.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-completion-commands/test-custom-cmds.tex	MIT
+tex/test-completion-environments--test4.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-completion-environments/test4.tex	MIT
+tex/test-completion-glossary--glsentries.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-completion-glossary/glsentries.tex	MIT
+tex/test-completion-labels--test1.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-completion-labels/test1.tex	MIT
+tex/test-completion-labels--test1--sub1.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-completion-labels/test1/sub1.tex	MIT
+tex/test-context-glossaries--glossaries-2.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-context-glossaries/glossaries-2.tex	MIT
+tex/test-formatting--test-05.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-formatting/test-05.tex	MIT
+tex/test-indentation--test_itemized_reference.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-indentation/test_itemized_reference.tex	MIT
+tex/test-motions--test-fakesection.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-motions/test-fakesection.tex	MIT
+tex/test-state--test_parse_package_options.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-state/test_parse_package_options.tex	MIT
+tex/test-syntax--test-listings.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-syntax/test-listings.tex	MIT
+tex/test-textobj-targets--minimal.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-textobj-targets/minimal.tex	MIT
+tex/test-toc--test-fixme.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-toc/test-fixme.tex	MIT
+tex/test-toc-speed--main.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-toc-speed/main.tex	MIT
+tex/test-view--main.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test-view/main.tex	MIT
+org/doom--docs--contributing.org	https://github.com/doomemacs/doomemacs	49213b43777c7bda1f59741aed40e55a6484d2c7	docs/contributing.org	MIT
+org/doom--docs--index.org	https://github.com/doomemacs/doomemacs	49213b43777c7bda1f59741aed40e55a6484d2c7	docs/index.org	MIT
+org/doom--docs--appendix.org	https://github.com/doomemacs/doomemacs	49213b43777c7bda1f59741aed40e55a6484d2c7	docs/appendix.org	MIT
+org/doom--docs--faq.org	https://github.com/doomemacs/doomemacs	49213b43777c7bda1f59741aed40e55a6484d2c7	docs/faq.org	MIT
+org/doom--docs--examples.org	https://github.com/doomemacs/doomemacs	49213b43777c7bda1f59741aed40e55a6484d2c7	docs/examples.org	MIT
+org/doom--profiles--README.org	https://github.com/doomemacs/doomemacs	49213b43777c7bda1f59741aed40e55a6484d2c7	profiles/README.org	MIT
+org/doom--modules--doom--demos.org	https://github.com/doomemacs/doomemacs	49213b43777c7bda1f59741aed40e55a6484d2c7	modules/doom/demos.org	MIT
+org/doom--modules--doom--compat--README.org	https://github.com/doomemacs/doomemacs	49213b43777c7bda1f59741aed40e55a6484d2c7	modules/doom/compat/README.org	MIT
+org/tmio--2021-08-38-roaming.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2021-08-38-roaming.org	CC0-1.0
+org/tmio--2021-04-26-Welcome.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2021-04-26-Welcome.org	CC0-1.0
+org/tmio--2022-05-31-folding.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2022-05-31-folding.org	CC0-1.0
+org/tmio--2022-01-31-caching.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2022-01-31-caching.org	CC0-1.0
+org/tmio--2021-04-30-export-plot.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2021-04-30-export-plot.org	CC0-1.0
+org/tmio--2021-06-34-relaxed.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2021-06-34-relaxed.org	CC0-1.0
+org/tmio--2021-12-31-retrospection.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2021-12-31-retrospection.org	CC0-1.0
+org/tmio--2021-07-31-citations.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2021-07-31-citations.org	CC0-1.0
+org/tmio--2021-11-30-element.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2021-11-30-element.org	CC0-1.0
+org/tmio--2021-10-31-release.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2021-10-31-release.org	CC0-1.0
+org/tmio--2021-05-31-async.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2021-05-31-async.org	CC0-1.0
+org/tmio--2022-02-30-orgnvim.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2022-02-30-orgnvim.org	CC0-1.0
+org/tmio--2022-04-01-confluence.org	https://github.com/tecosaur/this-month-in-org	7958caa410de296ba8ebcbe479752fd22b6ae746	content/2022-04-01-confluence.org	CC0-1.0
+tex/test-syntax--test-conceal.tex	https://github.com/lervag/vimtex	c89139506868a121ef86757b3087970a0af4fa8c	test/test-syntax/test-conceal.tex	MIT

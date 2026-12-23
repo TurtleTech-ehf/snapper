@@ -1,0 +1,28 @@
+\documentclass{article}
+\usepackage{amsthm}
+\usepackage{thmtools}
+
+\newtheorem{testthmA}{Theorem}
+\newtheorem*{testthmB}[testthmA]{Lemma}
+\declaretheorem[name=Corollary]{testthmC}
+\declaretheorem{testthmD}[name=Definition]
+\declaretheorem[
+  name=Proposition,
+  style=plain,
+]{testthmE}
+\declaretheorem[name=Remark]{testthmF, testthmG}
+\declaretheoremstyle[spaceabove=6pt]{teststyle}
+
+% keytheorems (not loaded, as it is incompatible with thmtools)
+\newkeytheorem{testthmH}[name=Theorem, style=plain]
+\newkeytheorem{testthmI, testthmJ}[sibling=testthmH]
+\renewkeytheorem{testthmK}
+\providekeytheorem{ testthmL }[name=Lemma]
+\declarekeytheorem{testthmM}
+\newkeytheorem{testthmN,
+  testthmO}[sibling=testthmH]
+\newkeytheoremstyle{teststyleB}{headfont=\bfseries}
+
+\begin{document}
+
+\end{document}

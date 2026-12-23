@@ -242,6 +242,8 @@ mod org_wrap_file_token;
 mod pandoc_ast_backend;
 #[path = "pandoc_region_markdown.rs"]
 mod pandoc_region_markdown;
+#[path = "pandoc_roundtrip.rs"]
+mod pandoc_roundtrip;
 #[path = "path_rules.rs"]
 mod path_rules;
 #[path = "range_context.rs"]
