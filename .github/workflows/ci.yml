@@ -83,7 +83,8 @@ jobs:
       - name: Dogfood snapper --check on docs and examples
         run: |
           cargo build --quiet --bin snapper
-          ./target/debug/snapper --native --check --format org readme_src.org docs/orgmode/**/*.org examples/paper.org
+          git ls-files -z readme_src.org 'docs/orgmode/*.org' examples/paper.org |
+            xargs -0 ./target/debug/snapper --native --check --format org
           ./target/debug/snapper --native --check --format plaintext examples/basic.txt
           ./target/debug/snapper --native --check --format markdown examples/paper.md
           ./target/debug/snapper --native --check --format latex examples/paper.tex
