@@ -176,6 +176,8 @@ mod org_dollar_space;
 mod org_drawer_word_names;
 #[path = "org_dynamic_block.rs"]
 mod org_dynamic_block;
+#[path = "org_element_blocks.rs"]
+mod org_element_blocks;
 #[path = "org_empty_list_item.rs"]
 mod org_empty_list_item;
 #[path = "org_export_snippet.rs"]

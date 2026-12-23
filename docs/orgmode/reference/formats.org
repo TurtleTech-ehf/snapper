@@ -33,7 +33,8 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
 - Table rows (lines starting with =|=)
 - Comment lines (starting with =#= but not =#+= )
 - Column-0 diary-sexp lines (=%%(...)=; org-element-diary-sexp-parser)
-- Full headline lines (stars, optional TODO keyword, and title text)
+- Full headline lines (stars, optional TODO keyword, and title text), and the planning line right below one
+- Lines indented with a tab
 - List item markers (=-=, =+=, =1.=, including a tab after the bullet).
   An ordered marker is one or more digits.
   A wrap cut that would park it at column 0 skip-cuts the token onto the previous line.
@@ -66,6 +67,8 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
 - Paragraph text
 - List item text (after the marker); continuation sentences hang at the marker width so Org rejoins the item
 - Quote, center, and special-block inner text
+- Indented text, which keeps its indent.
+  A paragraph whose lines start at different columns is reflowed one run of equal columns at a time
 - An overlong bracket link that opens a paragraph keeps the next word on its line.
   A line that is only the link is structure, and emitting it alone would take the paragraph out of the prose region
 - Column-0 =[fn:= remains beside the words already written there.

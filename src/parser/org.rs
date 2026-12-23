@@ -1,22 +1,42 @@
-use regex::Regex;
-use std::sync::LazyLock;
+use std::collections::HashMap;
 
+use crate::parser::plaintext::{has_edge_blank, sentence_ends_in_wide_blank};
 use crate::parser::{
-    ByteSpan, FormatParser, Line, ProseBuf, Region, RegionOrigin, SpannedRegion,
-    flush_prose_spanned, iter_lines, join_prose_gap_string, push_prose_line,
-    span::{indent_len, is_break_space, trim_line_text},
+    ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
+    join_prose_gap,
+    span::{is_break_space, trim_line_text},
 };
-use crate::pattern::literal;
 
-static HEADLINE_RE: LazyLock<Regex> =
-    LazyLock::new(|| literal(r"^(\*+\s+(?:TODO\s+|DONE\s+|NEXT\s+|WAIT\s+)?)(.*)$"));
+/// Stars at column 0 and a blank: a headline of any level.
+fn is_org_headline(line: &str) -> bool {
+    let rest = line.trim_start_matches('*');
+    rest.len() < line.len() && rest.starts_with([' ', '\t'])
+}
 
-/// Org unordered/ordered marker plus a trailing space, tab, or EOL.
-/// Emacs 30.2 `org-item-re` is bullet then `[ \t]+` or `$` (GitHub #320).
-/// org-syntax 4.2.6 / orgize: `*` is a bullet only when indent > 0;
-/// column-0 `*` is a headline (`HEADLINE_RE` is matched first).
-static LIST_ITEM_RE: LazyLock<Regex> =
-    LazyLock::new(|| literal(r"^(\s*(?:[-+]|\d+[.)])(?:[ \t]|$)|[ \t]+\*(?:[ \t]|$))(.*)$"));
+/// Length of an indent, a bullet or a number, and the blank behind it.
+///
+/// Emacs `org-item-re`: `-`, `+`, `1.`, or `1)` in front of a blank or the end
+/// of the line. `*` is a bullet only behind an indent, since a star at column
+/// 0 is a headline.
+fn org_list_marker_len(line: &str) -> Option<usize> {
+    let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+    let rest = &line[indent..];
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let bullet = if digits > 0 {
+        rest[digits..]
+            .starts_with(['.', ')'])
+            .then_some(digits + 1)?
+    } else if rest.starts_with(['-', '+']) || (indent > 0 && rest.starts_with('*')) {
+        1
+    } else {
+        return None;
+    };
+    match rest[bullet..].chars().next() {
+        None => Some(indent + bullet),
+        Some(' ' | '\t') => Some(indent + bullet + 1),
+        Some(_) => None,
+    }
+}
 
 /// org-syntax item: `tag :: description`.
 ///
@@ -58,7 +78,7 @@ pub(crate) fn org_item_tag_hang_width(s: &str) -> Option<usize> {
     if !s.ends_with([' ', '\t']) {
         return None;
     }
-    let marker_len = LIST_ITEM_RE.captures(s)?.get(1)?.end();
+    let marker_len = org_list_marker_len(s)?;
     let tag_end = org_item_tag_end(&s[marker_len..])?;
     if marker_len + tag_end == s.len() {
         Some(s.chars().count())
@@ -67,36 +87,43 @@ pub(crate) fn org_item_tag_hang_width(s: &str) -> Option<usize> {
     }
 }
 
-/// org-element-export-snippet-parser prefix: `@@BACKEND:VALUE@@`.
-/// Backend is `[-A-Za-z0-9]+`. Value runs to the next `@@` (may contain
-/// a single `@`; GitHub #354).
-static EXPORT_SNIPPET_RE: LazyLock<Regex> = LazyLock::new(|| literal(r"^@@[-A-Za-z0-9]+:.*?@@"));
+/// Length of the export snippet (`@@BACKEND:VALUE@@`) at the start of `text`.
+///
+/// Backend is `[-A-Za-z0-9]+`. The value runs to the next `@@` and may hold a
+/// single `@`.
+fn org_export_snippet_len(text: &str) -> Option<usize> {
+    let rest = text.strip_prefix("@@")?;
+    let backend = rest
+        .bytes()
+        .take_while(|&b| b.is_ascii_alphanumeric() || b == b'-')
+        .count();
+    let value = rest[backend..].strip_prefix(':').filter(|_| backend > 0)?;
+    let end = value.find("@@")?;
+    Some(2 + backend + 1 + end + 2)
+}
 
 /// True when the trimmed line is exactly one export snippet.
 pub(crate) fn org_export_snippet_line(line: &str) -> bool {
     let trimmed = line.trim();
-    EXPORT_SNIPPET_RE
-        .find(trimmed)
-        .is_some_and(|m| m.start() == 0 && m.end() == trimmed.len())
+    org_export_snippet_len(trimmed) == Some(trimmed.len())
 }
 
 /// True when the line starts with a complete export snippet.
 /// Wrap skip-cut uses this so a snippet with interior spaces is not
 /// parked at BOL (that line would then be Structure).
 pub(crate) fn org_export_snippet_starts(line: &str) -> bool {
-    EXPORT_SNIPPET_RE.is_match(line.trim_start())
+    org_export_snippet_len(line.trim_start()).is_some()
 }
-
-/// org-footnote.el `org-footnote-definition-re`: `^\[fn:([-_[:word:]]+)\]`.
-/// Trailing spaces after `]` stay in the marker so reflow hangs the body.
-static FOOTNOTE_DEFINITION_RE: LazyLock<Regex> =
-    LazyLock::new(|| literal(r"^\[fn:[-_\w]+\][ \t]*"));
 
 /// Byte length of a column-0 org footnote-definition opener on `line`.
 /// Includes spaces after `]`. `None` when the line is not a definition
 /// (`[fn:: …]` / `[fn:name: …]` inline notes, indented lines, prose).
 pub(crate) fn org_footnote_definition_marker_len(line: &str) -> Option<usize> {
-    FOOTNOTE_DEFINITION_RE.find(line).map(|m| m.end())
+    // Emacs `org-footnote-definition-re`: `^\[fn:([-_[:word:]]+)\]`.
+    let rest = line.strip_prefix("[fn:")?;
+    let label = rest.find(|c: char| !(c == '-' || c == '_' || c.is_alphanumeric()))?;
+    let body = rest[label..].strip_prefix(']').filter(|_| label > 0)?;
+    Some(line.len() - body.trim_start_matches([' ', '\t']).len())
 }
 
 /// A trimmed line that is only `[[target]]` or `[[target][desc]]`.
@@ -177,27 +204,6 @@ pub(crate) fn is_org_line_break_structure(s: &str) -> bool {
     org_line_break_at(body) == Some(0)
 }
 
-/// org-element / org-mode display math (`$$` or `\[`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DisplayMathDelim {
-    Bracket,
-    Dollars,
-}
-
-/// Greater-block kind. Quote/center contain paragraphs;
-/// example/export/comment/verse and other names stay literal Structure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GreaterKind {
-    Container,
-    Opaque,
-}
-
-#[derive(Debug, Clone)]
-struct OpenGreater {
-    name: String,
-    kind: GreaterKind,
-}
-
 /// org-element-drawer-re NAME: `(any ?- ?_ word)` — hyphen, underscore,
 /// or Unicode word characters (letters and digits). `:END:` is the closer.
 /// org-element plain-link prefixes at column 0. `file+emacs:` /
@@ -275,43 +281,47 @@ pub(crate) fn org_planning_line(line: &str) -> bool {
 /// Structure prefix of a planning line: `DEADLINE:` / `SCHEDULED:` /
 /// `CLOSED:` plus the timestamp. Leftover after the stamp is hung Prose.
 pub(crate) fn org_planning_marker_len(line: &str) -> Option<usize> {
-    let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
-    let t = &line[indent..];
-    const KEYS: [&str; 3] = ["DEADLINE:", "SCHEDULED:", "CLOSED:"];
-    for k in KEYS {
-        if !t
-            .as_bytes()
-            .get(..k.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(k.as_bytes()))
-        {
-            continue;
-        }
-        let after_key = &t[k.len()..];
-        let pad = after_key.len() - after_key.trim_start_matches([' ', '\t']).len();
-        let rest = &after_key[pad..];
-        let close = if rest.starts_with('<') {
-            rest.find('>')?
-        } else if rest.starts_with('[') {
-            rest.find(']')?
-        } else {
-            return None;
-        };
-        let mut end = indent + k.len() + pad + close + 1;
-        let after_stamp = &line[end..];
-        if let Some(range) = after_stamp.strip_prefix("--") {
-            if range.starts_with('<') {
-                let c = range.find('>')?;
-                end += 2 + c + 1;
-            } else if range.starts_with('[') {
-                let c = range.find(']')?;
-                end += 2 + c + 1;
-            }
-        }
-        let after = &line[end..];
-        let trail = after.len() - after.trim_start_matches([' ', '\t']).len();
-        return Some(end + trail);
+    let mut end = line.len() - line.trim_start_matches([' ', '\t']).len();
+    let first = org_planning_entry_len(&line[end..])?;
+    end += first;
+    // `CLOSED: [...] SCHEDULED: <...>` is one planning line.
+    while let Some(next) = org_planning_entry_len(&line[end..]) {
+        end += next;
     }
-    None
+    Some(end)
+}
+
+/// `KEY: <stamp>` with an optional range and the blanks behind it.
+fn org_planning_entry_len(text: &str) -> Option<usize> {
+    let key = org_planning_key_len(text)?;
+    let blanks = |s: &str| s.len() - s.trim_start_matches([' ', '\t']).len();
+    let mut end = key + blanks(&text[key..]);
+    end += org_timestamp_len(&text[end..])?;
+    if let Some(range) = text[end..].strip_prefix("--").and_then(org_timestamp_len) {
+        end += 2 + range;
+    }
+    Some(end + blanks(&text[end..]))
+}
+
+fn org_planning_key_len(text: &str) -> Option<usize> {
+    let is_key = |key: &&str| {
+        text.get(..key.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(key))
+    };
+    ["DEADLINE:", "SCHEDULED:", "CLOSED:"]
+        .iter()
+        .find(|key| is_key(key))
+        .map(|key| key.len())
+}
+
+/// `<...>` or `[...]`
+fn org_timestamp_len(text: &str) -> Option<usize> {
+    let close = match text.as_bytes().first()? {
+        b'<' => '>',
+        b'[' => ']',
+        _ => return None,
+    };
+    text.find(close).map(|at| at + 1)
 }
 
 /// org-element-clock-line-re: `CLOCK:` plus an inactive stamp
@@ -378,94 +388,75 @@ pub(crate) fn is_org_drawer_begin(line: &str) -> bool {
 pub struct OrgParser;
 
 impl OrgParser {
-    /// First token after `#+BEGIN_` / `#+END_`, uppercased (org-element NAME).
-    fn block_directive_name(line: &str, prefix: &str) -> Option<String> {
-        let trimmed = line.trim_start();
-        let upper = trimmed.to_ascii_uppercase();
-        if !upper.starts_with(prefix) {
+    /// Block name behind `prefix` (`#+BEGIN_` or `#+END_`), and the byte
+    /// behind it. The name follows right on the underscore, as in Emacs
+    /// (`#\\+BEGIN_\\(\\S-+\\)`): with a blank between the two the line is text.
+    fn block_name<'a>(line: &'a str, prefix: &str) -> Option<(&'a str, usize)> {
+        let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+        let from = indent + prefix.len();
+        let head = line.get(indent..from)?;
+        if !head.eq_ignore_ascii_case(prefix) {
             return None;
         }
-        let name = trimmed[prefix.len()..].split_whitespace().next()?;
-        if name.is_empty() {
-            return None;
-        }
-        Some(name.to_ascii_uppercase())
+        let rest = &line[from..];
+        let len = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        (len > 0).then(|| (&rest[..len], from + len))
     }
 
     fn block_begin_name(line: &str) -> Option<String> {
-        Self::block_directive_name(line, "#+BEGIN_")
+        Self::block_name(line, "#+BEGIN_").map(|(name, _)| name.to_ascii_uppercase())
     }
 
-    /// `#+BEGIN_NAME` plus following whitespace. Same-line leftover is
-    /// hung Prose for container blocks.
+    /// `#+BEGIN_NAME` plus the blanks behind it. Text on the same line hangs
+    /// there when the block holds paragraphs.
     fn block_begin_marker_len(line: &str) -> Option<usize> {
-        let indent = line.len() - line.trim_start().len();
-        let t = &line[indent..];
-        if !t.to_ascii_uppercase().starts_with("#+BEGIN_") {
-            return None;
-        }
-        let after = &t["#+BEGIN_".len()..];
-        let name = after.split_whitespace().next()?;
-        if name.is_empty() {
-            return None;
-        }
-        let name_end = indent + "#+BEGIN_".len() + name.len();
-        let rest = &line[name_end..];
-        let pad = rest.len() - rest.trim_start().len();
-        Some(name_end + pad)
+        let (_, end) = Self::block_name(line, "#+BEGIN_")?;
+        let rest = &line[end..];
+        Some(end + rest.len() - rest.trim_start_matches([' ', '\t']).len())
     }
 
+    /// Name of a block that `line` ends. Nothing else may stand on the line.
     fn block_end_name(line: &str) -> Option<String> {
-        let trimmed = line.trim_start();
-        let upper = trimmed.to_ascii_uppercase();
-        if !upper.starts_with("#+END_") {
-            return None;
-        }
-        let after = &trimmed["#+END_".len()..];
-        let name = after.split_whitespace().next()?;
-        if name.is_empty() || !after[name.len()..].trim().is_empty() {
-            return None;
-        }
-        Some(name.to_ascii_uppercase())
+        let (name, end) = Self::block_name(line, "#+END_")?;
+        line[end..]
+            .trim()
+            .is_empty()
+            .then(|| name.to_ascii_uppercase())
     }
 
-    /// Check if a line starts a block (#+BEGIN_NAME).
-    fn is_block_begin(line: &str) -> bool {
-        Self::block_begin_name(line).is_some()
+    /// First word behind `#+BEGIN_SRC`.
+    fn src_language(line: &str) -> Option<String> {
+        let (_, end) = Self::block_name(line, "#+BEGIN_")?;
+        line[end..].split_whitespace().next().map(str::to_string)
     }
 
-    /// Check if a line starts a source code block (#+BEGIN_SRC LANG ARGS...).
-    /// Returns the language token if present, or `Some(None)` for a bare
-    /// `#+BEGIN_SRC`. Returns `None` for non-src blocks.
-    fn is_src_begin(line: &str) -> Option<Option<String>> {
-        let trimmed = line.trim_start();
-        let upper = trimmed.to_ascii_uppercase();
-        if !upper.starts_with("#+BEGIN_SRC") {
-            return None;
-        }
-        // Slice the original (case-preserving) tail past the directive.
-        let rest = trimmed["#+BEGIN_SRC".len()..].trim_start();
-        if rest.is_empty() {
-            return Some(None);
-        }
-        // Language is the first whitespace-delimited token.
-        let lang = rest.split_whitespace().next().map(|s| s.to_string());
-        Some(lang)
+    /// org-element-dynamic-block-open-re: `^[ \t]*#\+BEGIN:[ \t]+\S`
+    /// (`case-fold-search t`). A bare `#+BEGIN:` and `#+BEGIN:name` are
+    /// keywords.
+    fn is_dynamic_block_begin(line: &str) -> bool {
+        let line = line.trim_start_matches([' ', '\t']);
+        line.get(.."#+BEGIN:".len())
+            .is_some_and(|head| head.eq_ignore_ascii_case("#+BEGIN:"))
+            && line["#+BEGIN:".len()..].starts_with([' ', '\t'])
+            && !line["#+BEGIN:".len()..].trim().is_empty()
     }
 
-    /// Check if a line ends a block (#+END_NAME).
-    fn is_block_end(line: &str) -> bool {
+    /// A line that is an element of its own and holds no prose.
+    fn is_structure_line(line: &str) -> bool {
+        // `#+END_NAME` without its opener is not joined with the text either.
         Self::block_end_name(line).is_some()
-    }
-
-    /// Check if a line ends a source code block (`#+END_SRC` only).
-    fn is_src_end(line: &str) -> bool {
-        Self::block_end_name(line).as_deref() == Some("SRC")
-    }
-
-    /// org-element-drawer-re NAME: `(any ?- ?_ word)`. Not `:END:`.
-    fn is_drawer_begin(line: &str) -> bool {
-        is_org_drawer_begin(line)
+            || Self::is_drawer_end(line)
+            || Self::is_fixed_width(line)
+            || Self::is_horizontal_rule(line)
+            || org_export_snippet_line(line)
+            || Self::is_keyword(line)
+            || Self::is_comment(line)
+            || Self::is_table_row(line)
+            || Self::is_table_rule(line)
+            || org_standalone_bracket_link(line)
+            || is_org_headline(line)
+            || Self::is_clock_line(line)
+            || Self::is_diary_sexp(line)
     }
 
     /// Check if a line ends a drawer
@@ -505,17 +496,6 @@ impl OrgParser {
         line.starts_with("%%(")
     }
 
-    /// org-element-dynamic-block-open-re: `^[ \t]*#\+BEGIN:[ \t]+\S`
-    /// (`case-fold-search t`). A name is required; bare `#+BEGIN:` is a keyword.
-    fn is_dynamic_block_begin(line: &str) -> bool {
-        let t = line.trim_start_matches([' ', '\t']);
-        let upper = t.to_ascii_uppercase();
-        let Some(rest) = upper.strip_prefix("#+BEGIN:") else {
-            return false;
-        };
-        !rest.trim_start_matches([' ', '\t']).is_empty()
-    }
-
     /// org-element-dynamic-block-parser closer: `^[ \t]*#\+END:?[ \t]*$`
     /// (`case-fold-search t`). Does not match `#+END_NAME`.
     fn is_dynamic_block_end(line: &str) -> bool {
@@ -538,8 +518,8 @@ impl OrgParser {
     /// `#+notakeyword Hello` and `#+ TITLE:` (space after `#+`) are
     /// paragraphs, not keywords.
     fn is_keyword(line: &str) -> bool {
-        if Self::is_block_begin(line)
-            || Self::is_block_end(line)
+        if Self::block_begin_name(line).is_some()
+            || Self::block_end_name(line).is_some()
             || Self::is_dynamic_block_begin(line)
         {
             return false;
@@ -580,12 +560,6 @@ impl OrgParser {
     /// Check if a line is a table row
     fn is_table_row(line: &str) -> bool {
         line.trim_start().starts_with('|')
-    }
-
-    /// A line that is only an org bracket link (`[[file:plot.png]]`).
-    /// Figure payloads stay Structure so following prose does not join.
-    fn is_standalone_org_link(line: &str) -> bool {
-        org_standalone_bracket_link(line)
     }
 
     /// org-element latex-environment begin: `^[ \t]*\\begin{[A-Za-z0-9*]+}`
@@ -635,93 +609,8 @@ impl OrgParser {
         None
     }
 
-    fn is_latex_end(line: &str, env: &str) -> bool {
-        Self::latex_end_eol_at(line, env, 0).is_some()
-    }
-
-    /// org-element latex-environment / src-block / export-block: no closer
-    /// means the opener is a paragraph, not a container to EOF (GitHub #355).
-    fn remaining_has_latex_end(rest: &str, env: &str) -> bool {
-        iter_lines(rest)
-            .iter()
-            .any(|line| Self::is_latex_end(line.text, env))
-    }
-
-    fn remaining_has_src_end(rest: &str) -> bool {
-        iter_lines(rest)
-            .iter()
-            .any(|line| Self::is_src_end(line.text))
-    }
-
-    fn remaining_has_named_block_end(rest: &str, name: &str) -> bool {
-        iter_lines(rest)
-            .iter()
-            .any(|line| Self::block_end_name(line.text).as_deref() == Some(name))
-    }
-
-    fn remaining_has_drawer_end(rest: &str) -> bool {
-        iter_lines(rest)
-            .iter()
-            .any(|line| Self::is_drawer_end(line.text))
-    }
-
-    fn remaining_has_dynamic_block_end(rest: &str) -> bool {
-        iter_lines(rest)
-            .iter()
-            .any(|line| Self::is_dynamic_block_end(line.text))
-    }
-
-    fn remaining_has_bracket_close(rest: &str) -> bool {
-        iter_lines(rest)
-            .iter()
-            .any(|line| Self::find_unescaped_display_bracket(line.text, 0, b']').is_some())
-    }
-
-    fn remaining_has_dollar_close(rest: &str) -> bool {
-        iter_lines(rest)
-            .iter()
-            .any(|line| line.text.trim_end().ends_with("$$"))
-    }
-
     fn latex_end_len(env: &str) -> usize {
         "\\end{".len() + env.len() + 1
-    }
-
-    /// Unmatched `#+BEGIN_NAME` is a paragraph (org-element quote /
-    /// center / special-block / src-block parsers). Closed quote,
-    /// center, and special-blocks stay containers.
-    fn unmatched_greater_is_paragraph(_name: &str) -> bool {
-        true
-    }
-
-    /// org-syntax 5.2 `\[CONTENTS\]`: unescaped `\[` / `\]`.
-    /// `\\[2ex]` is `\\` + `[`, not a fragment opener.
-    ///
-    /// The opener search skips `=verbatim=` and `~code~`. The closer
-    /// search does not: Emacs Org runs `search-forward` for `\]` once
-    /// `\[` has matched, so a marker that opens inside the fragment and
-    /// closes after `\]` must not hide that closer.
-    fn find_unescaped_display_bracket(s: &str, from: usize, closer: u8) -> Option<usize> {
-        let bytes = s.as_bytes();
-        let mut i = from;
-        let skip_paired = closer == b'[';
-        while i + 1 < bytes.len() {
-            if skip_paired && (bytes[i] == b'=' || bytes[i] == b'~') {
-                let marker = bytes[i] as char;
-                if let Some(end) =
-                    crate::sentence::unicode::find_org_display_paired_span(s, i, marker)
-                    && end > i
-                {
-                    i = end;
-                    continue;
-                }
-            }
-            if bytes[i] == b'\\' && bytes[i + 1] == closer && (i == 0 || bytes[i - 1] != b'\\') {
-                return Some(i);
-            }
-            i += 1;
-        }
-        None
     }
 
     /// Prose slice with a trimmed rewrite span so splice keeps surrounding spaces.
@@ -751,90 +640,6 @@ impl OrgParser {
         regions.push(SpannedRegion::prose(trimmed.to_string(), span));
     }
 
-    /// Split `text` on org-syntax `\[CONTENTS\]`. Glue space before mid-line
-    /// `\[` stays on the Structure island so reflow does not break `is \[`.
-    fn emit_bracket_math_text(
-        input: &str,
-        abs_base: usize,
-        text: &str,
-        line_end: usize,
-        term: Option<ByteSpan>,
-        regions: &mut Vec<SpannedRegion>,
-        in_display_math: &mut Option<DisplayMathDelim>,
-    ) {
-        let mut i = 0;
-        while i < text.len() {
-            let Some(open) = Self::find_unescaped_display_bracket(text, i, b'[') else {
-                Self::emit_prose_slice(input, abs_base + i, &text[i..], term, regions);
-                return;
-            };
-            let prefix = &text[i..open];
-            let struct_start = if prefix.trim().is_empty() {
-                i
-            } else {
-                let glue = prefix.len() - prefix.trim_end_matches([' ', '\t']).len();
-                let prose_end = open - glue;
-                Self::emit_prose_slice(input, abs_base + i, &text[i..prose_end], None, regions);
-                open - glue
-            };
-            if let Some(close) = Self::find_unescaped_display_bracket(text, open + 2, b']') {
-                let after = close + 2;
-                regions.push(SpannedRegion::structure(
-                    input,
-                    ByteSpan::new(abs_base + struct_start, abs_base + after),
-                ));
-                i = after;
-            } else {
-                regions.push(SpannedRegion::structure(
-                    input,
-                    ByteSpan::new(abs_base + struct_start, line_end),
-                ));
-                *in_display_math = Some(DisplayMathDelim::Bracket);
-                return;
-            }
-        }
-        if let Some(term) = term
-            && !term.is_empty()
-        {
-            regions.push(SpannedRegion::structure(input, term));
-        }
-    }
-
-    /// org-element latex-fragment display math: leftover-start `\[` / `\]` or `$$`.
-    fn display_math_open(line: &str) -> Option<DisplayMathDelim> {
-        let t = line.trim();
-        if t == r"\[" {
-            Some(DisplayMathDelim::Bracket)
-        } else if t.starts_with("$$") {
-            Some(DisplayMathDelim::Dollars)
-        } else {
-            None
-        }
-    }
-
-    /// A line that is only `$$` is an opener, not a one-line `$$...$$` block.
-    fn display_math_is_single_line(line: &str, delim: DisplayMathDelim) -> bool {
-        match delim {
-            DisplayMathDelim::Bracket => false,
-            DisplayMathDelim::Dollars => {
-                let t = line.trim();
-                t != "$$" && t.ends_with("$$")
-            }
-        }
-    }
-
-    fn is_display_math_close(line: &str, delim: DisplayMathDelim) -> bool {
-        match delim {
-            DisplayMathDelim::Bracket => line.trim() == r"\]",
-            DisplayMathDelim::Dollars => line.trim_end().ends_with("$$"),
-        }
-    }
-
-    /// Whole-line export snippet. `@@latex:\newpage@@ After.` stays Prose.
-    fn is_export_snippet_line(line: &str) -> bool {
-        org_export_snippet_line(line)
-    }
-
     /// org-element quote-block / center-block contain paragraphs.
     /// org-element special-block (NOTE, ABSTRACT, WARNING, ...) contains
     /// paragraphs. Lesser/literal names stay opaque (GitHub #179).
@@ -843,747 +648,638 @@ impl OrgParser {
     fn is_container_block_name(name: &str) -> bool {
         !matches!(name, "SRC" | "EXAMPLE" | "EXPORT" | "COMMENT" | "VERSE")
     }
+}
 
-    fn greater_kind(name: &str) -> GreaterKind {
-        if Self::is_container_block_name(name) {
-            GreaterKind::Container
-        } else {
-            GreaterKind::Opaque
+/// First `\\[` or `\\]` at or behind `from`. In `\\\\[2ex]` the backslash is
+/// escaped, so that is a line break and not a fragment.
+fn find_unescaped(text: &str, from: usize, token: &str) -> Option<usize> {
+    let mut at = from;
+    while let Some(next) = text.get(at..)?.find(token) {
+        at += next;
+        if !text[..at].ends_with('\\') {
+            return Some(at);
         }
+        at += token.len();
     }
+    None
+}
 
-    /// Hung list/caption/footnote text: prose, then an org line-break
-    /// Structure (`\\[ \t]*$` plus terminator) or a lone terminator.
-    fn emit_hung_text(
-        input: &str,
-        line: &Line<'_>,
-        text_from: usize,
-        regions: &mut Vec<SpannedRegion>,
-    ) {
-        let text = &line.text[text_from..];
-        if let Some(rel) = org_line_break_at(text) {
-            if rel > 0 {
-                regions.push(SpannedRegion::prose(
-                    text[..rel].to_string(),
-                    ByteSpan::new(line.start + text_from, line.start + text_from + rel),
-                ));
-            }
-            let hard = ByteSpan::new(line.start + text_from + rel, line.end);
-            if !hard.is_empty() {
-                regions.push(SpannedRegion::structure(input, hard));
-            }
-            return;
-        }
-        if !text.is_empty() {
-            regions.push(SpannedRegion::prose(
-                text.to_string(),
-                ByteSpan::new(line.start + text_from, line.start + line.text.len()),
-            ));
-        }
-        let term = line.terminator_span();
-        if !term.is_empty() {
-            regions.push(SpannedRegion::structure(input, term));
-        }
-    }
+/// The `\\[ ... \\]` fragments of a line.
+#[derive(Default)]
+struct Fragments {
+    closed: Vec<(usize, usize)>,
+    /// Start of a fragment without its closer on this line.
+    open: Option<usize>,
+}
 
-    /// Append `line.text[from..]` to the running prose buffer.
-    ///
-    /// An org line break flushes prose and emits `\\` plus trailing
-    /// `[ \t]*` and the terminator as Structure so splice copies those
-    /// source bytes (GitHub #232).
-    fn push_prose_or_line_break(
-        input: &str,
-        line: &Line<'_>,
-        from: usize,
-        current_prose: &mut ProseBuf,
-        prose_span: &mut Option<ByteSpan>,
-        regions: &mut Vec<SpannedRegion>,
-        join_space: bool,
-    ) {
-        let piece = &line.text[from..];
-        if let Some(rel) = org_line_break_at(piece) {
-            if !piece[..rel].trim().is_empty() {
-                let lead = Line {
-                    start: line.start + from,
-                    end: line.start + from + rel,
-                    text: &piece[..rel],
+impl Fragments {
+    /// The search for an opener skips `=verbatim=` and `~code~`. The one for a
+    /// closer does not: Emacs looks for the next `\\]` once `\\[` has matched.
+    fn of(text: &str, from: usize) -> Self {
+        let mut out = Self::default();
+        if !text[from..].contains("\\[") {
+            return out;
+        }
+        let bytes = text.as_bytes();
+        // A marker behind the last possible closer of its kind opens nothing.
+        let last = |marker: u8| bytes.iter().rposition(|&b| b == marker).unwrap_or(0);
+        let last = [(b'=', last(b'=')), (b'~', last(b'~'))];
+        let mut i = from;
+        while i < bytes.len() {
+            let byte = bytes[i];
+            if last.contains(&(byte, i)) || !matches!(byte, b'=' | b'~' | b'\\') {
+                i += 1;
+            } else if byte != b'\\' {
+                let marker = char::from(byte);
+                i = crate::sentence::unicode::find_org_display_paired_span(text, i, marker)
+                    .filter(|&end| end > i)
+                    .unwrap_or(i + 1);
+            } else if find_unescaped(&text[..text.len().min(i + 2)], i, "\\[") == Some(i) {
+                let Some(close) = find_unescaped(text, i + 2, "\\]") else {
+                    out.open = Some(i);
+                    return out;
                 };
-                push_prose_line(current_prose, prose_span, &lead, join_space, false);
+                out.closed.push((i, close + 2));
+                i = close + 2;
+            } else {
+                i += 1;
             }
-            flush_prose_spanned(current_prose, prose_span, regions);
-            let hard = ByteSpan::new(line.start + from + rel, line.end);
-            if !hard.is_empty() {
-                regions.push(SpannedRegion::structure(input, hard));
+        }
+        out
+    }
+}
+
+/// Lines that end a block, sorted, for each kind of block.
+///
+/// An opener without its closer is text. Looking for the closer from each
+/// opener anew would read the rest of the document once per opener.
+#[derive(Default)]
+struct Closers {
+    /// `#+END_NAME`, by upper-case name.
+    blocks: HashMap<String, Vec<usize>>,
+    /// `\\end{NAME}` at the end of a line, by lower-case name.
+    latex: HashMap<String, Vec<usize>>,
+    drawers: Vec<usize>,
+    dynamic: Vec<usize>,
+    dollars: Vec<usize>,
+    brackets: Vec<usize>,
+}
+
+impl Closers {
+    fn new(lines: &[Line<'_>]) -> Self {
+        let mut out = Self::default();
+        for (i, line) in lines.iter().enumerate() {
+            let text = line.text;
+            if let Some(name) = OrgParser::block_end_name(text) {
+                out.blocks.entry(name).or_default().push(i);
             }
-            return;
+            if let Some(name) = latex_end_name(text) {
+                let name = name.to_ascii_lowercase();
+                out.latex.entry(name).or_default().push(i);
+            }
+            if OrgParser::is_drawer_end(text) {
+                out.drawers.push(i);
+            }
+            if OrgParser::is_dynamic_block_end(text) {
+                out.dynamic.push(i);
+            }
+            if text.trim_end().ends_with("$$") {
+                out.dollars.push(i);
+            }
+            if find_unescaped(text, 0, "\\]").is_some() {
+                out.brackets.push(i);
+            }
         }
-        if from == 0 {
-            push_prose_line(current_prose, prose_span, line, join_space, true);
-            return;
+        out
+    }
+
+    /// First of `closers` behind line `i` and in front of line `end`.
+    fn next(closers: Option<&Vec<usize>>, i: usize, end: usize) -> Option<usize> {
+        let closers = closers?;
+        let at = closers.partition_point(|&line| line <= i);
+        closers.get(at).copied().filter(|&line| line < end)
+    }
+}
+
+/// Name in an `\\end{NAME}` that closes its line.
+fn latex_end_name(line: &str) -> Option<&str> {
+    let body = line.trim_end_matches([' ', '\t']).strip_suffix('}')?;
+    let name = &body[body.rfind('{')? + 1..];
+    let head = &body[..body.len() - name.len()];
+    let start = head.len().checked_sub("\\end{".len())?;
+    head.get(start..)?
+        .eq_ignore_ascii_case("\\end{")
+        .then_some(name)
+}
+
+/// The blanks at an edge or at a sentence end of `text` are more than layout,
+/// or there is no text at all.
+fn keeps_blanks(text: &str) -> bool {
+    has_edge_blank(text)
+        || sentence_ends_in_wide_blank(text)
+        // `\_ ` is an entity, and the blanks behind it are part of it.
+        || text.trim_end_matches([' ', '\t']).ends_with("\\_")
+}
+
+/// Column of the first character of `line`, with tab stops every eight
+/// columns, and the bytes in front of it.
+fn org_indent(line: &str) -> (usize, usize) {
+    let bytes = line.len() - line.trim_start_matches([' ', '\t']).len();
+    let col =
+        line.as_bytes()[..bytes].iter().fold(
+            0,
+            |col, &b| if b == b'\t' { col / 8 * 8 + 8 } else { col + 1 },
+        );
+    (col, bytes)
+}
+
+/// Lists and footnotes that are open. A block has lists of its own.
+#[derive(Default)]
+struct ListContext {
+    /// Column of the bullet of each open item, outermost first.
+    bullets: Vec<usize>,
+    /// Blank lines in a row. Two of them end a list and a footnote.
+    blanks: usize,
+}
+
+impl ListContext {
+    /// A line that starts at `col` ends every item whose bullet is not to the
+    /// left of it. True when it ended one.
+    fn close(&mut self, col: usize) -> bool {
+        let before = self.bullets.len();
+        while self.bullets.last().is_some_and(|&bullet| bullet >= col) {
+            self.bullets.pop();
         }
-        let rest = Line {
-            start: line.start + from,
-            end: line.end,
-            text: piece,
+        self.bullets.len() < before
+    }
+}
+
+/// An open quote, center, or special block, with the lists outside of it.
+struct OpenBlock {
+    /// Line of its `#+END_NAME`.
+    end: usize,
+    outside: ListContext,
+}
+
+struct OrgWalk<'a> {
+    input: &'a str,
+    lines: &'a [Line<'a>],
+    closers: Closers,
+    regions: Vec<SpannedRegion>,
+    prose: ProseBuf,
+    span: Option<ByteSpan>,
+    /// Terminator of the last held line of hung text. It is a region of its
+    /// own.
+    term: Option<ByteSpan>,
+    /// The held text is indented, or stands behind a marker.
+    hung: bool,
+    /// Indent of the held text when no marker is in front of it.
+    indented: Option<usize>,
+    lists: ListContext,
+    blocks: Vec<OpenBlock>,
+}
+
+impl OrgWalk<'_> {
+    fn flush(&mut self) {
+        flush_prose_spanned(&mut self.prose, &mut self.span, &mut self.regions);
+        if let Some(term) = self.term.take() {
+            self.slice(term.start, term.end);
+        }
+        self.hung = false;
+        self.indented = None;
+    }
+
+    fn slice(&mut self, start: usize, end: usize) {
+        if start < end {
+            let span = ByteSpan::new(start, end);
+            self.regions
+                .push(SpannedRegion::structure(self.input, span));
+        }
+    }
+
+    /// Flush above a line that starts with `text` and stays as it is.
+    ///
+    /// The reflow stage puts some of these on the line above, unless the line
+    /// end is a region of its own.
+    fn flush_above(&mut self, text: &str) {
+        let pulled_up = text.starts_with(['$', '`', ')', ']', '}']) || text == "\\";
+        if pulled_up
+            && self.term.is_none()
+            && let Some(span) = &mut self.span
+        {
+            let held = self.input[span.start..span.end].trim_end_matches(['\n', '\r']);
+            let end = span.start + held.len();
+            self.term = Some(ByteSpan::new(end, span.end));
+            span.end = end;
+        }
+        self.flush();
+    }
+
+    /// Emit a whole line as it stands.
+    fn keep(&mut self, line: &Line<'_>) {
+        self.flush_above(line.text.trim_start());
+        self.slice(line.start, line.end);
+    }
+
+    fn keep_lines(&mut self, from: usize, to: usize) {
+        let lines = self.lines;
+        for line in &lines[from..to] {
+            self.keep(line);
+        }
+    }
+
+    /// Hold `line.text[from..]` as prose. A line break object (`\\\\`) at its
+    /// end stays structure and ends the held text.
+    fn push(&mut self, line: &Line<'_>, from: usize) {
+        let piece = &line.text[from..];
+        let to = org_line_break_at(piece).unwrap_or(piece.len());
+        let text = &piece[..to];
+        // A no-break space or a wide space at either end is part of the text.
+        let kept = if self.prose.is_empty() {
+            text.trim_end_matches(is_break_space)
+        } else {
+            trim_line_text(text)
         };
-        push_prose_line(current_prose, prose_span, &rest, join_space, true);
+        if to < piece.len() && kept.is_empty() {
+            // The line holds nothing but the break.
+            self.flush_above("\\");
+            self.slice(line.start + from, line.end);
+            return;
+        }
+        if !kept.is_empty() {
+            if !self.prose.is_empty() {
+                join_prose_gap(&mut self.prose);
+            }
+            self.prose.push_str(kept);
+            let kept_end = text.find(kept).unwrap_or(0) + kept.len();
+            let end = if to < piece.len() {
+                // Blanks in front of a line break stay where they are.
+                line.start + from + kept_end
+            } else if self.hung {
+                line.start + from + to
+            } else {
+                line.end
+            };
+            match &mut self.span {
+                Some(span) => span.end = end,
+                None => self.span = Some(ByteSpan::new(line.start + from, end)),
+            }
+        }
+        if to < piece.len() {
+            self.term = None;
+            self.flush();
+            self.slice(line.start + from + to, line.end);
+        } else {
+            self.term = self.hung.then(|| line.terminator_span());
+        }
     }
 
-    fn inside_opaque(stack: &[OpenGreater]) -> bool {
-        stack.iter().any(|b| b.kind == GreaterKind::Opaque)
+    /// Emit `line.text[..marker]` as a marker and hold the text behind it.
+    fn hang(&mut self, line: &Line<'_>, marker: usize) {
+        self.flush();
+        self.slice(line.start, line.start + marker);
+        self.hung = true;
+        self.push(line, marker);
     }
 
-    fn push_greater(stack: &mut Vec<OpenGreater>, name: String) {
-        let kind = Self::greater_kind(&name);
-        stack.push(OpenGreater { name, kind });
+    fn run(&mut self) {
+        let mut pragma_off = false;
+        let mut i = 0;
+        while i < self.lines.len() {
+            let line = &self.lines[i];
+            if let Some(on) = super::check_pragma(line.text) {
+                pragma_off = !on;
+                self.keep(line);
+                i += 1;
+            } else if pragma_off {
+                self.keep(line);
+                i += 1;
+            } else {
+                i = self.element(i);
+            }
+        }
+        self.flush();
     }
 
-    fn pop_matching_greater(stack: &mut Vec<OpenGreater>, end_name: &str) {
-        if stack.last().is_some_and(|b| b.name == end_name) {
-            stack.pop();
+    /// Emit the element that starts on line `i`, or add the line to the
+    /// paragraph above it. Returns the next line to look at.
+    fn element(&mut self, i: usize) -> usize {
+        let line = &self.lines[i];
+        let text = line.text;
+        if self.blocks.last().is_some_and(|block| block.end == i) {
+            self.keep(line);
+            if let Some(block) = self.blocks.pop() {
+                self.lists = block.outside;
+            }
+            return i + 1;
+        }
+        if text.trim_matches([' ', '\t']).is_empty() {
+            self.flush();
+            self.lists.blanks += 1;
+            if self.lists.blanks > 1 {
+                self.lists.bullets.clear();
+            }
+            let blank = SpannedRegion::blank(self.input, line.span());
+            self.regions.push(blank);
+            return i + 1;
+        }
+        let (col, indent) = org_indent(text);
+        let left_an_item = self.lists.close(col);
+        self.lists.blanks = 0;
+
+        if let Some(end) = self.block(i) {
+            return end;
+        }
+        if OrgParser::is_structure_line(text) {
+            self.keep(line);
+            if is_org_headline(text) {
+                self.lists.bullets.clear();
+            }
+            return i + 1;
+        }
+        // Right below a headline the whole line is planning, with whatever
+        // else stands on it, and no part of it is text.
+        let below_headline = i > 0 && is_org_headline(self.lines[i - 1].text);
+        if below_headline && org_planning_key_len(&text[indent..]).is_some() {
+            self.keep(line);
+            return i + 1;
+        }
+        if let Some(marker) = org_planning_marker_len(text) {
+            if text[..indent].contains('\t') || keeps_blanks(&text[marker..]) {
+                self.keep(line);
+            } else {
+                self.hang(line, marker);
+            }
+            return i + 1;
+        }
+        if let Some(marker) = org_footnote_definition_marker_len(text) {
+            if !text[marker..].is_empty() && keeps_blanks(&text[marker..]) {
+                self.keep(line);
+            } else {
+                self.hang(line, marker);
+            }
+            return i + 1;
+        }
+        if let Some(marker) = org_list_marker_len(text) {
+            self.item(line, col, indent, marker);
+            return i + 1;
+        }
+        if let Some(end) = self.display_math(i, indent) {
+            return end;
+        }
+        if let Some(marker) = org_plain_link_marker_len(text).filter(|_| !keeps_blanks(text))
+            && self.lists.bullets.is_empty()
+        {
+            // The link stays at the start of its line.
+            self.flush();
+            if text[marker..].trim().is_empty() {
+                self.keep(line);
+            } else {
+                self.slice(line.start, line.start + marker);
+                self.push(line, marker);
+            }
+            return i + 1;
+        }
+        self.text(line, indent, left_an_item);
+        i + 1
+    }
+
+    /// A line of a paragraph.
+    fn text(&mut self, line: &Line<'_>, indent: usize, left_an_item: bool) {
+        // Blanks of a tab would be made up of spaces on the lines below.
+        let tab = line.text[..indent].contains('\t');
+        if tab || keeps_blanks(line.text) {
+            self.keep(line);
+            return;
+        }
+        // An indented first line above flush ones is a layout of its own.
+        let same_indent = self.indented.is_none_or(|bytes| bytes == indent);
+        // `- one` above `two :: three` would become an item with a tag.
+        let tag = self.hung
+            && self.indented.is_none()
+            && line.text.contains("::")
+            && org_item_tag_end(&format!(" {}", line.text.trim())).is_some();
+        // Without its `#+END:` this is text, but Org starts a paragraph here.
+        let dynamic = OrgParser::is_dynamic_block_begin(line.text);
+        let goes_on = !self.prose.is_empty() && !left_an_item && same_indent && !tag && !dynamic;
+        if goes_on {
+            self.push(line, 0);
+            return;
+        }
+        self.flush();
+        if indent > 0 {
+            self.hang(line, indent);
+            self.indented = Some(indent);
+        } else {
+            self.push(line, 0);
+        }
+    }
+
+    /// `- text`, `1. text`, or `- tag :: text`. `indent` counts the bytes in
+    /// front of the bullet, `marker` those up to the text.
+    fn item(&mut self, line: &Line<'_>, col: usize, indent: usize, marker: usize) {
+        self.lists.bullets.push(col);
+        let mut end = marker;
+        end += org_item_tag_end(&line.text[marker..]).unwrap_or(0);
+        let text = &line.text[end..];
+        let edge = !text.is_empty() && keeps_blanks(text);
+        // The text below hangs at the marker, which has to be to the right of
+        // the bullet. A tab in front of the bullet counts for one column then.
+        if line.text[..indent].contains('\t') || edge {
+            self.keep(line);
+            return;
+        }
+        if end == marker {
+            let wide = end + (text.len() - text.trim_start_matches(' ').len());
+            if wide > end && crate::reflow::is_hanging_marker(&line.text[..wide]) {
+                end = wide;
+            }
+        }
+        self.hang(line, end);
+    }
+
+    /// `#+BEGIN_`, a drawer, or a LaTeX environment that has a closer.
+    fn block(&mut self, i: usize) -> Option<usize> {
+        let line = &self.lines[i];
+        let text = line.text;
+        let limit = self.blocks.last().map_or(self.lines.len(), |b| b.end);
+        if let Some(name) = OrgParser::block_begin_name(text) {
+            let end = Closers::next(self.closers.blocks.get(&name), i, limit)?;
+            if name == "SRC" {
+                let closer = &self.lines[end];
+                self.flush();
+                self.regions.push(SpannedRegion::code(
+                    self.input,
+                    OrgParser::src_language(text),
+                    line.span(),
+                    ByteSpan::new(line.end, closer.start),
+                    closer.span(),
+                ));
+                return Some(end + 1);
+            }
+            if !OrgParser::is_container_block_name(&name) {
+                self.keep_lines(i, end + 1);
+                return Some(end + 1);
+            }
+            let outside = std::mem::take(&mut self.lists);
+            self.blocks.push(OpenBlock { end, outside });
+            match OrgParser::block_begin_marker_len(text) {
+                Some(marker) if !text[marker..].trim().is_empty() => {
+                    self.hang(line, marker);
+                    self.flush();
+                }
+                _ => self.keep(line),
+            }
+            return Some(i + 1);
+        }
+        let end = if OrgParser::is_dynamic_block_begin(text) {
+            Closers::next(Some(&self.closers.dynamic), i, limit)?
+        } else if is_org_drawer_begin(text) {
+            Closers::next(Some(&self.closers.drawers), i, limit)?
+        } else {
+            let (name, behind) = OrgParser::latex_begin_name(text)?;
+            if let Some(at) = OrgParser::latex_end_eol_at(text, &name, behind) {
+                let cut = at + OrgParser::latex_end_len(&name);
+                debug_assert!(text[cut..].trim().is_empty());
+                self.keep(line);
+                return Some(i + 1);
+            }
+            let name = name.to_ascii_lowercase();
+            Closers::next(self.closers.latex.get(&name), i, limit)?
+        };
+        self.keep_lines(i, end + 1);
+        Some(end + 1)
+    }
+
+    /// `$$ ... $$` at the start of a line, or `\\[ ... \\]` anywhere in it.
+    fn display_math(&mut self, i: usize, indent: usize) -> Option<usize> {
+        let line = &self.lines[i];
+        let text = line.text;
+        let limit = self.blocks.last().map_or(self.lines.len(), |b| b.end);
+        if text.trim_start().starts_with("$$") {
+            if text.trim() != "$$" && text.trim_end().ends_with("$$") {
+                self.keep(line);
+                return Some(i + 1);
+            }
+            let end = Closers::next(Some(&self.closers.dollars), i, limit)?;
+            self.keep_lines(i, end + 1);
+            return Some(end + 1);
+        }
+        let found = Fragments::of(text, 0);
+        let end = match (found.open, found.closed.is_empty()) {
+            (None, true) => return None,
+            (None, false) => i,
+            (Some(_), _) => match Closers::next(Some(&self.closers.brackets), i, limit) {
+                Some(end) => end,
+                None if found.closed.is_empty() => return None,
+                None => i,
+            },
+        };
+        // The reflow stage sets a fragment off with a line end, which shows as
+        // a blank. Text right in front of it does not allow that. The end of
+        // `=code=` or `~code~` is set off all the same.
+        let touches = found.closed.iter().map(|(open, _)| *open).chain(found.open);
+        let touches = touches.into_iter().any(|open| {
+            let before = &text[..open];
+            let shut = found.closed.iter().any(|(_, close)| *close == open);
+            !(shut || before.trim().is_empty() || before.ends_with([' ', '\t', '=', '~']))
+        });
+        if touches || keeps_blanks(text) || indent > 0 || !self.lists.bullets.is_empty() {
+            // The pieces of a hung line would lose the indent of the item.
+            let mut end = end;
+            // Another fragment may start behind the closer of this one.
+            while end > i
+                && let Some(cut) = find_unescaped(self.lines[end].text, 0, "\\]")
+                && Fragments::of(self.lines[end].text, cut + 2).open.is_some()
+                && let Some(next) = Closers::next(Some(&self.closers.brackets), end, limit)
+            {
+                end = next;
+            }
+            self.keep_lines(i, end + 1);
+            return Some(end + 1);
+        }
+        self.flush();
+        let (mut at, mut from, mut found) = (i, 0, found);
+        loop {
+            self.fragments(&self.lines[at], from, &found);
+            let next = found
+                .open
+                .and_then(|_| Closers::next(Some(&self.closers.brackets), at, limit));
+            let Some(end) = next else {
+                return Some(at + 1);
+            };
+            // The fragment goes on to its closer on a later line.
+            self.keep_lines(at + 1, end);
+            let closer = &self.lines[end];
+            let cut = find_unescaped(closer.text, 0, "\\]").map_or(0, |at| at + 2);
+            if keeps_blanks(&closer.text[cut..]) {
+                self.keep(closer);
+                return Some(end + 1);
+            }
+            self.slice(closer.start, closer.start + cut);
+            found = Fragments::of(closer.text, cut);
+            (at, from) = (end, cut);
+        }
+    }
+
+    /// Emit `line.text[from..]` with its fragments as structure.
+    ///
+    /// The blank in front of a fragment goes with it, so that the reflow stage
+    /// does not break `is \\[`.
+    fn fragments(&mut self, line: &Line<'_>, from: usize, found: &Fragments) {
+        let text = line.text;
+        let mut at = from;
+        let open = found.open.map(|open| (open, text.len()));
+        for (open, close) in found.closed.iter().copied().chain(open) {
+            let before = text[at..open].trim_end_matches([' ', '\t']);
+            let start = if before.trim().is_empty() {
+                at
+            } else {
+                let start = line.start + at;
+                OrgParser::emit_prose_slice(self.input, start, before, None, &mut self.regions);
+                at + before.len()
+            };
+            let end = if close == text.len() && found.open.is_some() {
+                line.end
+            } else {
+                line.start + close
+            };
+            self.slice(line.start + start, end);
+            at = close;
+        }
+        if found.open.is_none() {
+            let term = Some(line.terminator_span());
+            let start = line.start + at;
+            OrgParser::emit_prose_slice(self.input, start, &text[at..], term, &mut self.regions);
         }
     }
 }
 
 impl FormatParser for OrgParser {
     fn parse_full(&self, input: &str) -> Vec<SpannedRegion> {
-        let mut regions: Vec<SpannedRegion> = Vec::new();
-        let mut current_prose = ProseBuf::default();
-        let mut prose_span: Option<ByteSpan> = None;
-        // Open greater-element names. `#+END_NAME` pops only a matching top
-        // (org-element / orgize); a mismatched closer stays structure.
-        // Quote/center are containers (inner Prose); verse and other names are opaque.
-        let mut block_stack: Vec<OpenGreater> = Vec::new();
-        let mut in_src_block = false;
-        let mut in_dynamic_block = false;
-        let mut src_lang: Option<String> = None;
-        let mut src_header = ByteSpan::default();
-        let mut src_body_start = 0usize;
-        let mut in_drawer = false;
-        let mut in_latex_env: Option<String> = None;
-        let mut in_display_math: Option<DisplayMathDelim> = None;
-        let mut pragma_off = false;
-        // Track list item context: indent level of the marker text.
-        // Continuation lines indented at or beyond this level belong to the item.
-        let mut list_item_indent: Option<usize> = None;
-        // Bullet columns, outer first. A line indented at or before a
-        // bullet ends that item; an outer bullet stays open.
-        let mut list_stack: Vec<usize> = Vec::new();
-        // org-list-end-re ends a plain list on two blanks. One blank
-        // keeps the item open for an indented paragraph.
-        let mut list_saw_blank = false;
-        // org-element footnote-separator is headline / next `[fn:]` /
-        // two consecutive blanks. One blank plus an indented
-        // continuation stays in the definition.
-        let mut in_footnote_def = false;
-        let mut footnote_saw_blank = false;
-
-        for line in iter_lines(input) {
-            let line_text = line.text;
-            // Check for snapper:off/on pragmas. Inside a source block we
-            // defer pragma handling to the code-block reflow so the
-            // language's own comment marker controls the freeze.
-            if !in_src_block {
-                if let Some(on) = super::check_pragma(line_text) {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    pragma_off = !on;
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                    continue;
-                }
-
-                // Inside pragma-off region: pass through unchanged
-                if pragma_off {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                    continue;
-                }
-            }
-
-            // Inside a source block -- buffer body until #+END_SRC
-            if in_src_block {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                if Self::is_src_end(line_text) {
-                    in_src_block = false;
-                    regions.push(SpannedRegion::code(
-                        input,
-                        src_lang.take(),
-                        src_header,
-                        ByteSpan::new(src_body_start, line.start),
-                        line.span(),
-                    ));
-                }
-                continue;
-            }
-
-            // Inside an opaque greater block -- everything is structure.
-            // Quote/center are containers: fall through and parse inner
-            // regions (Prose, SRC, nested opaque blocks). Verse-block
-            // body is leftover opaque (GitHub #395).
-            if Self::inside_opaque(&block_stack) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                if let Some(end_name) = Self::block_end_name(line_text) {
-                    Self::pop_matching_greater(&mut block_stack, &end_name);
-                } else if let Some(begin_name) = Self::block_begin_name(line_text) {
-                    Self::push_greater(&mut block_stack, begin_name);
-                }
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Inside a drawer -- everything is structure
-            if in_drawer {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                if Self::is_drawer_end(line_text) {
-                    in_drawer = false;
-                }
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Inside a LaTeX environment -- everything is structure
-            if let Some(ref env) = in_latex_env {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                let done = Self::is_latex_end(line_text, env);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                if done {
-                    in_latex_env = None;
-                }
-                continue;
-            }
-
-            // Inside display math \[...\] / $$...$$ -- everything is structure
-            if let Some(delim) = in_display_math {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                if delim == DisplayMathDelim::Bracket {
-                    if let Some(close) = Self::find_unescaped_display_bracket(line_text, 0, b']') {
-                        let after = close + 2;
-                        let struct_end = if line_text[after..].trim().is_empty() {
-                            line.end
-                        } else {
-                            line.start + after
-                        };
-                        regions.push(SpannedRegion::structure(
-                            input,
-                            ByteSpan::new(line.start, struct_end),
-                        ));
-                        in_display_math = None;
-                        if !line_text[after..].trim().is_empty() {
-                            Self::emit_prose_slice(
-                                input,
-                                line.start + after,
-                                &line_text[after..],
-                                Some(line.terminator_span()),
-                                &mut regions,
-                            );
-                        }
-                        continue;
-                    }
-                } else if Self::is_display_math_close(line_text, delim) {
-                    in_display_math = None;
-                }
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Source block begin (#+BEGIN_SRC LANG ...). Unmatched opener
-            // is a paragraph (org-element src-block-parser / GitHub #355).
-            if let Some(lang) = Self::is_src_begin(line_text)
-                && Self::remaining_has_src_end(&input[line.end..])
-            {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                in_src_block = true;
-                src_lang = lang;
-                src_header = line.span();
-                src_body_start = line.end;
-                continue;
-            }
-
-            // #+BEGIN_NAME: container open (quote/center/special) or opaque.
-            // Unmatched opener is a paragraph (org-element / GitHub #355).
-            if let Some(name) = Self::block_begin_name(line_text) {
-                let unmatched = Self::unmatched_greater_is_paragraph(&name)
-                    && !Self::remaining_has_named_block_end(&input[line.end..], &name);
-                if !unmatched {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    let container = Self::is_container_block_name(&name);
-                    Self::push_greater(&mut block_stack, name);
-                    if container
-                        && let Some(marker_len) = Self::block_begin_marker_len(line_text)
-                        && !line_text[marker_len..].trim().is_empty()
-                    {
-                        regions.push(SpannedRegion::structure(
-                            input,
-                            ByteSpan::new(line.start, line.start + marker_len),
-                        ));
-                        Self::emit_hung_text(input, &line, marker_len, &mut regions);
-                        continue;
-                    }
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                    continue;
-                }
-            }
-
-            // #+END_NAME: matching container closer, or mismatched Structure.
-            if let Some(end_name) = Self::block_end_name(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                Self::pop_matching_greater(&mut block_stack, &end_name);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Drawer begin (`:NAME:` only; `:See also:` is not a name).
-            // Unmatched `:NAME:` without `:END:` is a paragraph.
-            if Self::is_drawer_begin(line_text)
-                && Self::remaining_has_drawer_end(&input[line.end..])
-            {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                in_drawer = true;
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Fixed-width (`: text`) is Structure, not a drawer.
-            if Self::is_fixed_width(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Horizontal rule (`-----`) is Structure and a paragraph boundary.
-            if Self::is_horizontal_rule(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // LaTeX environment begin (\begin{equation} etc.).
-            // Unmatched \begin{env} is a paragraph (org-element
-            // latex-environment-parser / GitHub #355). Closer is
-            // `\\end{NAME}[ \t]*$` (EOL), not leftover-start.
-            if let Some((env, begin_at)) = Self::latex_begin_name(line_text) {
-                if let Some(end_at) = Self::latex_end_eol_at(line_text, &env, begin_at) {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    let cmd_end = end_at + Self::latex_end_len(&env);
-                    if line_text[cmd_end..].trim().is_empty() {
-                        regions.push(SpannedRegion::structure(input, line.span()));
-                    } else {
-                        regions.push(SpannedRegion::structure(
-                            input,
-                            ByteSpan::new(line.start, line.start + cmd_end),
-                        ));
-                        Self::emit_prose_slice(
-                            input,
-                            line.start + cmd_end,
-                            &line_text[cmd_end..],
-                            Some(line.terminator_span()),
-                            &mut regions,
-                        );
-                    }
-                    continue;
-                } else if Self::remaining_has_latex_end(&input[line.end..], &env) {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    in_latex_env = Some(env);
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                    continue;
-                }
-            }
-
-            // Display math: leftover-start $$ (2le9). Unmatched $$ is
-            // not a fragment. `\[CONTENTS\]` may be mid-line.
-            if let Some(DisplayMathDelim::Dollars) = Self::display_math_open(line_text) {
-                let single =
-                    Self::display_math_is_single_line(line_text, DisplayMathDelim::Dollars);
-                if single || Self::remaining_has_dollar_close(&input[line.end..]) {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    if !single {
-                        in_display_math = Some(DisplayMathDelim::Dollars);
-                    }
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                    continue;
-                }
-            }
-
-            // Export snippet line (@@latex:...@@)
-            if Self::is_export_snippet_line(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Blank line
-            if line_text.trim().is_empty() {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                if in_footnote_def && !footnote_saw_blank {
-                    footnote_saw_blank = true;
-                } else if !in_footnote_def && list_item_indent.is_some() && !list_saw_blank {
-                    list_saw_blank = true;
-                } else {
-                    in_footnote_def = false;
-                    footnote_saw_blank = false;
-                    list_stack.clear();
-                    list_item_indent = None;
-                    list_saw_blank = false;
-                }
-                regions.push(SpannedRegion::blank(input, line.span()));
-                continue;
-            }
-
-            // Inside a dynamic block (`#+BEGIN: NAME` ... `#+END:`) -- Structure.
-            if in_dynamic_block {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                if Self::is_dynamic_block_end(line_text) {
-                    in_dynamic_block = false;
-                }
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // #+BEGIN: NAME -- org-element dynamic block. Body stays Structure
-            // through #+END: / #+END (GitHub #178). Unmatched opener is a
-            // paragraph.
-            if Self::is_dynamic_block_begin(line_text)
-                && Self::remaining_has_dynamic_block_end(&input[line.end..])
-            {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                in_dynamic_block = true;
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Keyword/directive (`#+CAPTION:`, `#+NAME:`, `#+ATTR_*`,
-            // `#+TITLE:`, …). Any case. The whole line stays structure,
-            // including `#+CAPTION[short]:` and `#+CAPTION[short]+:`.
-            if Self::is_keyword(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Comment
-            if Self::is_comment(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Table row (`| ...`) or table-rule (`+---+`).
-            if Self::is_table_row(line_text) || Self::is_table_rule(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Bare file/http links: URL is Structure; leftover after
-            // the path is hung Prose (org-element plain link).
-            if let Some(marker_len) = org_plain_link_marker_len(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                list_stack.clear();
-                list_item_indent = None;
-                list_saw_blank = false;
-                let body = &line_text[marker_len..];
-                if body.trim().is_empty() {
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                } else {
-                    regions.push(SpannedRegion::structure(
-                        input,
-                        ByteSpan::new(line.start, line.start + marker_len),
-                    ));
-                    Self::emit_hung_text(input, &line, marker_len, &mut regions);
-                }
-                continue;
-            }
-            if Self::is_standalone_org_link(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                list_stack.clear();
-                list_item_indent = None;
-                list_saw_blank = false;
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Headline: keep the entire line as Structure.
-            // Splitting Structure(stars)+Prose(title) reflowed multi-sentence
-            // titles and left continuation lines without stars (orphan body).
-            // Org headlines are single-line; do not reflow them.
-            if HEADLINE_RE.is_match(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                in_footnote_def = false;
-                footnote_saw_blank = false;
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Planning / clock stay Structure so they do not join the next paragraph.
-            // Leftover after a planning timestamp is hung Prose.
-            if let Some(marker_len) = org_planning_marker_len(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                let body = &line_text[marker_len..];
-                if body.trim().is_empty() {
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                } else {
-                    regions.push(SpannedRegion::structure(
-                        input,
-                        ByteSpan::new(line.start, line.start + marker_len),
-                    ));
-                    list_stack.clear();
-                    list_item_indent = Some(marker_len);
-                    list_saw_blank = false;
-                    Self::emit_hung_text(input, &line, marker_len, &mut regions);
-                }
-                continue;
-            }
-            if Self::is_clock_line(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Column-0 diary-sexp is its own element, not a paragraph
-            // (org-element-diary-sexp-parser; GitHub #309).
-            if Self::is_diary_sexp(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                continue;
-            }
-
-            // Footnote definition: org-footnote-definition-re `^\[fn:LABEL\]`.
-            // Marker is Structure; same-line body is hung Prose (GitHub #180).
-            if let Some(marker_len) = org_footnote_definition_marker_len(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                list_stack.clear();
-                list_item_indent = Some(marker_len);
-                list_saw_blank = false;
-                in_footnote_def = true;
-                footnote_saw_blank = false;
-                let marker_span = ByteSpan::new(line.start, line.start + marker_len);
-                regions.push(SpannedRegion::structure(input, marker_span));
-                Self::emit_hung_text(input, &line, marker_len, &mut regions);
-                continue;
-            }
-
-            // Indented leftover after one blank stays in the footnote.
-            if in_footnote_def && footnote_saw_blank {
-                let leading = indent_len(line_text);
-                if leading > 0 {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    list_stack.clear();
-                    list_item_indent = Some(leading);
-                    list_saw_blank = false;
-                    footnote_saw_blank = false;
-                    regions.push(SpannedRegion::structure(
-                        input,
-                        ByteSpan::new(line.start, line.start + leading),
-                    ));
-                    Self::emit_hung_text(input, &line, leading, &mut regions);
-                    continue;
-                }
-                in_footnote_def = false;
-                footnote_saw_blank = false;
-            }
-
-            // List item: bullet is structure. An item tag (`tag ::`)
-            // stays on that line; the description after ` :: ` hangs.
-            if let Some(caps) = LIST_ITEM_RE.captures(line_text) {
-                flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                let marker = &caps[1];
-                // An item ends at a line indented <= its bullet. The text
-                // column (`1. ` is three) is the hang, not that test, so a
-                // two-space line stays in a column-0 item.
-                let bullet_col = marker.len() - marker.trim_start().len();
-                while list_stack.last().is_some_and(|&col| col >= bullet_col) {
-                    list_stack.pop();
-                }
-                list_stack.push(bullet_col);
-                list_item_indent = Some(bullet_col + 1);
-                list_saw_blank = false;
-                in_footnote_def = false;
-                footnote_saw_blank = false;
-                let struct_len = org_item_tag_end(&line_text[marker.len()..])
-                    .map(|n| marker.len() + n)
-                    .unwrap_or(marker.len());
-                let marker_span = ByteSpan::new(line.start, line.start + struct_len);
-                regions.push(SpannedRegion::structure(input, marker_span));
-                Self::emit_hung_text(input, &line, struct_len, &mut regions);
-                continue;
-            }
-
-            // List item continuation: indented line following a list item.
-            // Pop bullets this line ends, then keep an outer item whose
-            // bullet is still to the left.
-            let leading = indent_len(line_text);
-            // Popping a child must not append this line onto the child's prose.
-            let mut returned_to_outer = false;
-            if !list_stack.is_empty() {
-                while list_stack.last().is_some_and(|&col| leading <= col) {
-                    list_stack.pop();
-                    returned_to_outer = true;
-                }
-                list_item_indent = list_stack.last().map(|col| col + 1);
-                if list_stack.is_empty() {
-                    list_saw_blank = false;
-                }
-            }
-            if let Some(indent) = list_item_indent {
-                if leading >= indent
-                    && !line_text.trim().is_empty()
-                    && Self::find_unescaped_display_bracket(line_text, 0, b'[').is_none()
-                {
-                    // Append to the previous Prose region of the list item.
-                    // The last three regions are Structure(marker), Prose(text), Structure(\n)
-                    // We want to extend the Prose region.
-                    let is_term = matches!(
-                        regions.last(),
-                        Some(SpannedRegion {
-                            region: Region::Structure(s),
-                            ..
-                        }) if s == "\n"
-                    );
-                    let is_hard = matches!(
-                        regions.last(),
-                        Some(SpannedRegion {
-                            region: Region::Structure(s),
-                            ..
-                        }) if is_org_line_break_structure(s)
-                    );
-                    if returned_to_outer {
-                        if leading > 0 {
-                            regions.push(SpannedRegion::structure(
-                                input,
-                                ByteSpan::new(line.start, line.start + leading),
-                            ));
-                        }
-                        Self::emit_hung_text(input, &line, leading, &mut regions);
-                        list_saw_blank = false;
-                        continue;
-                    }
-                    if is_term {
-                        // A tag-only item has Structure then a newline and
-                        // no Prose. The next indented line is the description.
-                        let prev_is_prose = regions
-                            .iter()
-                            .rev()
-                            .nth(1)
-                            .is_some_and(|r| matches!(r.region, Region::Prose(_)));
-                        if !prev_is_prose {
-                            if leading > 0 {
-                                regions.push(SpannedRegion::structure(
-                                    input,
-                                    ByteSpan::new(line.start, line.start + leading),
-                                ));
-                            }
-                            Self::emit_hung_text(input, &line, leading, &mut regions);
-                            list_saw_blank = false;
-                            continue;
-                        }
-                        regions.pop();
-                        if let Some(break_at) = org_line_break_at(line_text) {
-                            let content = trim_line_text(&line_text[..break_at]);
-                            if !content.is_empty()
-                                && let Some(prev) = regions.last_mut()
-                            {
-                                if let Region::Prose(prose) = &mut prev.region {
-                                    join_prose_gap_string(prose);
-                                    prose.push_str(content);
-                                }
-                                if let Some(RegionOrigin::Whole(span)) = &mut prev.origin {
-                                    span.end = line.start + break_at;
-                                }
-                            }
-                            let hard = ByteSpan::new(line.start + break_at, line.end);
-                            if !hard.is_empty() {
-                                regions.push(SpannedRegion::structure(input, hard));
-                            }
-                        } else {
-                            if let Some(prev) = regions.last_mut() {
-                                if let Region::Prose(prose) = &mut prev.region {
-                                    join_prose_gap_string(prose);
-                                    prose.push_str(trim_line_text(line_text));
-                                }
-                                if let Some(RegionOrigin::Whole(span)) = &mut prev.origin {
-                                    span.end = line.start + line_text.len();
-                                }
-                            }
-                            let term = line.terminator_span();
-                            if !term.is_empty() {
-                                regions.push(SpannedRegion::structure(input, term));
-                            }
-                        }
-                        continue;
-                    }
-                    if is_hard {
-                        if leading > 0 {
-                            regions.push(SpannedRegion::structure(
-                                input,
-                                ByteSpan::new(line.start, line.start + leading),
-                            ));
-                        }
-                        Self::emit_hung_text(input, &line, leading, &mut regions);
-                        list_saw_blank = false;
-                        continue;
-                    }
-                    // One blank, then an indented paragraph: still the item.
-                    if list_saw_blank {
-                        if leading > 0 {
-                            regions.push(SpannedRegion::structure(
-                                input,
-                                ByteSpan::new(line.start, line.start + leading),
-                            ));
-                        }
-                        Self::emit_hung_text(input, &line, leading, &mut regions);
-                        list_saw_blank = false;
-                        continue;
-                    }
-                }
-                // Not a continuation: leave list context
-                list_stack.clear();
-                list_item_indent = None;
-                list_saw_blank = false;
-            }
-
-            // org-syntax 5.2: `\[CONTENTS\]` may be mid-line (Kang: Structure).
-            // Unmatched leftover-start `\[` is not a fragment.
-            if let Some(open) = Self::find_unescaped_display_bracket(line_text, 0, b'[') {
-                let same_line =
-                    Self::find_unescaped_display_bracket(line_text, open + 2, b']').is_some();
-                if same_line || Self::remaining_has_bracket_close(&input[line.end..]) {
-                    flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                    Self::emit_bracket_math_text(
-                        input,
-                        line.start,
-                        line_text,
-                        line.end,
-                        Some(line.terminator_span()),
-                        &mut regions,
-                        &mut in_display_math,
-                    );
-                    continue;
-                }
-            }
-
-            // Regular prose line -- accumulate.
-            // Org `\\` at EOL is a line-break object, not a join (GitHub #232).
-            Self::push_prose_or_line_break(
-                input,
-                &line,
-                0,
-                &mut current_prose,
-                &mut prose_span,
-                &mut regions,
-                true,
-            );
-        }
-
-        // Flush remaining. Unmatched #+BEGIN_SRC never enters in_src_block
-        // (org-element: the opener is a paragraph / GitHub #355).
-        flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-
-        regions
+        let lines = iter_lines(input);
+        let mut walk = OrgWalk {
+            input,
+            lines: &lines,
+            closers: Closers::new(&lines),
+            regions: Vec::new(),
+            prose: ProseBuf::default(),
+            span: None,
+            term: None,
+            hung: false,
+            indented: None,
+            lists: ListContext::default(),
+            blocks: Vec::new(),
+        };
+        walk.run();
+        walk.regions
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::Region;
 
     #[test]
     fn simple_prose() {
