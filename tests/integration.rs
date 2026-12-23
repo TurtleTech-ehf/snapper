@@ -62,6 +62,8 @@ mod md_compact_dl_markers;
 mod md_compact_dl_terms;
 #[path = "md_containers.rs"]
 mod md_containers;
+#[path = "md_definition_as_text.rs"]
+mod md_definition_as_text;
 #[path = "md_definition_lists.rs"]
 mod md_definition_lists;
 #[path = "md_dollar_period.rs"]

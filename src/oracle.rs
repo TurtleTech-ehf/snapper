@@ -275,17 +275,33 @@ fn code_body_ok(original: &str, output: &str, markers: Option<&CodeLang>) -> boo
 /// `same_code`: every code body the parser found came back as it was. A `<pre>`
 /// that differs all the same is one the parser took for text.
 fn md_html_ok(original: &str, output: &str, same_code: bool) -> bool {
-    let ha = md_html(original);
-    let hb = md_html(output);
-    if ha == hb {
-        return true;
+    let (ha, hb) = (md_html(original, true), md_html(output, true));
+    if ha != hb {
+        if same_code && !pre_inners(&ha).eq(pre_inners(&hb)) {
+            return false;
+        }
+        // The rest of the document has to match. The code-byte check in the
+        // structure tree has judged the code itself.
+        if !same_outside_pre(&ha, &hb) {
+            return false;
+        }
     }
-    if same_code && !pre_inners(&ha).eq(pre_inners(&hb)) {
-        return false;
-    }
-    // The rest of the document has to match. The code-byte check in the
-    // structure tree has judged the code itself.
-    normalize_ws(&html_without_pre_inner(&ha)) == normalize_ws(&html_without_pre_inner(&hb))
+    // Most renderers have no definition lists. For them `: > a` below text is
+    // text, and a `> b` on a line of its own is a quote.
+    !original.lines().any(may_define)
+        || same_outside_pre(&md_html(original, false), &md_html(output, false))
+}
+
+fn same_outside_pre(a: &str, b: &str) -> bool {
+    normalize_ws(&html_without_pre_inner(a)) == normalize_ws(&html_without_pre_inner(b))
+}
+
+/// Whether `line` has the marker of a definition behind those of other blocks.
+fn may_define(line: &str) -> bool {
+    line.trim_start_matches(|c: char| {
+        c.is_ascii_digit() || matches!(c, ' ' | '\t' | '>' | '-' | '*' | '+' | '.' | ')')
+    })
+    .starts_with([':', '~'])
 }
 
 /// True when every inline code span in `original` comes back with the same
@@ -311,14 +327,14 @@ fn md_inline_code(src: &str) -> Vec<String> {
         .collect()
 }
 
-fn md_html(src: &str) -> String {
+fn md_html(src: &str, definitions: bool) -> String {
     use pulldown_cmark::{Options, Parser, html};
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_TABLES);
     opts.insert(Options::ENABLE_FOOTNOTES);
     opts.insert(Options::ENABLE_STRIKETHROUGH);
     opts.insert(Options::ENABLE_TASKLISTS);
-    opts.insert(Options::ENABLE_DEFINITION_LIST);
+    opts.set(Options::ENABLE_DEFINITION_LIST, definitions);
     let parser = Parser::new_ext(src, opts);
     let mut html_output = String::new();
     html::push_html(&mut html_output, parser);
