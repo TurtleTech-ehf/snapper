@@ -17,6 +17,14 @@
   const html = `<a href="${url}"><img src="${image}" width="172" height="36" alt="Read with Snapper"></a>`;
   const markdown = `[![Read with Snapper](${image})](${url})`;
   const sample = ['A turtle surfaces for air.', 'Small ripples spread across the pond.', 'The reeds settle back into place.'];
+  const structured = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: 'Snapper community',
+    url,
+    description,
+    isPartOf: { '@type': 'WebSite', name: 'snapper', url: 'https://snapper.turtletech.us/' },
+  });
   let split = $state(false);
   let format = $state('HTML');
   let status = $state('');
@@ -43,6 +51,7 @@
   <meta property="og:description" content={description} />
   <meta name="twitter:title" content={title} />
   <meta name="twitter:description" content={description} />
+  {@html `<script type="application/ld+json">${structured}<${'/'}script>`}
 </svelte:head>
 
 <a class="skip" href="#directory">Skip to examples</a>
@@ -150,7 +159,7 @@
   <a class="submit" href="/">← Back to Snapper</a>
   <div class="status" role="status">{status}</div>
 </main>
-<ProductFooter analyticsBadge sembr="external" license="MIT License" repoUrl={repo} />
+<ProductFooter analyticsBadge badgeOrigin="" sembr="external" license="MIT License" repoUrl={repo} />
 
 <style>
   main { width: min(66rem, 90%); margin: auto; padding-bottom: 4rem; }
@@ -160,8 +169,6 @@
   .actions a, .submit, .pair a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 650; }
   .primary { text-decoration: none; padding: .6rem 1.2rem; border-radius: 2rem; border: 1.5px solid var(--primary); }
   .primary:hover { color: var(--on-primary); background: var(--primary); }
-  .skip { position: absolute; left: 1rem; top: -10rem; background: var(--bg); padding: 1rem; z-index: 20; }
-  .skip:focus { top: .5rem; }
   :is(a,button,summary,pre):focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
   header { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 5%; padding: clamp(2rem, 5vw, 4rem) 0; }
   h1, h2 { color: var(--heading); line-height: 1.05; letter-spacing: -.04em; font-weight: 750; }
@@ -171,7 +178,7 @@
   p { color: var(--text); max-width: 64ch; font-size: 1.15rem; line-height: 1.55; margin: 1rem 0; }
   .sample { padding: clamp(1.3rem, 3vw, 2.35rem); border-radius: 1rem 4rem 1rem 1rem; background: var(--surface-warm); }
   .pond { display: block; width: 100%; color: var(--heading); margin-bottom: 1rem; }
-  .sample p { font: 1.28rem/1.55 Georgia, serif; margin: .75rem 0 0; min-height: 4.65em; }
+  .sample p { font: 1.28rem/1.55 Georgia, serif; margin: .75rem 0 0; }
   .split span { display: block; }
   button, summary { cursor: pointer; min-height: 44px; color: var(--primary); font: inherit; font-weight: 650; }
   button { border: 1.5px solid var(--primary); background: transparent; padding: .5em 1em; border-radius: 2rem; }
@@ -180,7 +187,7 @@
   .track { display: inline-flex; width: 2.9rem; height: 1.65rem; border: 2px solid currentColor; padding: .17rem; border-radius: 2rem; align-items: center; }
   .track::after { content: ''; width: 1.08rem; height: 1.08rem; border-radius: 50%; background: currentColor; }
   [aria-pressed=true] .track { justify-content: flex-end; color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
-  section { scroll-margin-top: 1rem; border-top: 1px solid var(--text-muted); padding: 2.2rem 0; }
+  section { border-top: 1px solid var(--text-muted); padding: 2.2rem 0; }
   .pair { justify-content: space-between; }
   ul { margin: 1.4rem 0 .45rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 2rem; list-style: none; }
   li { border-top: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }

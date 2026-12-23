@@ -3,3 +3,6 @@ Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 
 Sitemap: https://snapper.turtletech.us/sitemap.xml
+Sitemap: https://snapper.turtletech.us/docs/sitemap.xml
+Sitemap: https://snapper.turtletech.us/docs/is/sitemap.xml
+Sitemap: https://snapper.turtletech.us/docs/pl/sitemap.xml
