@@ -1,4 +1,6 @@
 pub mod asciidoc;
+#[cfg(test)]
+mod direct_cases;
 pub mod latex;
 pub mod markdown;
 pub mod org;
