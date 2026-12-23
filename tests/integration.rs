@@ -264,6 +264,8 @@ mod rst_definition_after_directive;
 mod rst_directive_title;
 #[path = "rst_doctest_blocks.rs"]
 mod rst_doctest_blocks;
+#[path = "rst_docutils_blocks.rs"]
+mod rst_docutils_blocks;
 #[path = "rst_empty_doctest.rs"]
 mod rst_empty_doctest;
 #[path = "rst_empty_explicit_comment.rs"]
