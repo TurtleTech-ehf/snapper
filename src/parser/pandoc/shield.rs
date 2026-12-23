@@ -16,6 +16,7 @@
 //! sandbox keeps pandoc from reading it, and pandoc then drops the command.
 //! A command that has its line to itself is shielded too.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::parser::iter_lines;
@@ -142,6 +143,29 @@ fn org_keyword_spans(input: &str) -> Vec<Range<usize>> {
     }
     spans.extend(run);
     spans
+}
+
+/// The first org file keyword of `input` that `output` does not have on its
+/// own line. A missing sentinel leaves the keyword out, and the words of the
+/// keyword somewhere in the prose do not stand in for that line.
+pub(crate) fn missing_org_keyword<'a>(input: &'a str, output: &str) -> Option<&'a str> {
+    let mut kept: HashMap<&str, usize> = HashMap::new();
+    for line in output.lines() {
+        *kept.entry(line.trim()).or_default() += 1;
+    }
+    for span in org_keyword_spans(input) {
+        for line in input[span].lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || !is_org_file_keyword(trimmed) {
+                continue;
+            }
+            match kept.get_mut(trimmed) {
+                Some(left) if *left > 0 => *left -= 1,
+                _ => return Some(trimmed),
+            }
+        }
+    }
+    None
 }
 
 /// `s` without its last line ending, and that ending as it is.

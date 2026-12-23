@@ -111,6 +111,10 @@ pub enum PandocError {
     /// `snapper:off` / `snapper:on` that the shield failed to restore.
     #[error("pandoc path would drop {0}; pass --native to keep comments and snapper pragmas")]
     DropsComments(String),
+    /// Backstop: write-through deleted an org file keyword the shield failed
+    /// to restore.
+    #[error("pandoc path would drop an org keyword ({0}); pass --native to keep it")]
+    DropsOrgKeyword(String),
     /// Pandoc does not follow an include in its sandbox. It drops the command.
     #[error("pandoc path would drop an include command ({0}); pass --native to keep it")]
     DropsInclude(String),
@@ -310,6 +314,11 @@ pub fn format_via_pandoc(
     let written = shield.restore(&written);
     refuse_if_comments_missing(input, format, &written)?;
     refuse_if_includes_missing(input, format, &written)?;
+    if shield::is_org_pandoc_format(format)
+        && let Some(keyword) = shield::missing_org_keyword(input, &written)
+    {
+        return Err(PandocError::DropsOrgKeyword(keyword.to_string()));
+    }
     Ok(written)
 }
 
@@ -798,6 +807,22 @@ mod tests {
             panic!("{err:?}");
         };
         assert_eq!(name, ".. include::");
+    }
+
+    /// A lost org file keyword is an error. The same words in the prose are
+    /// not that keyword.
+    #[test]
+    fn a_lost_org_keyword_is_an_error() {
+        let input = "#+TITLE: My Document\n\nHello world.\n";
+        assert!(shield::missing_org_keyword(input, input).is_none());
+        assert_eq!(
+            shield::missing_org_keyword(input, "Hello world.\n#+TITLE: My Document is a phrase.\n"),
+            Some("#+TITLE: My Document")
+        );
+        assert_eq!(
+            shield::missing_org_keyword(input, "Hello world.\n"),
+            Some("#+TITLE: My Document")
+        );
     }
 
     #[test]
