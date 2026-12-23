@@ -660,7 +660,7 @@ pub(crate) fn matching_env_end(
     }
 }
 
-fn unescaped_percent_with(line: &str, extra_cmds: &[String]) -> Option<usize> {
+pub(super) fn unescaped_percent_with(line: &str, extra_cmds: &[String]) -> Option<usize> {
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -694,6 +694,11 @@ struct EnvHit {
 fn is_env_name(name: &str) -> bool {
     let core = name.strip_suffix('*').unwrap_or(name);
     !core.is_empty() && core.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// A blank for TeX. Any other space character is text.
+pub(super) fn is_blank(c: char) -> bool {
+    matches!(c, ' ' | '\t')
 }
 
 fn rest_line(line: Line<'_>, rel: usize) -> Line<'_> {

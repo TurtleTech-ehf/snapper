@@ -20,10 +20,14 @@
 //! Markdown also compares
 //! pulldown-cmark HTML (including `<pre>` contents unless the only
 //! delta is a comment reflow already allowed by the code-byte check).
+//! LaTeX also compares what TeX reads from both texts, so a blank that
+//! comes or goes at a comment or behind a command name is a mismatch.
 
 use crate::config::CodeLang;
 use crate::format::Format;
-use crate::parser::{Region, parser_for_format, parser_for_format_config};
+use crate::parser::{
+    Region, SpannedRegion, parser_for_format, parser_for_format_config, tex_reading,
+};
 
 /// True when `output` is a render-safe reflow of `original`.
 ///
@@ -49,7 +53,18 @@ pub fn matches_ex(
     if original == output {
         return true;
     }
-    if !structure_tree_ok(format, original, output, allow_code_body_rewrite, config) {
+    let parser = parser_for_format_config(format, config);
+    let before = parser.parse_full(original);
+    let after = parser.parse_full(output);
+    if format == Format::Latex {
+        let commands = config
+            .map(|c| c.latex_verbatim_commands.as_slice())
+            .unwrap_or_default();
+        if tex_reading(original, &before, commands) != tex_reading(output, &after, commands) {
+            return false;
+        }
+    }
+    if !structure_tree_ok(format, before, after, allow_code_body_rewrite, config) {
         return false;
     }
     if !crate::line_start::line_starts_preserved(format, original, output) {
@@ -63,16 +78,19 @@ pub fn matches_ex(
 
 fn structure_tree_ok(
     format: Format,
-    original: &str,
-    output: &str,
+    before: Vec<SpannedRegion>,
+    after: Vec<SpannedRegion>,
     allow_code_body_rewrite: bool,
     config: Option<&crate::FormatConfig>,
 ) -> bool {
     // Hang list/quote continuations (`> One.` / `> Two.`) reparse as more
     // regions than the source. Coalesce adjacent same-marker items so the
     // tree compares as one item with the same prose words.
-    let a_all = coalesce_hang_items(&parser_for_format_config(format, config).parse(original));
-    let b_all = coalesce_hang_items(&parser_for_format_config(format, config).parse(output));
+    let regions = |spanned: Vec<SpannedRegion>| -> Vec<Region> {
+        spanned.into_iter().map(|s| s.region).collect()
+    };
+    let a_all = coalesce_hang_items(&regions(before));
+    let b_all = coalesce_hang_items(&regions(after));
     // A list item or blockquote keeps its line terminator as its own
     // structure region. The source may omit that newline at end of file,
     // while a rewrite of the item text still ends with one. Drop that

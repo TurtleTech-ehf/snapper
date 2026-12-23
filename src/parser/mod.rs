@@ -7,12 +7,14 @@ pub mod pandoc;
 pub mod plaintext;
 pub mod rst;
 pub mod span;
+mod tex_reading;
 pub mod typst;
 
 pub use span::{
     ByteSpan, CodeSpans, Line, ProseBuf, RegionOrigin, SpannedRegion, flush_prose_spanned,
     iter_lines, join_prose_gap, join_prose_gap_string, push_prose_line,
 };
+pub use tex_reading::tex_reading;
 
 /// A region of text classified by a format parser.
 #[derive(Debug, Clone, PartialEq, Eq)]
