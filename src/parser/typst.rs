@@ -5,999 +5,689 @@
 //! comments, and math are structure or code. A closed content call that
 //! shares a line with surrounding prose stays prose; the inline call is
 //! kept atomic by the sentence splitter.
+//!
+//! Typst has three modes (markup, code, math) that nest in each other, so a
+//! line on its own does not say what it is. [`Scan`] walks the whole document
+//! once with the token rules of the Typst lexer and records in which mode
+//! each line ends. The line walk then only looks at lines that start in
+//! markup, and it joins two lines only where Typst reads their newline as a
+//! space.
 
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
-    join_prose_gap, push_prose_line, span::trim_line_text,
+    join_prose_gap, span::trim_line_text,
 };
 #[cfg(test)]
 use crate::parser::{Region, RegionOrigin};
 
 pub struct TypstParser;
 
+/// What the scanner is inside of. Frames nest without a limit, so they live
+/// on a heap stack.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Frame {
-    Paren,
-    Brace,
-    Content,
-    String,
+    /// The document or a content block `[...]`. `nest` counts plain brackets.
+    /// `marks` holds a bit for each of `*` and `_` that waits for its closer.
+    Markup { id: usize, nest: usize, marks: u8 },
+    /// `$ ... $`.
     Math,
-    Comment,
+    /// `( ... )` in code.
+    Paren,
+    /// `{ ... }` in code.
+    Brace,
+    /// `#let ...` and the other statements: runs to the newline or `;`.
+    Statement,
+    /// `#if` / `#for` / `#while`: a head, then a block, then maybe `else`.
+    Control { is_if: bool, block: bool },
+    /// `#expr`: goes on while `(`, `[` or `.field` follows directly.
+    Atom,
 }
 
-#[derive(Clone, Debug, Default)]
-struct Depth {
+/// Mode in which a newline sits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Mode {
+    /// Markup of the content block with this id. The newline is a space.
+    Markup(usize),
+    /// Math that opened in the markup with this id.
+    Math(usize),
+    Code,
+    /// Raw text, a string, or a block comment. The newline is content.
+    Verbatim,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Event {
+    Newline(Mode),
+    /// `]` that closes the content block with this id.
+    Close(usize),
+    /// `#` in front of an expression in the markup with this id.
+    Hash(usize),
+    /// `#` in an equation.
+    MathHash,
+    /// The next newline is inside `*...*` or `_..._`.
+    Emphasis,
+    LineComment,
+    /// `\\` in front of whitespace.
+    HardBreak,
+}
+
+/// Walks Typst source with the token rules of the Typst 0.15 lexer.
+struct Scan<'a> {
+    text: &'a str,
+    pos: usize,
     frames: Vec<Frame>,
-    /// Backtick count of a raw span left open at the end of the last line.
-    raw: Option<usize>,
+    next_id: usize,
+    events: Vec<(usize, Event)>,
 }
 
-impl Depth {
-    fn top(&self) -> Option<Frame> {
-        self.frames.last().copied()
-    }
-
-    /// Innermost frame is a code group, string, math, or block comment.
-    fn top_is_code(&self) -> bool {
-        matches!(
-            self.top(),
-            Some(Frame::Paren | Frame::Brace | Frame::String | Frame::Math | Frame::Comment)
-        )
-    }
-
-    fn in_content(&self) -> bool {
-        self.top() == Some(Frame::Content)
-    }
-
-    /// Walk one source line, updating open groups.
-    ///
-    /// Only code lines and content closers are fed. Markup prose is not,
-    /// so a `]` inside a sentence does not close a content block.
-    fn feed(&mut self, line: &str) {
-        let bytes = line.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            if let Some(need) = self.raw {
-                if bytes[i] == b'`' {
-                    let ticks = backtick_run(bytes, i);
-                    if ticks >= need {
-                        self.raw = None;
-                        i += need;
-                        continue;
-                    }
-                    i += ticks.max(1);
-                    continue;
-                }
-                i += 1;
-                continue;
-            }
-            match self.top() {
-                Some(Frame::String) => {
-                    if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                        i = skip_escaped_char(line, i);
-                        continue;
-                    }
-                    if bytes[i] == b'"' {
-                        self.frames.pop();
-                    }
-                    i += 1;
-                    continue;
-                }
-                Some(Frame::Math) => {
-                    if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                        i = skip_escaped_char(line, i);
-                        continue;
-                    }
-                    if bytes[i] == b'$' {
-                        self.frames.pop();
-                    }
-                    i += 1;
-                    continue;
-                }
-                Some(Frame::Comment) => {
-                    if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                        self.frames.push(Frame::Comment);
-                        i += 2;
-                        continue;
-                    }
-                    if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                        self.frames.pop();
-                        i += 2;
-                        continue;
-                    }
-                    i += 1;
-                    continue;
-                }
-                _ => {}
-            }
-            if bytes[i] == b'`' {
-                let ticks = backtick_run(bytes, i);
-                // `` is an empty raw. Any other run reads through to its closer.
-                if ticks == 2 {
-                    i += 2;
-                    continue;
-                }
-                if let Some(end) = raw_closer_end(bytes, i + ticks, ticks) {
-                    i = end;
-                    continue;
-                }
-                self.raw = Some(ticks);
-                return;
-            }
-            if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
-                return;
-            }
-            if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                self.frames.push(Frame::Comment);
-                i += 2;
-                continue;
-            }
-            if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                i = skip_escaped_char(line, i);
-                continue;
-            }
-            match bytes[i] {
-                b'"' => self.frames.push(Frame::String),
-                b'$' => self.frames.push(Frame::Math),
-                b'(' => self.frames.push(Frame::Paren),
-                b')' if self.top() == Some(Frame::Paren) => {
-                    self.frames.pop();
-                }
-                b'{' => self.frames.push(Frame::Brace),
-                b'}' if self.top() == Some(Frame::Brace) => {
-                    self.frames.pop();
-                }
-                b'[' if self.top() != Some(Frame::Content) => {
-                    self.frames.push(Frame::Content);
-                }
-                b']' if self.top() == Some(Frame::Content) => {
-                    self.frames.pop();
-                }
-                _ => {}
-            }
-            i += 1;
+impl<'a> Scan<'a> {
+    fn new(text: &'a str, pos: usize) -> Self {
+        Self {
+            text,
+            pos,
+            frames: vec![Frame::Markup {
+                id: 0,
+                nest: 0,
+                marks: 0,
+            }],
+            next_id: 1,
+            events: Vec::new(),
         }
     }
-}
 
-struct Hang {
-    /// Byte width of the marker or indent continuation lines must reach.
-    width: usize,
-    /// The marker line had no body. The next indented line owns its indent.
-    empty_body: bool,
-}
+    fn rest(&self) -> &'a str {
+        self.text.get(self.pos..).unwrap_or("")
+    }
 
-impl FormatParser for TypstParser {
-    fn parse_full(&self, input: &str) -> Vec<SpannedRegion> {
-        let lines = iter_lines(input);
-        let mut regions = Vec::new();
-        let mut prose = ProseBuf::default();
-        let mut prose_span: Option<ByteSpan> = None;
-        let mut term: Option<ByteSpan> = None;
-        let mut hang: Option<Hang> = None;
-        let mut carry = LineCarry::default();
-        let mut depth = Depth::default();
-        let mut pragma_off = false;
-        let mut display_math = false;
-        let mut i = 0;
+    fn byte(&self, ahead: usize) -> Option<u8> {
+        self.text.as_bytes().get(self.pos + ahead).copied()
+    }
 
-        while i < lines.len() {
-            let line = lines[i];
+    fn done(&self) -> bool {
+        self.pos >= self.text.len()
+    }
 
-            // A raw that opened on a code or structure line is still open.
-            // `Depth::feed` stored the backtick count, and the code-line
-            // paths used to drop it. The following lines are inside that
-            // raw, so they stay source bytes: a sentence break would change
-            // the Typst text, including a ``` closer that must not become
-            // a fence.
-            if depth.raw.is_some() && prose.is_empty() {
-                depth.feed(line.text);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                sync_raw_carry(&depth, &mut carry);
-                i += 1;
-                continue;
+    fn event(&mut self, event: Event) {
+        self.events.push((self.pos, event));
+    }
+
+    fn bump(&mut self) {
+        self.pos += self.rest().chars().next().map_or(1, char::len_utf8);
+    }
+
+    fn push_markup(&mut self) {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.frames.push(Frame::Markup {
+            id,
+            nest: 0,
+            marks: 0,
+        });
+    }
+
+    /// Mode of the innermost frame, for the newline event.
+    fn mode(&self) -> Mode {
+        match self.frames.last() {
+            Some(Frame::Markup { id, .. }) => Mode::Markup(*id),
+            Some(Frame::Math) => match self.frames.iter().rev().nth(1) {
+                Some(Frame::Markup { id, .. }) => Mode::Math(*id),
+                _ => Mode::Code,
+            },
+            _ => Mode::Code,
+        }
+    }
+
+    /// Jump over a token whose newlines belong to the token.
+    fn verbatim(&mut self, end: usize) {
+        while self.pos < end {
+            if newline_len(self.rest()) > 0 {
+                self.event(Event::Newline(Mode::Verbatim));
             }
+            self.bump();
+        }
+        self.pos = end;
+    }
 
-            // A raw span that opened in prose stays one piece, including
-            // the newline and any indentation inside it. The next line is
-            // not a heading or a list.
-            if carry.raw.is_some() {
-                extend_open_raw(
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &line,
-                    hang.is_some(),
-                );
-                carry = line_carry(line.text, carry.raw, carry.break_after_raw);
-                i += 1;
-                continue;
-            }
-
-            if display_math {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                regions.push(SpannedRegion::structure(input, line.span()));
-                if line.text.trim() == "$" {
-                    display_math = false;
+    /// Raw text, a comment, or a newline. All three read the same in markup
+    /// and in code. Math has no raw text.
+    fn common(&mut self, raw: bool) -> bool {
+        let rest = self.rest();
+        if rest.starts_with("//") {
+            self.event(Event::LineComment);
+            let len = rest.find(is_newline).unwrap_or(rest.len());
+            self.pos += len;
+            return true;
+        }
+        if rest.starts_with("/*") {
+            let end = typst_block_comment_end(self.text, self.pos).unwrap_or(self.text.len());
+            self.verbatim(end);
+            return true;
+        }
+        if raw && rest.starts_with('`') {
+            let end = raw_end(self.text, self.pos).unwrap_or(self.text.len());
+            self.verbatim(end);
+            return true;
+        }
+        // A stray `*/` is one token. Its slash does not open a comment.
+        if rest.starts_with("*/") {
+            self.pos += 2;
+            return true;
+        }
+        let newline = newline_len(rest);
+        if newline > 0 {
+            let mode = self.mode();
+            if let Some(Frame::Markup { marks, .. }) = self.frames.last_mut() {
+                // A blank line ends an open `*` or `_`.
+                let blank = newline_len(rest[newline..].trim_start_matches([' ', '\t'])) > 0;
+                if blank {
+                    *marks = 0;
+                } else if *marks != 0 {
+                    self.event(Event::Emphasis);
                 }
-                i += 1;
-                continue;
             }
+            self.event(Event::Newline(mode));
+            self.pos += newline;
+            return true;
+        }
+        false
+    }
 
-            if depth.top() == Some(Frame::Comment) {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                depth.feed(line.text);
-                sync_raw_carry(&depth, &mut carry);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
+    /// Consume one token.
+    fn step(&mut self) {
+        match self.frames.last().copied() {
+            Some(Frame::Markup { id, nest, .. }) => self.markup(id, nest),
+            Some(Frame::Math) => self.math(),
+            Some(Frame::Atom) => self.postfix(),
+            Some(frame) => self.code(frame),
+            None => self.pos = self.text.len(),
+        }
+    }
 
-            if line.text.trim().is_empty() {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                regions.push(SpannedRegion::blank(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if depth.top_is_code() {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                depth.feed(line.text);
-                sync_raw_carry(&depth, &mut carry);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if let Some(on) = typst_pragma(line.text) {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                pragma_off = !on;
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-            if pragma_off {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if is_line_comment(line.text) || line.text.trim_start().starts_with("/*") {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                depth.feed(line.text);
-                sync_raw_carry(&depth, &mut carry);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if fence_open(line.text).is_some() {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                i = take_fence(input, &lines, i, &mut regions);
-                continue;
-            }
-
-            if line.text.trim() == "$" {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                display_math = true;
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if is_display_math_line(line.text) {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if is_heading_line(line.text) {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                note_unclosed_markup_raw(line.text, &mut depth, &mut carry);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if depth.in_content() && is_content_closer(line.text) {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                depth.feed(line.text);
-                sync_raw_carry(&depth, &mut carry);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if is_opening_code_line(line.text, &depth) {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                depth.feed(line.text);
-                sync_raw_carry(&depth, &mut carry);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if let Some(marker_len) = list_marker_bytes(line.text) {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                let marker = ByteSpan::new(line.start, line.start + marker_len);
-                regions.push(SpannedRegion::structure(input, marker));
-                let body = line.text[marker_len..].trim();
-                if body.is_empty() {
-                    if !line.terminator_span().is_empty() {
-                        regions.push(SpannedRegion::structure(input, line.terminator_span()));
-                    }
-                    hang = Some(Hang {
-                        width: marker_len,
-                        empty_body: true,
-                    });
+    fn markup(&mut self, id: usize, nest: usize) {
+        if self.common(true) {
+            return;
+        }
+        match self.byte(0) {
+            Some(b'\\') => {
+                let next = self.text[self.pos + 1..].chars().next();
+                if next.is_none_or(char::is_whitespace) {
+                    self.event(Event::HardBreak);
+                    self.pos += 1;
                 } else {
-                    hang = Some(Hang {
-                        width: marker_len,
-                        empty_body: false,
-                    });
-                    push_hang_body(
-                        &mut prose,
-                        &mut prose_span,
-                        &mut term,
-                        &line,
-                        marker_len,
-                        false,
-                    );
-                    carry = line_carry(body, None, false);
+                    self.pos = skip_escaped_char(self.text, self.pos);
                 }
-                i += 1;
-                continue;
             }
+            Some(b'h') => match link_len(self.rest()) {
+                Some(len) => self.pos += len,
+                None => self.pos += 1,
+            },
+            Some(b'@') => {
+                self.pos += ref_len(self.rest()).unwrap_or(1);
+                if self.byte(0) == Some(b'[') && self.text.as_bytes()[self.pos - 1] != b'@' {
+                    self.pos += 1;
+                    self.push_markup();
+                }
+            }
+            Some(b'$') => {
+                self.pos += 1;
+                self.frames.push(Frame::Math);
+            }
+            Some(b'#') => {
+                if hash_can_start(self.rest()) {
+                    self.event(Event::Hash(id));
+                }
+                self.pos += 1;
+                self.primary();
+            }
+            Some(mark @ (b'*' | b'_')) => {
+                if !self.in_word()
+                    && let Some(Frame::Markup { marks, .. }) = self.frames.last_mut()
+                {
+                    *marks ^= if mark == b'*' { 1 } else { 2 };
+                }
+                self.pos += 1;
+            }
+            Some(b'[') => {
+                self.set_nest(nest + 1);
+                self.pos += 1;
+            }
+            Some(b']') => {
+                if nest > 0 {
+                    self.set_nest(nest - 1);
+                } else if self.frames.len() > 1 {
+                    self.event(Event::Close(id));
+                    self.pop();
+                }
+                self.pos += 1;
+            }
+            _ => self.bump(),
+        }
+    }
 
-            if let Some(active) = hang.as_ref() {
-                let indent = leading_spaces(line.text);
-                if indent >= active.width && indent < line.text.len() {
-                    if carry.hard_break {
-                        split_hang_after_terminator(
-                            input,
-                            &mut prose,
-                            &mut prose_span,
-                            &mut term,
-                            &line,
-                            &mut regions,
-                        );
-                        let spaces = leading_spaces(line.text);
-                        let body = line.text[spaces..].trim();
-                        carry = line_carry(body, None, false);
-                        i += 1;
+    /// `*` and `_` between two letters of a word are text.
+    fn in_word(&self) -> bool {
+        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() && !is_cjk(c));
+        wordy(self.text[..self.pos].chars().next_back())
+            && wordy(self.text[self.pos + 1..].chars().next())
+    }
+
+    fn set_nest(&mut self, to: usize) {
+        if let Some(Frame::Markup { nest, .. }) = self.frames.last_mut() {
+            *nest = to;
+        }
+    }
+
+    /// Leave a group. A control head whose block just closed looks for `else`.
+    fn pop(&mut self) {
+        self.frames.pop();
+    }
+
+    fn math(&mut self) {
+        if self.common(false) {
+            return;
+        }
+        match self.byte(0) {
+            // `\` in front of a newline is a line break. The newline is not
+            // part of it.
+            Some(b'\\') if self.rest()[1..].starts_with(char::is_whitespace) => self.pos += 1,
+            Some(b'\\') => self.pos = skip_escaped_char(self.text, self.pos),
+            Some(b'"') => {
+                let end = string_end(self.text, self.pos);
+                self.verbatim(end);
+            }
+            Some(b'$') => {
+                self.pos += 1;
+                self.pop();
+            }
+            Some(b'#') => {
+                self.event(Event::MathHash);
+                self.pos += 1;
+                self.primary();
+            }
+            _ => self.bump(),
+        }
+    }
+
+    /// The expression right behind a `#`. Pushes the frame that ends it.
+    fn primary(&mut self) {
+        loop {
+            let rest = self.rest();
+            let Some(first) = rest.chars().next() else {
+                return;
+            };
+            if is_ident_start(first) {
+                let word = ident(rest);
+                self.pos += word.len();
+                match word {
+                    "let" | "set" | "show" | "import" | "include" | "return" => {
+                        self.frames.push(Frame::Statement);
+                    }
+                    "if" | "for" | "while" => self.frames.push(Frame::Control {
+                        is_if: word == "if",
+                        block: false,
+                    }),
+                    "context" => {
+                        self.pos += leading_blanks(self.rest());
                         continue;
                     }
-                    if active.empty_body {
-                        let marker = ByteSpan::new(line.start, line.start + indent);
-                        regions.push(SpannedRegion::structure(input, marker));
-                        hang = Some(Hang {
-                            width: indent,
-                            empty_body: false,
-                        });
-                        push_hang_body(
-                            &mut prose,
-                            &mut prose_span,
-                            &mut term,
-                            &line,
-                            indent,
-                            false,
-                        );
-                        carry = line_carry(line.text[indent..].trim(), None, false);
-                    } else {
-                        push_hang_body(&mut prose, &mut prose_span, &mut term, &line, 0, true);
-                        carry = line_carry(line.text.trim(), None, false);
-                    }
-                    i += 1;
-                    continue;
+                    _ => self.frames.push(Frame::Atom),
                 }
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                continue;
+                return;
             }
-
-            let indent = leading_spaces(line.text);
-            if indent > 0 && indent < line.text.len() {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
-                let marker = ByteSpan::new(line.start, line.start + indent);
-                regions.push(SpannedRegion::structure(input, marker));
-                hang = Some(Hang {
-                    width: indent,
-                    empty_body: false,
-                });
-                push_hang_body(&mut prose, &mut prose_span, &mut term, &line, indent, false);
-                carry = line_carry(line.text[indent..].trim(), None, false);
-                i += 1;
-                continue;
+            if first.is_ascii_digit() {
+                let len = rest
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '%'))
+                    .unwrap_or(rest.len());
+                self.pos += rest[..len].trim_end_matches('.').len();
+                self.frames.push(Frame::Atom);
+                return;
             }
-
-            if carry.hard_break {
-                flush_open(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut carry,
-                    &mut regions,
-                );
+            if matches!(first, '(' | '{' | '[' | '$' | '"' | '`') {
+                self.frames.push(Frame::Atom);
+                self.open(first);
             }
-            let join = !crate::line_start::space_join_opens_block(
-                crate::format::Format::Typst,
-                prose.as_str(),
-                line.text,
-            );
-            if !join {
-                prose.push('\n');
-            }
-            push_prose_line(&mut prose, &mut prose_span, &line, join, true);
-            term = None;
-            carry = line_carry(line.text.trim(), None, false);
-            i += 1;
+            return;
         }
+    }
 
-        flush_open(
-            input,
-            &mut prose,
-            &mut prose_span,
-            &mut term,
-            &mut hang,
-            &mut carry,
-            &mut regions,
-        );
-        regions
+    /// Enter the group, string, raw text, or equation that starts here.
+    fn open(&mut self, first: char) {
+        match first {
+            '"' => {
+                let end = string_end(self.text, self.pos);
+                self.verbatim(end);
+                return;
+            }
+            '`' => {
+                let end = raw_end(self.text, self.pos).unwrap_or(self.text.len());
+                self.verbatim(end);
+                return;
+            }
+            '(' => self.frames.push(Frame::Paren),
+            '{' => self.frames.push(Frame::Brace),
+            '$' => self.frames.push(Frame::Math),
+            _ => self.push_markup(),
+        }
+        self.pos += 1;
+    }
+
+    /// Behind a finished primary: a call or a field goes on, else it ends.
+    fn postfix(&mut self) {
+        match self.byte(0) {
+            Some(b'(') => self.open('('),
+            Some(b'[') => self.open('['),
+            Some(b'.')
+                if self.text[self.pos + 1..]
+                    .chars()
+                    .next()
+                    .is_some_and(is_ident_start) =>
+            {
+                self.pos += 1;
+                self.pos += ident(self.rest()).len();
+            }
+            other => {
+                self.pop();
+                if other == Some(b';') {
+                    self.pos += 1;
+                }
+            }
+        }
+    }
+
+    fn code(&mut self, frame: Frame) {
+        let ends_at_newline = matches!(frame, Frame::Statement | Frame::Control { .. });
+        if ends_at_newline && newline_len(self.rest()) > 0 {
+            self.pop();
+            return;
+        }
+        if let Frame::Control { is_if, block: true } = frame {
+            self.after_control_block(is_if);
+            return;
+        }
+        if self.common(true) {
+            return;
+        }
+        let Some(first) = self.rest().chars().next() else {
+            return;
+        };
+        match first {
+            '"' | '(' | '$' => self.open(first),
+            '{' | '[' => {
+                if let Frame::Control { .. } = frame {
+                    let is_block = opens_control_block(&self.text[..self.pos], first);
+                    if let Some(Frame::Control { block, .. }) = self.frames.last_mut() {
+                        *block = is_block;
+                    }
+                }
+                self.open(first);
+            }
+            ')' | '}' => {
+                let closes = matches!((frame, first), (Frame::Paren, ')') | (Frame::Brace, '}'));
+                if closes {
+                    self.pop();
+                }
+                self.pos += 1;
+            }
+            // The statement ends with the content block around it.
+            ']' if ends_at_newline => self.pop(),
+            ';' if ends_at_newline => {
+                self.pop();
+                self.pos += 1;
+            }
+            _ => self.bump(),
+        }
+    }
+
+    /// `else` keeps an `#if` open. Anything else ends the expression.
+    fn after_control_block(&mut self, is_if: bool) {
+        let rest = self.rest();
+        let word = rest.trim_start_matches([' ', '\t']);
+        if is_if && ident(word) == "else" {
+            self.pos += rest.len() - word.len() + "else".len();
+            if let Some(Frame::Control { block, .. }) = self.frames.last_mut() {
+                *block = false;
+            }
+            return;
+        }
+        self.pop();
+        self.frames.push(Frame::Atom);
+    }
+
+    fn run(&mut self) {
+        while !self.done() {
+            self.step();
+        }
     }
 }
 
-/// Keep `carry` aligned with a raw that `depth` left open.
+/// The bracket behind `head` is the body of an `#if`, `#for`, or `#while`.
 ///
-/// Code and structure lines are emitted whole, then the next line is
-/// classified from scratch. Without this, the backtick count dies with
-/// the line and the raw's next line is prose.
-fn sync_raw_carry(depth: &Depth, carry: &mut LineCarry) {
-    carry.raw = depth.raw;
-    if depth.raw.is_some() {
-        carry.hard_break = false;
+/// `[` right behind a word is a call, and any bracket behind an operator is
+/// an operand (`#if body != [] { ... }`).
+fn opens_control_block(head: &str, bracket: char) -> bool {
+    let trimmed = head.trim_end();
+    if trimmed.ends_with(['=', '<', '>', '+', '-', '*', ',', ':']) {
+        return false;
+    }
+    let word_at = trimmed
+        .rfind(|c: char| !c.is_alphanumeric())
+        .map_or(0, |i| {
+            i + trimmed[i..].chars().next().map_or(1, char::len_utf8)
+        });
+    if matches!(
+        &trimmed[word_at..],
+        "in" | "not" | "and" | "or" | "if" | "while"
+    ) {
+        return false;
+    }
+    bracket == '{' || trimmed.len() < head.len() || trimmed.ends_with("*/")
+}
+
+/// Newline characters of the Typst lexer.
+fn is_newline(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\u{b}' | '\u{c}' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// Byte length of the newline at the start of `text`, or 0.
+fn newline_len(text: &str) -> usize {
+    match text.chars().next() {
+        Some('\r') if text[1..].starts_with('\n') => 2,
+        Some(c) if is_newline(c) => c.len_utf8(),
+        _ => 0,
     }
 }
 
-/// A heading is structure, so `Depth::feed` does not see it. A raw that
-/// starts there still runs through the following lines.
-fn note_unclosed_markup_raw(line: &str, depth: &mut Depth, carry: &mut LineCarry) {
-    if depth.raw.is_none() {
-        depth.raw = line_carry(line, None, false).raw;
-    }
-    sync_raw_carry(depth, carry);
+fn is_ident_start(c: char) -> bool {
+    c == '_' || c.is_alphabetic()
 }
 
-fn flush_open(
-    input: &str,
-    prose: &mut ProseBuf,
-    prose_span: &mut Option<ByteSpan>,
-    term: &mut Option<ByteSpan>,
-    hang: &mut Option<Hang>,
-    carry: &mut LineCarry,
-    regions: &mut Vec<SpannedRegion>,
-) {
-    flush_prose_spanned(prose, prose_span, regions);
-    if let Some(span) = term.take()
-        && !span.is_empty()
-    {
-        regions.push(SpannedRegion::structure(input, span));
+/// Identifier at the start of `text`, empty when there is none.
+fn ident(text: &str) -> &str {
+    if !text.starts_with(is_ident_start) {
+        return "";
     }
-    *hang = None;
-    *carry = LineCarry::default();
+    let len = text
+        .find(|c: char| !(c == '_' || c == '-' || c.is_alphanumeric()))
+        .unwrap_or(text.len());
+    &text[..len]
 }
 
-/// End a list-item line that holds a comment or a hash expression, then
-/// keep the following indented line in the same item.
-fn split_hang_after_terminator(
-    input: &str,
-    prose: &mut ProseBuf,
-    prose_span: &mut Option<ByteSpan>,
-    term: &mut Option<ByteSpan>,
-    line: &Line<'_>,
-    regions: &mut Vec<SpannedRegion>,
-) {
-    flush_prose_spanned(prose, prose_span, regions);
-    if let Some(span) = term.take()
-        && !span.is_empty()
-    {
-        regions.push(SpannedRegion::structure(input, span));
-    }
-    let spaces = leading_spaces(line.text);
-    if spaces > 0 {
-        regions.push(SpannedRegion::structure(
-            input,
-            ByteSpan::new(line.start, line.start + spaces),
-        ));
-    }
-    push_hang_body(prose, prose_span, term, line, spaces, false);
+/// Characters of a label or a reference.
+fn is_label_char(c: char) -> bool {
+    matches!(c, '_' | '-' | '.' | ':') || c.is_alphanumeric()
 }
 
-fn push_hang_body(
-    prose: &mut ProseBuf,
-    prose_span: &mut Option<ByteSpan>,
-    term: &mut Option<ByteSpan>,
-    line: &Line<'_>,
-    from: usize,
-    join: bool,
-) {
-    let piece = line.text.get(from..).unwrap_or("");
-    let trimmed = trim_line_text(piece);
-    if !trimmed.is_empty() {
-        if !prose.is_empty() && join {
-            join_prose_gap(prose);
-        }
-        prose.push_str(trimmed);
-        let end = line.start + line.text.len();
-        match prose_span {
-            None => {
-                let start = if from == 0 {
-                    line.start
-                } else {
-                    line.start + from
-                };
-                *prose_span = Some(ByteSpan::new(start, end));
+/// Length of `@name`, without a trailing `.` or `:` that belongs to the text.
+fn ref_len(text: &str) -> Option<usize> {
+    let name = text.strip_prefix('@')?;
+    let len = name.find(|c: char| !is_label_char(c)).unwrap_or(name.len());
+    let len = name[..len].trim_end_matches(['.', ':']).len();
+    (len > 0).then_some(1 + len)
+}
+
+/// Length of an automatic link. `//` in it is not a comment.
+fn link_len(text: &str) -> Option<usize> {
+    let scheme = ["https://", "http://"]
+        .into_iter()
+        .find(|scheme| text.starts_with(scheme))?;
+    let mut brackets: Vec<char> = Vec::new();
+    let mut end = scheme.len();
+    for (i, c) in text[scheme.len()..].char_indices() {
+        let stays = match c {
+            '0'..='9' | 'a'..='z' | 'A'..='Z' => true,
+            '!' | '#' | '$' | '%' | '&' | '*' | '+' | ',' | '-' | '.' | '/' | ':' | ';' | '='
+            | '?' | '@' | '_' | '~' | '\'' => true,
+            '[' | '(' => {
+                brackets.push(c);
+                true
             }
-            Some(span) => span.end = end,
+            ']' => brackets.pop() == Some('['),
+            ')' => brackets.pop() == Some('('),
+            _ => false,
+        };
+        if !stays {
+            break;
         }
+        end = scheme.len() + i + c.len_utf8();
     }
-    *term = Some(line.terminator_span());
+    let trimmed = text[..end].trim_end_matches(['!', ',', '.', ':', ';', '?', '\'']);
+    Some(trimmed.len().max(scheme.len()))
 }
 
-#[derive(Default)]
-struct LineCarry {
-    /// Backtick count of a raw span that still wants its closer.
-    raw: Option<usize>,
-    /// This line ends with a line comment or a hash expression. The next
-    /// line must stay after that newline.
-    hard_break: bool,
-    /// A hash expression opened the raw. The newline after the closer
-    /// still ends that statement.
-    break_after_raw: bool,
+/// End of a string that starts at `start`, or the end of `text`.
+fn string_end(text: &str, start: usize) -> usize {
+    let mut chars = text[start + 1..].char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => return start + 1 + i + 1,
+            '\\' => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
+    text.len()
 }
 
 fn backtick_run(bytes: &[u8], start: usize) -> usize {
-    let mut n = 0;
-    while start + n < bytes.len() && bytes[start + n] == b'`' {
-        n += 1;
-    }
-    n
+    bytes[start..].iter().take_while(|&&b| b == b'`').count()
 }
 
-/// Index just past a closing run of `ticks` backticks, if one exists.
-fn raw_closer_end(bytes: &[u8], from: usize, ticks: usize) -> Option<usize> {
-    if ticks == 0 {
-        return None;
+/// End of the raw text at `start`, `None` when it has no closer.
+///
+/// Typst reads the whole backtick run first. Exactly two backticks are an
+/// empty raw text. Any other run ends at the same number of backticks in a
+/// row, on this line or a later one.
+fn raw_end(text: &str, start: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let ticks = backtick_run(bytes, start);
+    if ticks == 2 {
+        return Some(start + 2);
     }
-    let mut i = from;
-    let mut found = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'`' {
-            found += 1;
-            if found == ticks {
-                return Some(i + 1);
-            }
-        } else {
-            found = 0;
+    let mut found = 0;
+    for (i, &b) in bytes.iter().enumerate().skip(start + ticks) {
+        found = if b == b'`' { found + 1 } else { 0 };
+        if found == ticks {
+            return Some(i + 1);
         }
-        i += 1;
     }
     None
 }
 
 /// End of a Typst raw span at `start`, or `None` when `start` is not a backtick.
-///
-/// Typst 0.15 reads the whole backtick run first. Exactly two backticks are
-/// an empty raw. Any other run, including one that crosses lines, ends at
-/// the same number of closing backticks. An unclosed raw runs to the end.
+/// Raw text without a closer runs to the end.
 pub(crate) fn typst_raw_span_end(text: &str, start: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    if bytes.get(start) != Some(&b'`') {
+    if text.as_bytes().get(start) != Some(&b'`') {
         return None;
     }
-    let ticks = backtick_run(bytes, start);
-    if ticks == 2 {
-        return Some(start + 2);
-    }
-    if ticks == 0 {
-        return None;
-    }
-    Some(raw_closer_end(bytes, start + ticks, ticks).unwrap_or(text.len()))
+    Some(raw_end(text, start).unwrap_or(text.len()))
 }
 
 /// True when byte `at` sits inside a raw span.
 pub(crate) fn typst_byte_in_raw(text: &str, at: usize) -> bool {
     let bytes = text.as_bytes();
     let mut i = 0;
-    while i < text.len() && i <= at {
-        if bytes[i] == b'`'
-            && let Some(end) = typst_raw_span_end(text, i)
-        {
-            if i < at && at < end {
-                return true;
-            }
-            if end > i {
-                i = end;
-                continue;
-            }
+    while i < at {
+        let Some(next) = bytes[i..at].iter().position(|b| matches!(b, b'`' | b'\\')) else {
+            return false;
+        };
+        i += next;
+        if bytes[i] == b'\\' {
+            i = skip_escaped_char(text, i);
+            continue;
         }
-        i += text[i..].chars().next().map_or(1, char::len_utf8);
+        let end = raw_end(text, i).unwrap_or(text.len());
+        if at < end {
+            return true;
+        }
+        i = end;
     }
     false
 }
 
-fn extend_open_raw(
-    prose: &mut ProseBuf,
-    prose_span: &mut Option<ByteSpan>,
-    term: &mut Option<ByteSpan>,
-    line: &Line<'_>,
-    in_hang: bool,
-) {
-    if let Some(span) = term.take() {
-        if !span.is_empty() {
-            prose.push('\n');
-            if let Some(s) = prose_span.as_mut() {
-                s.end = span.end;
-            }
-        }
-    } else if !prose.is_empty() {
-        prose.push('\n');
-    }
-    prose.push_str(line.text);
-    let end = if in_hang {
-        line.start + line.text.len()
-    } else {
-        line.end
-    };
-    match prose_span {
-        Some(span) => span.end = end,
-        None => *prose_span = Some(ByteSpan::new(line.start, end)),
-    }
-    if in_hang {
-        *term = Some(line.terminator_span());
-    }
-}
-
-/// Index just after a backslash and the character it escapes.
-///
-/// The escaped character may be more than one byte (`\”`). Skipping two
-/// bytes lands inside that character, and the next slice panics.
+/// Index just after a backslash and what it escapes: one character, or a
+/// whole `\u{...}`.
 fn skip_escaped_char(text: &str, slash: usize) -> usize {
-    let next = slash + 1;
-    let width = text[next..].chars().next().map_or(1, char::len_utf8);
-    next + width
+    let after = &text[slash + 1..];
+    if let Some(hex) = after.strip_prefix("u{") {
+        let digits = hex
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(hex.len());
+        if hex[digits..].starts_with('}') {
+            return slash + 1 + 2 + digits + 1;
+        }
+    }
+    slash + 1 + after.chars().next().map_or(0, char::len_utf8)
 }
 
-/// How `line` ends, given a raw span already open from the previous line.
-///
-/// `break_after_raw` is set when a hash expression opened that raw. While
-/// the raw is open the next line is raw text, not a join. When the closer
-/// lands, the statement's terminating newline has to come back, or the
-/// following line is glued on and Typst rejects the statement.
-fn line_carry(line: &str, mut raw: Option<usize>, mut break_after_raw: bool) -> LineCarry {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    let mut hard = false;
+/// End of a block comment. Comments nest. Without a closer it runs to the end.
+fn typst_block_comment_end(text: &str, start: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    if !text.get(start..)?.starts_with("/*") {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut i = start;
     while i < bytes.len() {
-        if let Some(need) = raw {
-            if bytes[i] == b'`' {
-                let ticks = backtick_run(bytes, i);
-                if ticks >= need {
-                    i += need;
-                    raw = None;
-                    if break_after_raw {
-                        hard = true;
-                    }
-                    break_after_raw = false;
-                    continue;
-                }
-                i += ticks.max(1);
-                continue;
-            }
-            i += 1;
-            continue;
-        }
-        if bytes[i] == b'`' {
-            let ticks = backtick_run(bytes, i);
-            if ticks == 2 {
+        match bytes.get(i..i + 2) {
+            Some(b"/*") => {
+                depth += 1;
                 i += 2;
-                continue;
             }
-            if ticks > 0 {
-                if let Some(end) = raw_closer_end(bytes, i + ticks, ticks) {
-                    i = end;
-                    continue;
+            Some(b"*/") => {
+                depth -= 1;
+                i += 2;
+                if depth == 0 {
+                    return Some(i);
                 }
-                return LineCarry {
-                    raw: Some(ticks),
-                    hard_break: false,
-                    break_after_raw: break_after_raw || hard,
-                };
             }
+            _ => i += 1,
         }
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            if let Some(end) = typst_block_comment_end(line, i)
-                && end < line.len()
-            {
-                i = end;
-                continue;
-            }
-            return LineCarry {
-                raw: None,
-                hard_break: hard,
-                break_after_raw: false,
-            };
-        }
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            // `https://` is a link. The slashes sit immediately after `:`.
-            if i == 0 || bytes[i - 1] != b':' {
-                return LineCarry {
-                    raw: None,
-                    hard_break: true,
-                    break_after_raw: false,
-                };
-            }
-            i += 2;
-            continue;
-        }
-        if bytes[i] == b'\\' && i + 1 < bytes.len() {
-            i = skip_escaped_char(line, i);
-            continue;
-        }
-        if bytes[i] == b'#' && hash_can_start(&line[i..]) {
-            hard = true;
-            let start = i;
-            if let Some(end) = typst_hash_expr_end(line, i)
-                && end > i
-            {
-                if let Some(ticks) = raw_left_open(&line[start..end]) {
-                    return LineCarry {
-                        raw: Some(ticks),
-                        hard_break: false,
-                        break_after_raw: true,
-                    };
-                }
-                i = end;
-                continue;
-            }
-        }
-        i += line[i..].chars().next().map_or(1, char::len_utf8);
     }
-    if raw.is_some() {
-        return LineCarry {
-            raw,
-            hard_break: false,
-            break_after_raw: break_after_raw || hard,
-        };
-    }
-    LineCarry {
-        raw: None,
-        hard_break: hard,
-        break_after_raw: false,
-    }
+    Some(text.len())
 }
 
-/// The newline after `line` ends a comment or a hash expression.
+/// `line` holds a hash expression or ends with a line comment.
 ///
 /// Joining the next line onto it would swallow text into a `//` comment or
 /// continue a code statement. A later sentence of the same paragraph has to
 /// stay on this line: a break there would not join back.
 pub(crate) fn typst_line_owns_its_newline(line: &str) -> bool {
-    line_carry(line.trim(), None, false).hard_break
-}
-
-/// Tick count of a raw that `text` does not close. Strings hide backticks.
-fn raw_left_open(text: &str) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    let mut string = false;
-    while i < bytes.len() {
-        if string {
-            if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                i = skip_escaped_char(text, i);
-                continue;
-            }
-            if bytes[i] == b'"' {
-                string = false;
-            }
-            i += 1;
-            continue;
-        }
-        if bytes[i] == b'"' {
-            string = true;
-            i += 1;
-            continue;
-        }
-        if bytes[i] == b'`' {
-            let ticks = backtick_run(bytes, i);
-            if ticks == 2 {
-                i += 2;
-                continue;
-            }
-            if ticks > 0 {
-                if let Some(end) = raw_closer_end(bytes, i + ticks, ticks) {
-                    i = end;
-                    continue;
-                }
-                return Some(ticks);
-            }
-        }
-        i += 1;
+    if !line.contains(['#', '/']) {
+        return false;
     }
-    None
+    let mut scan = Scan::new(line, 0);
+    scan.run();
+    scan.events
+        .iter()
+        .any(|(_, e)| matches!(e, Event::Hash(_) | Event::LineComment))
 }
 
-fn take_fence(
-    input: &str,
-    lines: &[Line<'_>],
-    index: usize,
-    regions: &mut Vec<SpannedRegion>,
-) -> usize {
-    let line = lines[index];
-    let (_indent, ticks, lang) = fence_open(line.text).unwrap_or((0, 3, None));
-    let header = line.span();
-    let body_start = line.end;
-    let mut j = index + 1;
-    while j < lines.len() {
-        if fence_close(lines[j].text, ticks) {
-            regions.push(SpannedRegion::code(
-                input,
-                lang,
-                header,
-                ByteSpan::new(body_start, lines[j].start),
-                lines[j].span(),
-            ));
-            return j + 1;
-        }
-        j += 1;
-    }
-    let end = input.len();
-    regions.push(SpannedRegion::code(
-        input,
-        lang,
-        header,
-        ByteSpan::new(body_start, end),
-        ByteSpan::new(end, end),
-    ));
-    j
-}
-
-fn leading_spaces(line: &str) -> usize {
-    line.bytes().take_while(|&b| b == b' ').count()
-}
-
-fn is_line_comment(line: &str) -> bool {
-    line.trim_start().starts_with("//")
+fn leading_blanks(line: &str) -> usize {
+    line.len() - line.trim_start_matches([' ', '\t']).len()
 }
 
 /// `//` and `/* */` pragmas belong to Typst. Other formats keep the
@@ -1024,156 +714,145 @@ fn typst_pragma(line: &str) -> Option<bool> {
     }
 }
 
+/// A marker counts only in front of whitespace, a comment, or the end.
+fn space_or_end(rest: &str) -> bool {
+    rest.is_empty()
+        || rest.starts_with(char::is_whitespace)
+        || rest.starts_with("//")
+        || rest.starts_with("/*")
+}
+
+/// `= Title`. The heading marker also counts behind an indent.
 fn is_heading_line(line: &str) -> bool {
-    let bytes = line.as_bytes();
-    if bytes.first() != Some(&b'=') {
-        return false;
-    }
-    let marks = bytes.iter().take_while(|&&b| b == b'=').count();
-    match bytes.get(marks) {
-        None | Some(b' ' | b'\t') => true,
-        Some(_) => false,
-    }
+    let line = line.trim_start_matches([' ', '\t']);
+    let rest = line.trim_start_matches('=');
+    rest.len() < line.len() && space_or_end(rest)
 }
 
+/// A line that starts with a whole block equation (`$ x $`). The blanks inside
+/// the dollar signs make it a block of its own.
 fn is_display_math_line(line: &str) -> bool {
-    let trimmed = line.trim();
-    let Some(inner) = trimmed.strip_prefix('$').and_then(|s| s.strip_suffix('$')) else {
-        return false;
-    };
-    if inner.is_empty() || inner.contains('$') {
-        return false;
-    }
-    inner.starts_with(char::is_whitespace)
-        && inner.ends_with(char::is_whitespace)
-        && !inner.trim().is_empty()
-}
-
-fn is_content_closer(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    if !trimmed.starts_with(']') {
+    let line = line.trim();
+    if !line
+        .strip_prefix('$')
+        .is_some_and(|inner| inner.starts_with(char::is_whitespace))
+    {
         return false;
     }
-    let rest = trimmed.trim_start_matches(']');
-    rest.chars()
-        .all(|c| matches!(c, ')' | ',' | ';' | '.' | ' ' | '\t' | '{' | '}'))
+    let end = math_end(line, 0);
+    line[1..end]
+        .strip_suffix('$')
+        .is_some_and(|inner| inner.ends_with(char::is_whitespace) && !inner.trim().is_empty())
 }
 
-fn hash_can_start(trimmed: &str) -> bool {
-    let Some(rest) = trimmed.strip_prefix('#') else {
-        return false;
-    };
-    let Some(ch) = rest.chars().next() else {
-        return false;
-    };
-    ch == '_' || ch.is_ascii_alphabetic() || matches!(ch, '[' | '(' | '{' | '"' | '$')
+/// End of the equation that starts at `start`, or the end of `text`.
+fn math_end(text: &str, start: usize) -> usize {
+    let mut scan = Scan::new(text, start + 1);
+    scan.frames.push(Frame::Math);
+    while !scan.done() && scan.frames.len() > 1 {
+        scan.step();
+    }
+    scan.pos
 }
 
-fn statement_keyword(trimmed: &str) -> bool {
-    let Some(rest) = trimmed.trim_start().strip_prefix('#') else {
+/// `#` in front of something Typst reads as an expression.
+fn hash_can_start(text: &str) -> bool {
+    text.strip_prefix('#')
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|c| {
+            is_ident_start(c)
+                || c.is_ascii_digit()
+                || matches!(c, '[' | '(' | '{' | '"' | '$' | '`')
+        })
+}
+
+fn statement_keyword(line: &str) -> bool {
+    let Some(rest) = line.trim_start().strip_prefix('#') else {
         return false;
     };
-    let ident: String = rest
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-        .collect();
     matches!(
-        ident.as_str(),
+        ident(rest),
         "let" | "set" | "show" | "import" | "include" | "context" | "export" | "return"
     )
 }
 
-fn is_opening_code_line(line: &str, depth: &Depth) -> bool {
-    if depth.top_is_code() {
-        return true;
-    }
-    let trimmed = line.trim_start();
-    if !trimmed.starts_with('#') || !hash_can_start(trimmed) {
+/// A `#` line that is a statement, or that opens a group it does not close.
+fn is_opening_code_line(line: &str) -> bool {
+    let line = line.trim_start();
+    if !hash_can_start(line) {
         return false;
     }
-    if statement_keyword(trimmed) {
+    if statement_keyword(line) {
         return true;
     }
-    let mut probe = depth.clone();
-    let before = probe.frames.len();
-    probe.feed(line);
-    probe.frames.len() > before || probe.top_is_code()
+    // Ask in which mode a newline behind the line would be.
+    let probe = format!("{line}\n");
+    let mut scan = Scan::new(&probe, 0);
+    scan.run();
+    scan.events
+        .last()
+        .is_some_and(|(_, e)| *e != Event::Newline(Mode::Markup(0)))
 }
 
-/// Byte length of a Typst bullet, enum, or term marker, including indent.
+/// Byte length of a Typst bullet, enum, or term marker, including the indent
+/// and the blanks behind it. `None` when `line` does not open an item.
 fn list_marker_bytes(line: &str) -> Option<usize> {
-    let indent = leading_spaces(line);
-    let rest = line.get(indent..)?;
-    if rest.starts_with("- ")
-        || rest.starts_with("+ ")
-        || rest.starts_with("-\t")
-        || rest.starts_with("+\t")
-    {
-        return Some(indent + 2);
-    }
-    if let Some(stripped) = rest.strip_prefix("/ ") {
-        let colon = stripped.find(':')?;
-        let after = &stripped[colon + 1..];
-        if after.is_empty() || after.starts_with(' ') {
-            let extra = after.chars().take_while(|c| *c == ' ').count();
-            return Some(indent + 2 + colon + 1 + extra);
+    let indent = leading_blanks(line);
+    let rest = &line[indent..];
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let marker = if digits > 0 {
+        rest[..digits].parse::<u64>().ok()?;
+        if !rest[digits..].starts_with('.') {
+            return None;
         }
+        digits + 1
+    } else if rest.starts_with(['-', '+']) {
+        1
+    } else {
+        let term = rest.strip_prefix('/')?;
+        if !space_or_end(term) || term.starts_with(['/', '*']) {
+            return None;
+        }
+        term_colon(rest)? + 1
+    };
+    if !rest.starts_with('/') && !space_or_end(&rest[marker..]) {
+        return None;
+    }
+    Some(indent + marker + leading_blanks(&rest[marker..]))
+}
+
+/// Byte offset of the `:` that ends the term in `/ Term: ...`.
+///
+/// A `:` in raw text, a link, a call, or strong text is part of the term.
+fn term_colon(item: &str) -> Option<usize> {
+    let mut scan = Scan::new(item, 1);
+    let (mut strong, mut emph) = (false, false);
+    while !scan.done() {
+        if matches!(scan.frames[..], [Frame::Markup { .. }]) {
+            match scan.byte(0) {
+                Some(b':') if !strong && !emph => return Some(scan.pos),
+                Some(b'*') => strong = !strong,
+                Some(b'_') => emph = !emph,
+                _ => {}
+            }
+        }
+        scan.step();
     }
     None
 }
 
 /// True when `s` is only a term-list marker (`/ Term: `), including indent.
 pub(crate) fn typst_term_marker_len(s: &str) -> Option<usize> {
-    if s.is_empty() || s.contains('\n') {
+    if s.contains('\n') || !s.trim_start().starts_with("/ ") {
         return None;
     }
-    let marker = list_marker_bytes(s)?;
-    if marker != s.len() {
-        return None;
-    }
-    let rest = s.trim_start();
-    if rest.starts_with("/ ") {
-        Some(s.len())
-    } else {
-        None
-    }
-}
-
-fn fence_open(line: &str) -> Option<(usize, usize, Option<String>)> {
-    let indent = leading_spaces(line);
-    let rest = line.get(indent..)?;
-    let ticks = rest.bytes().take_while(|&b| b == b'`').count();
-    if ticks < 3 {
-        return None;
-    }
-    let after = rest[ticks..].trim_end();
-    if after
-        .chars()
-        .any(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '+'))
-    {
-        return None;
-    }
-    let lang = if after.is_empty() {
-        None
-    } else {
-        Some(after.to_string())
-    };
-    Some((indent, ticks, lang))
-}
-
-fn fence_close(line: &str, ticks: usize) -> bool {
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    let n = trimmed.bytes().take_while(|&b| b == b'`').count();
-    n >= ticks && n == trimmed.len()
+    list_marker_bytes(s).filter(|&len| len == s.len())
 }
 
 /// Tag for a Typst line that would open a block at column 0.
 ///
-/// `None` when the line stays prose. Headings are `=`, lists are `-`,
-/// `+`, and `/ Term:`, and a `#` call is included when it stays open.
+/// `None` when the line stays prose. Headings are `=`, lists are `-`, `+`,
+/// `1.`, and `/ Term:`, and a `#` call is included when it stays open.
 pub(crate) fn typst_line_start_tag(line: &str) -> Option<&'static str> {
     let trimmed = line.trim_start();
     if trimmed.is_empty() {
@@ -1195,11 +874,9 @@ pub(crate) fn typst_line_start_tag(line: &str) -> Option<&'static str> {
         return Some("math");
     }
     // Closed content calls (`#emph[Hi.]`) stay prose. A statement or a
-    // call that is still open would be reread as code.
-    if trimmed.starts_with('#')
-        && hash_can_start(trimmed)
-        && is_opening_code_line(trimmed, &Depth::default())
-    {
+    // call that is still open would be reread as code, and a line that is
+    // only a call (`#pagebreak()`) is not joined with the text around it.
+    if is_opening_code_line(trimmed) || is_lone_expression(trimmed) {
         return Some("hash");
     }
     None
@@ -1210,206 +887,517 @@ pub(crate) fn typst_line_opens_block(line: &str) -> bool {
     typst_line_start_tag(line).is_some()
 }
 
-/// End of a Typst `#` call, `//` comment, or `/* */` comment starting at `start`.
+/// End of a Typst token at `start` that a sentence break must not cut: raw
+/// text, a `#` call, an equation, a comment, a link, or a reference with a
+/// supplement.
 pub(crate) fn typst_protected_span_end(text: &str, start: usize) -> Option<usize> {
     let bytes = text.as_bytes();
-    if start >= bytes.len() {
+    let first = *bytes.get(start)?;
+    if !matches!(first, b'`' | b'#' | b'$' | b'/' | b'h' | b'@' | b'\\') {
         return None;
     }
-    if bytes[start] == b'`' {
-        return typst_raw_span_end(text, start);
+    let slashes = bytes[..start].iter().rev().take_while(|&&b| b == b'\\');
+    if slashes.count() % 2 == 1 {
+        return None;
     }
-    if bytes[start] == b'#' {
-        return typst_hash_expr_end(text, start);
-    }
-    if bytes[start] == b'/' && bytes.get(start + 1) == Some(&b'/') {
-        if start > 0 && bytes[start - 1] == b':' {
-            return None;
+    let rest = text.get(start..)?;
+    match first {
+        // `\ ` is a hard break. The words around it stay on one line.
+        b'\\' => {
+            let blanks = leading_blanks(&rest[1..]);
+            (blanks > 0).then_some(start + 1 + blanks)
         }
-        let rel = text[start..].find('\n').unwrap_or(text.len() - start);
-        return Some(start + rel);
+        b'`' => typst_raw_span_end(text, start),
+        b'#' => typst_hash_expr_end(text, start),
+        b'$' => Some(math_end(text, start)),
+        b'h' => link_len(rest).map(|len| start + len),
+        b'@' => {
+            let end = start + ref_len(rest)?;
+            text[end..].starts_with('[').then(|| {
+                let mut scan = Scan::new(text, start);
+                scan.step();
+                scan.finish_expression()
+            })
+        }
+        _ if rest.starts_with("//") => Some(start + rest.find('\n').unwrap_or(rest.len())),
+        _ => typst_block_comment_end(text, start),
     }
-    if bytes[start] == b'/' && bytes.get(start + 1) == Some(&b'*') {
-        return typst_block_comment_end(text, start);
-    }
-    None
 }
 
+impl Scan<'_> {
+    /// Go on until only the outer markup is open, and return that position.
+    /// A newline ends the walk: prose never holds an expression across lines.
+    fn finish_expression(&mut self) -> usize {
+        while !self.done() && self.frames.len() > 1 {
+            if self.frames.last() != Some(&Frame::Atom) && self.byte(0) == Some(b'\n') {
+                break;
+            }
+            self.step();
+        }
+        self.pos
+    }
+}
+
+/// End of the expression behind the `#` at `start`.
 pub(crate) fn typst_hash_expr_end(text: &str, start: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    if bytes.get(start) != Some(&b'#') {
+    if !hash_can_start(text.get(start..)?) {
         return None;
     }
-    let mut i = start + 1;
-    if i >= bytes.len() || bytes[i] == b'\n' {
-        return None;
+    let mut scan = Scan::new(text, start);
+    scan.step();
+    Some(scan.finish_expression())
+}
+
+/// How a prose line meets the next one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tail {
+    /// The newline is a space. The next line may be joined.
+    Open,
+    /// The newline ends a comment, an expression, or a hard break.
+    Hard,
+    /// `]` at this offset of the line closes the content block.
+    Close(usize),
+    /// An equation runs on to this line.
+    Math(usize),
+    /// The newline is content, or a blank in front of `]` would get lost.
+    Freeze,
+}
+
+/// Scanner events sorted by line.
+struct LineMap {
+    events: Vec<(usize, Event)>,
+    /// Events of line `i` are `events[from[i]..from[i + 1]]`.
+    from: Vec<usize>,
+}
+
+impl LineMap {
+    fn new(input: &str, lines: &[Line<'_>]) -> Self {
+        let mut scan = Scan::new(input, 0);
+        scan.run();
+        let events = scan.events;
+        let mut from = Vec::with_capacity(lines.len() + 1);
+        let mut at = 0;
+        for line in lines {
+            while events.get(at).is_some_and(|(pos, _)| *pos < line.start) {
+                at += 1;
+            }
+            from.push(at);
+        }
+        from.push(events.len());
+        Self { events, from }
     }
-    let first = text[i..].chars().next()?;
-    let ident = first == '_' || first.is_ascii_alphabetic();
-    let group = matches!(first, '[' | '(' | '{' | '"' | '$');
-    if !ident && !group {
-        return None;
+
+    fn of(&self, i: usize) -> &[(usize, Event)] {
+        &self.events[self.from[i]..self.from[i + 1]]
     }
-    if ident {
-        let n: usize = text[i..]
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-            .map(|c| c.len_utf8())
-            .sum();
-        i += n;
+
+    /// Mode of the newline that ends line `i`. The last line may have none.
+    fn end_mode(&self, i: usize) -> Option<Mode> {
+        match self.of(i).last() {
+            Some((_, Event::Newline(mode))) => Some(*mode),
+            _ => None,
+        }
     }
-    // `let` / `set` / `show` run to a semicolon or the newline. A space
-    // after the keyword is still the statement.
-    let statement = statement_keyword(&text[start..]);
-    let mut stack: Vec<u8> = Vec::new();
-    loop {
-        if i >= bytes.len() || bytes[i] == b'\n' {
-            return Some(i.max(start + 1));
+
+    /// Mode in which line `i` starts.
+    fn start_mode(&self, i: usize) -> Mode {
+        i.checked_sub(1)
+            .and_then(|before| self.end_mode(before))
+            .unwrap_or(Mode::Markup(0))
+    }
+
+    /// `base` is the content block the prose sits in.
+    /// `from` is where the prose starts in the line, behind any marker.
+    fn tail(&self, lines: &[Line<'_>], i: usize, base: usize, from: usize) -> Tail {
+        let line = lines[i];
+        let events = self.of(i);
+        let close = events.iter().find(|(_, e)| *e == Event::Close(base));
+        if let Some((at, _)) = close {
+            let at = at - line.start;
+            return if line.text[..at].ends_with(char::is_whitespace) {
+                Tail::Freeze
+            } else {
+                Tail::Close(at)
+            };
         }
-        if bytes[i] == b'`'
-            && let Some(end) = typst_raw_span_end(text, i)
-        {
-            i = end;
-            continue;
+        match self.end_mode(i) {
+            Some(Mode::Markup(id)) if id == base => markup_tail(line, from, events),
+            None => markup_tail(line, from, events),
+            // The column of an item says which lines below belong to it.
+            Some(Mode::Markup(_)) if block_opens_with_item(line.text) => Tail::Freeze,
+            // The call goes on, on lines of its own. This newline stays.
+            Some(Mode::Code | Mode::Markup(_)) => Tail::Hard,
+            Some(Mode::Math(id)) if id == base => {
+                self.math_tail(lines, i, base).unwrap_or(Tail::Freeze)
+            }
+            Some(_) => Tail::Freeze,
         }
-        if let Some(&top) = stack.last() {
-            if top == b'"' {
-                if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] != b'\n' {
-                    i = skip_escaped_char(text, i);
-                    continue;
-                }
-                if bytes[i] == b'"' {
-                    stack.pop();
-                }
-                i += 1;
-                continue;
+    }
+
+    /// Last line of an equation that starts on line `i` inside a sentence.
+    /// A comment or an expression in it owns its newline, so such an equation
+    /// is left alone.
+    fn math_tail(&self, lines: &[Line<'_>], i: usize, base: usize) -> Option<Tail> {
+        for (at, line) in lines.iter().enumerate().skip(i) {
+            let owns = |(_, e): &(usize, Event)| matches!(e, Event::LineComment | Event::MathHash);
+            if at > i && has_edge_blank(line.text) {
+                return None;
             }
-            if top == b'$' {
-                if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] != b'\n' {
-                    i = skip_escaped_char(text, i);
-                    continue;
-                }
-                if bytes[i] == b'$' {
-                    stack.pop();
-                }
-                i += 1;
-                continue;
+            if self.end_mode(at) != Some(Mode::Math(base)) {
+                return (at > i).then_some(Tail::Math(at));
             }
-            if top == b'C' {
-                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                    stack.push(b'C');
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    stack.pop();
-                    i += 2;
-                    continue;
-                }
-                i += 1;
-                continue;
+            if self.of(at).iter().any(owns) {
+                return None;
             }
         }
-        // A line comment ends the expression. Closers after `//` do not count.
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            return Some(i);
-        }
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            stack.push(b'C');
-            i += 2;
-            continue;
-        }
-        if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] != b'\n' {
-            i = skip_escaped_char(text, i);
-            continue;
-        }
-        match bytes[i] {
-            b'"' => {
-                stack.push(b'"');
-                i += 1;
-            }
-            b'$' => {
-                stack.push(b'$');
-                i += 1;
-            }
-            b'(' => {
-                stack.push(b'(');
-                i += 1;
-            }
-            b')' => {
-                if stack.last() == Some(&b'(') {
-                    stack.pop();
-                }
-                i += 1;
-            }
-            b'{' => {
-                stack.push(b'{');
-                i += 1;
-            }
-            b'}' => {
-                if stack.last() == Some(&b'{') {
-                    stack.pop();
-                }
-                i += 1;
-            }
-            b'[' => {
-                stack.push(b'[');
-                i += 1;
-            }
-            b']' => {
-                if stack.last() == Some(&b'[') {
-                    stack.pop();
-                }
-                i += 1;
-            }
-            b'.' if stack.is_empty() => {
-                let next = text.get(i + 1..).and_then(|s| s.chars().next());
-                if next.is_some_and(|c| c == '_' || c.is_ascii_alphabetic()) {
-                    i += 1;
-                    let n: usize = text[i..]
-                        .chars()
-                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-                        .map(|c| c.len_utf8())
-                        .sum();
-                    i += n;
-                } else if statement {
-                    i += 1;
-                } else {
-                    return Some(i);
-                }
-            }
-            b';' if statement && stack.is_empty() => return Some(i + 1),
-            _ if stack.is_empty() && statement => i += 1,
-            _ if stack.is_empty() => return Some(i),
-            _ => i += 1,
-        }
+        None
     }
 }
 
-fn typst_block_comment_end(text: &str, start: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    if bytes.get(start) != Some(&b'/') || bytes.get(start + 1) != Some(&b'*') {
+/// A `[` in `line` has a list marker right behind it, as in `#box[- a`.
+fn block_opens_with_item(line: &str) -> bool {
+    line.split('[').skip(1).any(|body| {
+        let body = body.trim_start_matches([' ', '\t']);
+        let digits = body.trim_start_matches(|c: char| c.is_ascii_digit());
+        match digits.chars().next() {
+            Some('.') => digits.len() < body.len() && space_or_end(&digits[1..]),
+            Some('-' | '+' | '/') => space_or_end(&digits[1..]),
+            _ => false,
+        }
+    })
+}
+
+fn markup_tail(line: Line<'_>, from: usize, events: &[(usize, Event)]) -> Tail {
+    let text_end = line.start + line.text.trim_end().len();
+    let hard = events
+        .iter()
+        .filter(|(at, _)| *at >= line.start + from)
+        .any(|(at, e)| match e {
+            Event::Hash(_) | Event::LineComment => true,
+            Event::HardBreak => at + 1 == text_end,
+            _ => false,
+        });
+    if hard { Tail::Hard } else { Tail::Open }
+}
+
+/// Indented text whose later lines go below its first one.
+#[derive(Clone, Copy)]
+struct Hang {
+    /// Column of the item marker. Text to the right of it is in the item.
+    /// For indented text without a marker, one less than the indent.
+    column: usize,
+}
+
+/// Collects regions. Prose is held until its last line is known.
+struct Builder<'a> {
+    input: &'a str,
+    regions: Vec<SpannedRegion>,
+    prose: ProseBuf,
+    span: Option<ByteSpan>,
+    /// Terminator of the last held line. It is a region of its own, so that
+    /// a following `]` or `$` line cannot move up onto the prose.
+    term: Option<ByteSpan>,
+    hang: Option<Hang>,
+    /// The next line may be joined onto the held prose.
+    open: bool,
+}
+
+impl<'a> Builder<'a> {
+    fn flush(&mut self) {
+        flush_prose_spanned(&mut self.prose, &mut self.span, &mut self.regions);
+        if let Some(term) = self.term.take() {
+            self.slice(term);
+        }
+        self.open = false;
+    }
+
+    fn slice(&mut self, span: ByteSpan) {
+        if !span.is_empty() {
+            self.regions
+                .push(SpannedRegion::structure(self.input, span));
+        }
+    }
+
+    /// Emit a whole line as it stands.
+    fn keep(&mut self, line: &Line<'_>) {
+        self.flush();
+        self.hang = None;
+        self.slice(line.span());
+    }
+
+    fn blank(&mut self, line: &Line<'_>) {
+        self.flush();
+        self.hang = None;
+        self.regions
+            .push(SpannedRegion::blank(self.input, line.span()));
+    }
+
+    /// Hold `line.text[from..to]` as prose.
+    fn push(&mut self, line: &Line<'_>, from: usize, to: usize) {
+        if !self.prose.is_empty() {
+            join_prose_gap(&mut self.prose);
+        }
+        // A no-break space or a wide space at either end is part of the text.
+        self.prose.push_str(trim_line_text(&line.text[from..to]));
+        let end = line.start + to;
+        match &mut self.span {
+            Some(span) => span.end = end,
+            None => self.span = Some(ByteSpan::new(line.start + from, end)),
+        }
+        self.term = (to == line.text.len()).then(|| line.terminator_span());
+    }
+}
+
+impl FormatParser for TypstParser {
+    fn parse_full(&self, input: &str) -> Vec<SpannedRegion> {
+        let lines = iter_lines(input);
+        let map = LineMap::new(input, &lines);
+        let mut out = Builder {
+            input,
+            regions: Vec::new(),
+            prose: ProseBuf::default(),
+            span: None,
+            term: None,
+            hang: None,
+            open: false,
+        };
+        let mut pragma_off = false;
+        let mut i = 0;
+        while i < lines.len() {
+            let line = &lines[i];
+            let base = match map.start_mode(i) {
+                Mode::Markup(id) => id,
+                Mode::Verbatim => {
+                    out.keep(line);
+                    i += 1;
+                    continue;
+                }
+                Mode::Math(_) | Mode::Code => {
+                    if line.text.trim().is_empty() {
+                        out.blank(line);
+                    } else {
+                        out.keep(line);
+                    }
+                    i += 1;
+                    continue;
+                }
+            };
+            if line.text.trim().is_empty() {
+                out.blank(line);
+                i += 1;
+                continue;
+            }
+            if let Some(on) = typst_pragma(line.text) {
+                pragma_off = !on;
+                out.keep(line);
+                i += 1;
+                continue;
+            }
+            if pragma_off {
+                out.keep(line);
+                i += 1;
+                continue;
+            }
+            if let Some(next) = take_fence(&lines, i, &mut out) {
+                i = next;
+                continue;
+            }
+            i = take_markup_line(&lines, &map, i, base, &mut out);
+        }
+        out.flush();
+        out.regions
+    }
+}
+
+/// Classify a line that starts in markup. Returns the next line to look at.
+fn take_markup_line(
+    lines: &[Line<'_>],
+    map: &LineMap,
+    i: usize,
+    base: usize,
+    out: &mut Builder<'_>,
+) -> usize {
+    let line = &lines[i];
+    let indent = leading_blanks(line.text);
+    let body = &line.text[indent..];
+    let marker = list_marker_bytes(line.text);
+    let tail = map.tail(lines, i, base, marker.unwrap_or(0));
+    // `- _a` goes on in the item as long as the `_` is open, also below a line
+    // at column 0. A line break behind the closer would leave the item.
+    let leaves_item = out.hang.is_some_and(|hang| indent <= hang.column);
+    if leaves_item && i > 0 && map.of(i - 1).iter().any(|(_, e)| *e == Event::Emphasis) {
+        out.keep(line);
+        return i + 1;
+    }
+    if keeps_whole_line(line.text, body, indent, tail, out) {
+        out.keep(line);
+        return i + 1;
+    }
+    let mut from = indent;
+    if let Some(marker) = marker {
+        let marker_text = &line.text[..marker];
+        let item = &line.text[marker..];
+        // An item can open with a block of its own (`- = Title`, `- - a`).
+        if item.is_empty()
+            || has_edge_blank(item)
+            || typst_line_opens_block(item)
+            || !crate::reflow::is_hanging_marker(marker_text)
+            || tail == Tail::Close(marker)
+        {
+            out.keep(line);
+            return i + 1;
+        }
+        out.flush();
+        out.slice(ByteSpan::new(line.start, line.start + marker));
+        out.hang = Some(Hang { column: indent });
+        from = marker;
+    } else {
+        let in_hang = out.hang.is_some_and(|hang| indent > hang.column);
+        let same_block = in_hang || (out.hang.is_none() && indent == 0);
+        if out.open && same_block && !is_lone_expression(body) {
+            from = 0;
+        } else {
+            out.flush();
+            if !in_hang {
+                out.hang = (indent > 0).then(|| Hang { column: indent - 1 });
+            }
+            out.slice(ByteSpan::new(line.start, line.start + indent));
+        }
+    }
+    push_with_tail(lines, map, i, base, from, tail, out)
+}
+
+/// A wide space at the edge of a line is text, not layout. True for a line
+/// that has one, and for a line without any text.
+fn has_edge_blank(line: &str) -> bool {
+    let text = line.trim_matches([' ', '\t']);
+    text.is_empty() || text.len() != text.trim().len()
+}
+
+/// Lines that hold no prose, or whose blanks a rewrite would change.
+fn keeps_whole_line(text: &str, body: &str, indent: usize, tail: Tail, out: &Builder<'_>) -> bool {
+    tail == Tail::Freeze
+        || tail == Tail::Close(indent)
+        // The hang below a tab would be made of spaces.
+        || text[..indent].contains('\t')
+        || has_edge_blank(body)
+        || text.contains(is_newline)
+        || body.starts_with("//")
+        || body.starts_with("/*")
+        || body.starts_with("#!")
+        || is_heading_line(body)
+        || is_opening_code_line(body)
+        || is_display_math_line(body)
+        || (body.starts_with('$')
+            && (body.len() == 1 || body[1..].starts_with(char::is_whitespace))
+            && matches!(tail, Tail::Math(_)))
+        || (out.prose.is_empty() && is_label(body.trim_end()))
+}
+
+/// Han, Hiragana, Katakana, and their punctuation.
+fn is_cjk(c: char) -> bool {
+    matches!(c,
+        '\u{2e80}'..='\u{30ff}' | '\u{31c0}'..='\u{31ff}' | '\u{3400}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}' | '\u{fe30}'..='\u{fe4f}' | '\u{ff00}'..='\u{ffef}'
+        | '\u{20000}'..='\u{3ffff}')
+}
+
+fn is_label(text: &str) -> bool {
+    text.strip_prefix('<')
+        .and_then(|rest| rest.strip_suffix('>'))
+        .is_some_and(|name| !name.is_empty() && name.chars().all(is_label_char))
+}
+
+/// A line that is one `#` expression, such as `#pagebreak()`.
+fn is_lone_expression(body: &str) -> bool {
+    typst_hash_expr_end(body, 0).is_some_and(|end| body[end..].trim().is_empty())
+}
+
+/// Hold the prose of line `i`, and what its tail says about the newline.
+fn push_with_tail(
+    lines: &[Line<'_>],
+    map: &LineMap,
+    mut i: usize,
+    base: usize,
+    mut from: usize,
+    mut tail: Tail,
+    out: &mut Builder<'_>,
+) -> usize {
+    // The lines of an equation belong to one sentence.
+    while let Tail::Math(last) = tail {
+        for line in &lines[i..last] {
+            out.push(line, from, line.text.len());
+            from = 0;
+        }
+        i = last;
+        tail = map.tail(lines, i, base, 0);
+    }
+    let line = &lines[i];
+    match tail {
+        Tail::Open | Tail::Hard | Tail::Math(_) => {
+            out.push(line, from, line.text.len());
+            out.open = tail == Tail::Open;
+        }
+        Tail::Close(at) => {
+            out.push(line, from, at);
+            out.flush();
+            out.hang = None;
+            out.slice(ByteSpan::new(line.start + at, line.end));
+        }
+        // An equation ended on this line and something else goes on.
+        Tail::Freeze => out.keep(line),
+    }
+    i + 1
+}
+
+/// Raw text of three or more backticks that starts a line and ends on a
+/// later one. Returns the line behind it.
+fn take_fence(lines: &[Line<'_>], i: usize, out: &mut Builder<'_>) -> Option<usize> {
+    let line = &lines[i];
+    let indent = leading_blanks(line.text);
+    let ticks = backtick_run(line.text.as_bytes(), indent);
+    if ticks < 3 {
         return None;
     }
-    let mut depth = 1i32;
-    let mut i = start + 2;
-    while i < bytes.len() {
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            depth += 1;
-            i += 2;
-            continue;
-        }
-        if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-            depth -= 1;
-            i += 2;
-            if depth == 0 {
-                return Some(i);
-            }
-            continue;
-        }
-        i += 1;
+    let start = line.start + indent;
+    let end = raw_end(out.input, start);
+    if end.is_some_and(|end| end <= line.start + line.text.len()) {
+        return None;
     }
-    Some(text.len())
+    let info = &line.text[indent + ticks..];
+    let lang_len = info
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+')))
+        .unwrap_or(info.len());
+    let lang = (lang_len > 0).then(|| info[..lang_len].to_string());
+    out.flush();
+    out.hang = None;
+    let Some(end) = end else {
+        let eof = out.input.len();
+        out.regions.push(SpannedRegion::code(
+            out.input,
+            lang,
+            line.span(),
+            ByteSpan::new(line.end, eof),
+            ByteSpan::new(eof, eof),
+        ));
+        return Some(lines.len());
+    };
+    let last = i + lines[i..].partition_point(|line| line.end < end);
+    let closer = &lines[last];
+    if out.input[closer.start..end - ticks].trim().is_empty() {
+        out.regions.push(SpannedRegion::code(
+            out.input,
+            lang,
+            line.span(),
+            ByteSpan::new(line.end, closer.start),
+            closer.span(),
+        ));
+    } else {
+        for line in &lines[i..=last] {
+            out.slice(line.span());
+        }
+    }
+    Some(last + 1)
 }
 
 #[cfg(test)]

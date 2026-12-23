@@ -319,12 +319,15 @@ The default path does not call pandoc.
 :PROPERTIES:
 :CUSTOM_ID: typst-structure
 :END:
-- Column-0 headings (one or more equals signs, then a space or end of line)
+- Headings (one or more equals signs, then a space or end of line), also behind an indent
 - Statement lines: =#let=, =#set=, =#show=, =#import=, =#include=, =#context=, =#export=, =#return=
 - Unclosed code calls, such as =#figure(= and =#align(center)[=
-- Content closers (=]=, =),=) and the lines that follow while a group stays open
+- Every line that starts inside code, a string, raw text, or an equation
+- A content closer (=]=) and the rest of its line
 - Line comments (=//=) and block comments (=/* */=)
-- Display math: a line whose text is =$=, or a single line =$ ... $=
+- Display math: the lines of a =$= block, or a line that starts with =$ ... $=
+- An item that opens with a block of its own (=- = Title=, =- - nested=)
+- Lines indented with a tab
 - =// snapper:off= / =// snapper:on= and =/* snapper:off */=
 
 *** Code regions (raw fences)
@@ -340,8 +343,10 @@ The default path does not call pandoc.
 :CUSTOM_ID: typst-prose
 :END:
 - Paragraphs
-- List and term bodies, hung at the marker
+- List (=-=, =+=, =1.=) and term bodies, hung at the marker
 - Bodies of content blocks, hung at their indent
+- An equation that runs over a line end inside a sentence is joined
+- A line keeps its end when it holds a =#= expression, ends in a comment, or ends in a hard break (=\=)
 - A closed content call on a prose line (=#emph[Dr. Smith.]=) stays in the sentence
 - Typst equals headings join the prior clause after a period.
 - A Typst marker keeps its line when the next word would open a block.
@@ -352,7 +357,7 @@ The default path does not call pandoc.
 :END:
 - Math =$E = m c^2$=
 - Strong =*...*= and emphasis =_..._=
-- Labels =<intro>= and references =@fig.1=
+- Labels =<intro>=, references =@fig.1= and =@fig[Fig. 1]=, and links
 - =#= calls, =//= comments, and raw backticks
 
 *** Auto-detection

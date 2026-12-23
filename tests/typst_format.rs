@@ -87,3 +87,128 @@ fn pipe(input: &str, args: &[&str]) -> std::process::Output {
     }
     child.wait_with_output().expect("failed to wait")
 }
+
+/// The parser alone has to get these right, so the render check is off.
+fn assert_typst(input: &str, expected: &str) {
+    use snapper_fmt::format::Format;
+    use snapper_fmt::{FormatConfig, format_text};
+    for (backstops, quiet) in [(false, true), (true, true)] {
+        let cfg = FormatConfig {
+            format: Format::Typst,
+            quiet,
+            ..Default::default()
+        };
+        let cfg = if backstops {
+            cfg
+        } else {
+            cfg.without_safety_backstops()
+        };
+        let out = format_text(input, &cfg).unwrap();
+        pretty_assertions::assert_eq!(out, expected, "backstops {backstops}, input {input:?}");
+        let again = format_text(&out, &cfg).unwrap();
+        pretty_assertions::assert_eq!(again, out, "second run, input {input:?}");
+    }
+}
+
+fn assert_typst_unchanged(input: &str) {
+    assert_typst(input, input);
+}
+
+#[test]
+fn numbered_items_are_list_items() {
+    assert_typst(
+        "1. First step. It is short.\n2. Second step.\n10. Last step. Done.\n",
+        "1. First step.\n   It is short.\n2. Second step.\n10. Last step.\n    Done.\n",
+    );
+    assert_typst_unchanged("The year was\n2020. That is an item.\n");
+}
+
+#[test]
+fn an_indented_heading_or_nested_item_keeps_its_line() {
+    assert_typst_unchanged("  = Title\n  Text below it.\n");
+    assert_typst_unchanged("=// note\nText below it.\n");
+    assert_typst_unchanged("- = Title in an item\n  Text below it.\n");
+    assert_typst_unchanged("- - inner item\n  - second inner item\n");
+}
+
+#[test]
+fn a_colon_inside_a_term_does_not_end_the_term() {
+    assert_typst(
+        "/ `a: b`: First. Second.\n",
+        "/ `a: b`: First.\n          Second.\n",
+    );
+    assert_typst(
+        "/ #arg(x: 1): First. Second.\n",
+        "/ #arg(x: 1): First.\n              Second.\n",
+    );
+}
+
+#[test]
+fn code_below_an_operand_in_brackets_stays_code() {
+    assert_typst_unchanged(
+        "#if body != [] {\n  let a = 1\n  let b = 2\n  a + b\n}\nText behind it.\n",
+    );
+    assert_typst_unchanged("#context{\n  let a = 1\n  let b = 2\n}\n");
+    assert_typst_unchanged("#if a [\n  Text.\n] else {\n  let b = 1\n  let c = 2\n}\n");
+}
+
+#[test]
+fn text_that_closes_its_content_block_is_not_joined_with_the_code_below() {
+    assert_typst(
+        "#table(\n  [First cell. Still the\n   first cell.],\n  [Second], [Third],\n)\n",
+        "#table(\n  [First cell. Still the\n   first cell.],\n  [Second], [Third],\n)\n",
+    );
+    assert_typst(
+        "#note[\nOne sentence. Another one.\n]\nBehind it.\n",
+        "#note[\nOne sentence.\nAnother one.\n]\nBehind it.\n",
+    );
+    assert_typst(
+        "#let a = [\n  One. Two.]\n#let b = 1\n",
+        "#let a = [\n  One.\n  Two.]\n#let b = 1\n",
+    );
+}
+
+#[test]
+fn an_equation_is_one_piece() {
+    assert_typst("See $a. B$ today. Next.\n", "See $a. B$ today.\nNext.\n");
+    assert_typst(
+        "A sum $a +\nb$ here. Next.\n",
+        "A sum $a + b$ here.\nNext.\n",
+    );
+    assert_typst_unchanged("Text before\n$ a + b $ <sum>\nText behind.\n");
+    assert_typst_unchanged("$ a &= b \\\n  c &= d $\nText behind.\n");
+    assert_typst_unchanged("A sum $a + // one\nb$ here.\n");
+}
+
+#[test]
+fn a_hard_break_keeps_its_line() {
+    assert_typst_unchanged("First line \\\nsecond line \\\nthird line\n");
+}
+
+#[test]
+fn a_link_in_a_call_does_not_open_a_comment() {
+    assert_typst(
+        "One. #emph[see https://a.b/c] now.\nThird.\n",
+        "One.\n#emph[see https://a.b/c] now.\nThird.\n",
+    );
+    assert_typst_unchanged("#note[see https://a.b/c]\nSecond line.\n");
+}
+
+#[test]
+fn escapes_and_raw_text_hide_markup() {
+    assert_typst_unchanged("A tick \\` here.\nB tick \\` there.\n");
+    assert_typst(
+        "Dir C:\\\u{e1} here. Next.\n",
+        "Dir C:\\\u{e1} here.\nNext.\n",
+    );
+    assert_typst(
+        "Code \\u{1f600} here. Next.\n",
+        "Code \\u{1f600} here.\nNext.\n",
+    );
+    assert_typst_unchanged("```\na ``` b\nc\n```\nd\n```\n");
+}
+
+#[test]
+fn tabs_in_front_of_text_stay() {
+    assert_typst_unchanged("#note[\n\tOne line.\n\tAnother line.\n]\n");
+}
