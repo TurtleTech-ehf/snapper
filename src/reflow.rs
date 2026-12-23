@@ -1,11 +1,12 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::config::CodeLang;
 use crate::format::Format;
 use crate::parser::markdown::{continuation_prefix, footnote_hang};
-use crate::parser::span::is_break_space;
-use crate::parser::{Region, RegionOrigin, SpannedRegion};
+use crate::parser::span::{is_break_space, trim_line_text};
+use crate::parser::{ByteSpan, ProseBuf, Region, RegionOrigin, SpannedRegion, join_prose_gap};
 use crate::sentence::unicode::atomic_inline_spans_in_format;
 use crate::sentence::{SentenceSplitter, keep_wide_spaces};
 
@@ -63,6 +64,9 @@ pub fn reflow(
     reflow_sequential(regions, splitter, config)
 }
 
+/// Start and end of a piece of the source, and the text that replaces it.
+pub(crate) type Rewrite = (usize, usize, String);
+
 /// Why splice could not proceed. Callers fail closed (original document
 /// or an error) instead of skipping the bad range.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -106,9 +110,24 @@ pub(crate) fn region_rewrites(
     spanned: &[SpannedRegion],
     splitter: &dyn SentenceSplitter,
     config: &ReflowConfig,
-) -> Result<Vec<(usize, usize, String)>, SpliceError> {
+) -> Result<Vec<Rewrite>, SpliceError> {
+    let all = 0..usize::MAX;
+    let all = std::slice::from_ref(&all);
+    region_rewrites_within(source, spanned, splitter, config, all)
+}
+
+/// The replacements of [`region_rewrites`] for the lines in `within`, which
+/// are in order and disjoint. A paragraph that is only partly there is split
+/// in those lines alone.
+pub(crate) fn region_rewrites_within(
+    source: &str,
+    spanned: &[SpannedRegion],
+    splitter: &dyn SentenceSplitter,
+    config: &ReflowConfig,
+    within: &[Range<usize>],
+) -> Result<Vec<Rewrite>, SpliceError> {
     let regions: Vec<Region> = spanned.iter().map(|s| s.region.clone()).collect();
-    let mut rewrites: Vec<(usize, usize, String)> = Vec::new();
+    let mut rewrites: Vec<Rewrite> = Vec::new();
     for (idx, sr) in spanned.iter().enumerate() {
         let origin = sr
             .origin
@@ -117,6 +136,22 @@ pub(crate) fn region_rewrites(
         match (&sr.region, origin) {
             (Region::Prose(text), RegionOrigin::Whole(span)) => {
                 if sr.line_preserving {
+                    continue;
+                }
+                if !covered(within, span) {
+                    for lines in ranges_touching(within, span) {
+                        let part = span.start.max(lines.start)..span.end.min(lines.end);
+                        for lines in joined_lines(source, part, config.format) {
+                            rewrites.extend(rewrite_lines(
+                                source,
+                                &regions[..=idx],
+                                lines,
+                                span.start,
+                                splitter,
+                                config,
+                            ));
+                        }
+                    }
                     continue;
                 }
                 let written = source.get(span.start..span.end);
@@ -143,7 +178,7 @@ pub(crate) fn region_rewrites(
                 RegionOrigin::Code {
                     body: body_span, ..
                 },
-            ) => {
+            ) if covered(within, body_span) => {
                 let code_cfg = lang
                     .as_deref()
                     .and_then(|l| config.code.and_then(|m| m.get(l)));
@@ -167,6 +202,89 @@ pub(crate) fn region_rewrites(
     Ok(rewrites)
 }
 
+/// Those of `ranges`, in order and disjoint, that share bytes with `span`.
+fn ranges_touching<'a>(ranges: &'a [Range<usize>], span: &ByteSpan) -> &'a [Range<usize>] {
+    let first = ranges.partition_point(|range| range.end <= span.start);
+    let count = ranges[first..].partition_point(|range| range.start < span.end);
+    &ranges[first..first + count]
+}
+
+/// True when one of `ranges` holds all of `span`.
+fn covered(ranges: &[Range<usize>], span: &ByteSpan) -> bool {
+    ranges_touching(ranges, span)
+        .iter()
+        .any(|range| range.start <= span.start && span.end <= range.end)
+}
+
+/// The runs of `lines` that a reader joins. TeX drops the end of a line behind
+/// a `%`, so the next line cannot move up to it.
+fn joined_lines(source: &str, lines: Range<usize>, format: Format) -> Vec<Range<usize>> {
+    let mut runs = Vec::new();
+    let mut from = lines.start;
+    let mut at = lines.start;
+    for line in source[lines.clone()].split_inclusive('\n') {
+        at += line.len();
+        let commented = format == Format::Latex
+            && line.trim_end().strip_suffix('%').is_some_and(|before| {
+                (before.len() - before.trim_end_matches('\\').len()).is_multiple_of(2)
+            });
+        if commented || at == lines.end {
+            runs.push(from..at);
+            from = at;
+        }
+    }
+    runs
+}
+
+/// The replacement for `lines`, a part of the paragraph in the last of
+/// `regions` that starts at `start`. What stands in front of the text of its
+/// first line stays, and goes in front of the lines that are added.
+fn rewrite_lines(
+    source: &str,
+    regions: &[Region],
+    lines: Range<usize>,
+    start: usize,
+    splitter: &dyn SentenceSplitter,
+    config: &ReflowConfig,
+) -> Option<Rewrite> {
+    let idx = regions.len().checked_sub(1)?;
+    let part = source.get(lines.clone())?;
+    let mut hang = paragraph_hang(regions, idx, None, config.format);
+    let quoted = config.format == Format::Markdown && hang.contains('>');
+    let words = |line: &str| {
+        line.trim_start_matches(|c| matches!(c, ' ' | '\t') || (quoted && c == '>'))
+            .len()
+    };
+    let mut from = lines.start;
+    if start < lines.start {
+        let first = part.lines().next()?;
+        let prefix = &first[..first.len() - words(first)];
+        from += prefix.len();
+        if config.format == Format::Markdown {
+            hang = prefix.to_string();
+        }
+    }
+    let mut text = ProseBuf::default();
+    for (n, line) in source[from..lines.end].lines().enumerate() {
+        let line = if n == 0 {
+            line
+        } else {
+            &line[line.len() - words(line)..]
+        };
+        join_prose_gap(&mut text);
+        text.push_str(trim_line_text(line));
+    }
+    if text.is_empty() {
+        return None;
+    }
+    let written = reflow_prose(text.as_str(), idx, &hang, regions, splitter, config);
+    let mut replacement = written.trim_end_matches('\n').to_string();
+    if part.ends_with('\n') {
+        replacement.push('\n');
+    }
+    (source[from..lines.end] != replacement).then_some((from, lines.end, replacement))
+}
+
 /// True when `at` is inside a line of `source`: neither its end nor the
 /// start of the next one.
 fn line_goes_on(source: &str, at: usize) -> bool {
@@ -175,10 +293,7 @@ fn line_goes_on(source: &str, at: usize) -> bool {
     !before.ends_with(line_ends) && !after.is_empty() && !after.starts_with(line_ends)
 }
 
-pub(crate) fn apply_rewrites(
-    source: &str,
-    rewrites: &[(usize, usize, String)],
-) -> Result<String, SpliceError> {
+pub(crate) fn apply_rewrites(source: &str, rewrites: &[Rewrite]) -> Result<String, SpliceError> {
     let mut out = String::with_capacity(source.len());
     let mut cursor = 0usize;
     for (start, end, repl) in rewrites {

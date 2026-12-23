@@ -188,6 +188,8 @@ Exits with code 1 if any file would change.
 
 Only format lines in the given range (1-indexed, inclusive).
 Lines outside the range pass through unchanged.
+The whole file is read, so a line of code or of a table stays as it is, and a later line of a list item or a quote keeps its indent and its markers.
+With =--use-pandoc= the lines of the range are read alone.
 Useful for editor format-selection integrations.
 
 Example: =snapper --range 10:20 paper.org=

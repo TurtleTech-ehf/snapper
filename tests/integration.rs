@@ -62,6 +62,8 @@ mod md_compact_dl_markers;
 mod md_compact_dl_terms;
 #[path = "md_containers.rs"]
 mod md_containers;
+#[path = "md_definition_as_text.rs"]
+mod md_definition_as_text;
 #[path = "md_definition_lists.rs"]
 mod md_definition_lists;
 #[path = "md_dollar_period.rs"]
@@ -238,6 +240,8 @@ mod org_wrap_file_token;
 mod pandoc_ast_backend;
 #[path = "path_rules.rs"]
 mod path_rules;
+#[path = "range_context.rs"]
+mod range_context;
 #[path = "rst_abbrev_list_continuation.rs"]
 mod rst_abbrev_list_continuation;
 #[path = "rst_anonymous_targets.rs"]

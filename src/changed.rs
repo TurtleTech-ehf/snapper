@@ -21,7 +21,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::format::Format;
-use crate::{FormatConfig, format_range, format_text};
+use crate::{FormatConfig, format_ranges, format_text};
 
 /// Which lines of a file `--changed` is allowed to rewrite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,16 +126,7 @@ pub fn diagnostic_lines(text: &str, touch: &Touch) -> Option<Vec<usize>> {
 pub fn reflow_touch(input: &str, config: &FormatConfig, touch: &Touch) -> Result<String> {
     match touch {
         Touch::All => format_text(input, config),
-        Touch::Lines(lines) if lines.is_empty() => Ok(input.to_string()),
-        Touch::Lines(lines) => {
-            let ranges = paragraphs_touching(input, lines);
-            let mut output = input.to_string();
-            // Later ranges first so an earlier range keeps its line numbers.
-            for (start, end) in ranges.into_iter().rev() {
-                output = format_range(&output, config, start, end)?;
-            }
-            Ok(output)
-        }
+        Touch::Lines(lines) => format_ranges(input, config, &paragraphs_touching(input, lines)),
     }
 }
 
@@ -1576,6 +1567,21 @@ index 111..222 100644
         assert_eq!(
             fixed,
             "Old fused sentence.\nStill old.\n\nFresh sentence.\n"
+        );
+    }
+
+    #[test]
+    fn reflow_touch_reads_the_whole_document() {
+        let code = "```\na. One b. Two\n\nc. Three d. Four\n```\n";
+        let input = format!("Old a. Old b.\n\n{code}\nNew a. New b.\n\n- Item a. Item b.\n");
+        let config = crate::FormatConfig {
+            format: Format::Markdown,
+            ..Default::default()
+        };
+        let fixed = reflow_touch(&input, &config, &Touch::Lines(vec![4, 6, 9, 11])).unwrap();
+        assert_eq!(
+            fixed,
+            format!("Old a. Old b.\n\n{code}\nNew a.\nNew b.\n\n- Item a.\n  Item b.\n")
         );
     }
 
