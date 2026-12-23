@@ -24,7 +24,7 @@ function buildOptions(settings: SnapperSettings, filename?: string): FormatOptio
   }
 
   if (filename && formatter) {
-    opts.format = formatter.detectFormat(filename);
+    opts.format = formatter.detectFormat(filename) ?? Format.Markdown;
   } else {
     opts.format = Format.Markdown;
   }
