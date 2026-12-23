@@ -13,6 +13,7 @@
 //! markup, and it joins two lines only where Typst reads their newline as a
 //! space.
 
+use crate::parser::plaintext::sentence_ends_in_wide_blank;
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap, span::trim_line_text,
@@ -893,6 +894,18 @@ pub(crate) fn typst_line_opens_block(line: &str) -> bool {
 pub(crate) fn typst_protected_span_end(text: &str, start: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let first = *bytes.get(start)?;
+    // A no-break or wide space is a character of the text.
+    if !first.is_ascii()
+        && let Some(blank) = text.get(start..)?.chars().next()
+        && blank.is_whitespace()
+        && !is_newline(blank)
+    {
+        return Some(start + blank.len_utf8());
+    }
+    let stop = |c| "!?.\u{3002}\u{ff01}\u{ff0e}\u{ff1f}\u{ff61}".contains(c);
+    if text.get(start..)?.starts_with(stop) {
+        return cjk_boundary_end(text, start);
+    }
     if !matches!(first, b'`' | b'#' | b'$' | b'/' | b'h' | b'@' | b'\\') {
         return None;
     }
@@ -922,6 +935,31 @@ pub(crate) fn typst_protected_span_end(text: &str, start: usize) -> Option<usize
         _ if rest.starts_with("//") => Some(start + rest.find('\n').unwrap_or(rest.len())),
         _ => typst_block_comment_end(text, start),
     }
+}
+
+/// End of a sentence end at `start` where no line break may go.
+///
+/// A newline shows as a space, so it cannot go where the source has no blank
+/// (`One.` right in front of CJK text). Newer Typst versions drop a newline
+/// next to CJK text but keep a space there, so it cannot replace that either.
+fn cjk_boundary_end(text: &str, start: usize) -> Option<usize> {
+    let rest = text.get(start..)?;
+    let stop = rest.chars().next()?;
+    let behind = rest[stop.len_utf8()..].trim_start_matches(|c: char| {
+        "\"')]*_\u{2019}\u{201d}\u{300d}\u{300f}\u{ff09}".contains(c)
+    });
+    let behind_at = start + rest.len() - behind.len();
+    if behind.starts_with("/*") {
+        return typst_block_comment_end(text, behind_at);
+    }
+    // `prof.~dr` and `!=` hold no blank either.
+    if behind.starts_with(['~', '=']) {
+        return Some(start + stop.len_utf8());
+    }
+    let after = behind.trim_start_matches(' ');
+    let last = rest[..rest.len() - behind.len()].chars().next_back()?;
+    let near = is_cjk(last) || after.starts_with(is_cjk);
+    (near && !after.is_empty()).then(|| start + rest.len() - after.len())
 }
 
 impl Scan<'_> {
@@ -1254,7 +1292,8 @@ fn take_markup_line(
     } else {
         let in_hang = out.hang.is_some_and(|hang| indent > hang.column);
         let same_block = in_hang || (out.hang.is_none() && indent == 0);
-        if out.open && same_block && !is_lone_expression(body) {
+        let joins = !out.prose.ends_with(is_cjk) && !body.starts_with(is_cjk);
+        if out.open && same_block && joins && !is_lone_expression(body) {
             from = 0;
         } else {
             out.flush();
@@ -1282,6 +1321,7 @@ fn keeps_whole_line(text: &str, body: &str, indent: usize, tail: Tail, out: &Bui
         || text[..indent].contains('\t')
         || has_edge_blank(body)
         || text.contains(is_newline)
+        || sentence_ends_in_wide_blank(text)
         || body.starts_with("//")
         || body.starts_with("/*")
         || body.starts_with("#!")
@@ -1294,7 +1334,8 @@ fn keeps_whole_line(text: &str, body: &str, indent: usize, tail: Tail, out: &Bui
         || (out.prose.is_empty() && is_label(body.trim_end()))
 }
 
-/// Han, Hiragana, Katakana, and their punctuation.
+/// Han, Hiragana, Katakana, and their punctuation. Newer Typst versions drop
+/// a newline next to these but keep a space, so the two are not the same.
 fn is_cjk(c: char) -> bool {
     matches!(c,
         '\u{2e80}'..='\u{30ff}' | '\u{31c0}'..='\u{31ff}' | '\u{3400}'..='\u{9fff}'

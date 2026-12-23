@@ -212,3 +212,26 @@ fn escapes_and_raw_text_hide_markup() {
 fn tabs_in_front_of_text_stay() {
     assert_typst_unchanged("#note[\n\tOne line.\n\tAnother line.\n]\n");
 }
+
+#[test]
+fn a_line_end_next_to_cjk_text_is_not_a_blank() {
+    assert_typst_unchanged("第一行\n第二行。\n");
+    assert_typst_unchanged("第一句。第二句。 第三句。\n");
+    assert_typst_unchanged("One sentence. 第二句。 Third one.\n");
+    assert_typst("One. Two 句 three. Four.\n", "One.\nTwo 句 three.\nFour.\n");
+}
+
+#[test]
+fn a_wide_space_is_text() {
+    assert_typst_unchanged("だろうか？\u{3000}何のために！\u{3000}私は、\n");
+    assert_typst_unchanged("One sentence.\u{a0} Another one.\n");
+    assert_typst_unchanged("\u{3000}\u{3000}Text one.\n+ \u{3000}item\n");
+}
+
+#[test]
+fn a_full_stop_in_front_of_a_tie_or_an_operator_does_not_break() {
+    assert_typst(
+        "See prof.~dr.~Smith and a != b here. Next.\n",
+        "See prof.~dr.~Smith and a != b here.\nNext.\n",
+    );
+}

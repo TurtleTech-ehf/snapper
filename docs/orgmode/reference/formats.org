@@ -347,6 +347,7 @@ The default path does not call pandoc.
 - Bodies of content blocks, hung at their indent
 - An equation that runs over a line end inside a sentence is joined
 - A line keeps its end when it holds a =#= expression, ends in a comment, or ends in a hard break (=\=)
+- A line end next to Chinese or Japanese text stays, and no line break goes next to it: Typst does not read it like a space
 - A closed content call on a prose line (=#emph[Dr. Smith.]=) stays in the sentence
 - Typst equals headings join the prior clause after a period.
 - A Typst marker keeps its line when the next word would open a block.
