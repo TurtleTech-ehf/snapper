@@ -616,6 +616,18 @@ fn gfm_table_cells(leaf: &str) -> Option<Vec<&str>> {
     Some(split_unescaped_pipes(inner))
 }
 
+/// Number of columns in a GFM delimiter row. Without a pipe it has one column
+/// and needs a colon, because `---` alone underlines a heading.
+fn gfm_delimiter_cells(leaf: &str) -> Option<usize> {
+    let Some(cells) = gfm_table_cells(leaf) else {
+        return (leaf.contains(':') && is_gfm_delimiter_cell(leaf)).then_some(1);
+    };
+    cells
+        .iter()
+        .all(|cell| is_gfm_delimiter_cell(cell))
+        .then_some(cells.len())
+}
+
 /// Pandoc line block: a line that starts with `|` and a space, and does
 /// not end with a pipe. A flanking-pipe row is a table ([`TABLE_ROW_RE`]),
 /// not a line block. `|cell` (no space) is prose.
@@ -1313,6 +1325,8 @@ struct ClosedTags {
 enum Leaf {
     /// Rows to keep, up to and with this one.
     Rows(usize),
+    /// Rows of text whose line breaks stay, up to and with this one.
+    TextRows(usize),
     IndentedCode,
     /// Length of the opening fence.
     Fence(usize),
@@ -1520,6 +1534,7 @@ impl<'a> Blocks<'a> {
             })
         );
         let mut defines = after_definition || self.above == Some(depth);
+        let mut stands = Place::Start;
         if let Some(mut para) = self.para.take() {
             if matched && view.indent() < 4 && is_setext_underline(view.leaf()) {
                 self.title_rows(&para, i);
@@ -1532,8 +1547,12 @@ impl<'a> Blocks<'a> {
                 Place::Lazy
             };
             let marker = container_at(view, place, matched || after_definition);
+            let block = marker.is_none() && self.leaf_at(i, view, depth, place).is_some();
+            if block {
+                stands = place;
+            }
             if marker.is_none()
-                && self.leaf_at(i, view, depth, place).is_none()
+                && !block
                 && !(after_definition && view.indent() < 4 && self.title_ahead(i, depth))
             {
                 if let Some(end) = self.indented_fence(i, view, depth) {
@@ -1576,7 +1595,7 @@ impl<'a> Blocks<'a> {
             }
         }
         self.leave(depth, false);
-        self.start(i, view, defines)
+        self.start(i, view, stands, defines)
     }
 
     /// Keeps a line with a pragma or in a region that is switched off. Its
@@ -1660,9 +1679,10 @@ impl<'a> Blocks<'a> {
     }
 
     /// Starts the blocks in `view`, the part of line `i` behind the prefix of
-    /// the containers it stands in.
-    fn start(&mut self, i: usize, view: View<'a>, defines: bool) -> usize {
+    /// the containers it stands in. `place` tells what is above it.
+    fn start(&mut self, i: usize, view: View<'a>, place: Place, defines: bool) -> usize {
         self.above = None;
+        let outside = self.open.len();
         let Some(entered) = self.enter(view, defines) else {
             self.keep_rows(i..i + 1);
             return i + 1;
@@ -1677,7 +1697,12 @@ impl<'a> Blocks<'a> {
             self.keep_rows(i..i + 1);
             return i + 1;
         }
-        if let Some(leaf) = self.leaf_at(i, view, self.open.len(), Place::Start) {
+        let place = if self.open.len() > outside {
+            Place::Start
+        } else {
+            place
+        };
+        if let Some(leaf) = self.leaf_at(i, view, self.open.len(), place) {
             return self.leaf_block(i, view, leaf);
         }
         let next = self.paragraph(i, self.lines[i].start, entered.base, entered.reach);
@@ -1893,12 +1918,19 @@ impl<'a> Blocks<'a> {
         if start && let Some(end) = self.link_definition_end(i, leaf, depth) {
             return Some(Leaf::Rows(end));
         }
-        // A table without a leading pipe would have to take the last line of
-        // the paragraph above it for its header.
-        if (start || leaf.starts_with('|'))
+        // The header may be the last line of a paragraph, but not a line that
+        // lacks the prefix of a container.
+        if (place != Place::Lazy || leaf.starts_with('|'))
             && let Some(end) = self.table_end(i, leaf, depth)
         {
-            return Some(Leaf::Rows(end));
+            // `---|---` below text is a table for some renderers and text for
+            // others.
+            let text = !start && !leaf.starts_with('|') && !self.lines[i + 1].text.contains(':');
+            return Some(if text {
+                Leaf::TextRows(self.last_piped_row(i + 1, end))
+            } else {
+                Leaf::Rows(end)
+            });
         }
         if TABLE_ROW_RE.is_match(leaf) || is_pandoc_line_block(leaf) {
             return Some(Leaf::Rows(i));
@@ -1922,6 +1954,15 @@ impl<'a> Blocks<'a> {
         match leaf {
             Leaf::Rows(end) => {
                 self.keep_rows(i..end + 1);
+                end + 1
+            }
+            Leaf::TextRows(end) => {
+                let span = ByteSpan::new(self.lines[i].start, self.lines[end].end);
+                let text = self.input[span.start..span.end].to_string();
+                self.regions.push(SpannedRegion {
+                    line_preserving: true,
+                    ..SpannedRegion::prose(text, span)
+                });
                 end + 1
             }
             Leaf::IndentedCode => self.indented_code(i),
@@ -2184,10 +2225,9 @@ impl<'a> Blocks<'a> {
     /// runs to a blank line or a block that ends a paragraph, so a row needs
     /// no pipe (GFM ex. 202).
     fn table_end(&self, i: usize, leaf: &str, depth: usize) -> Option<usize> {
-        let header = gfm_table_cells(leaf)?;
         let delimiter = self.inner(i + 1, depth).filter(|row| row.indent() < 4)?;
-        let cells = gfm_table_cells(delimiter.leaf())?;
-        if cells.len() != header.len() || !cells.iter().all(|cell| is_gfm_delimiter_cell(cell)) {
+        let cells = gfm_delimiter_cells(delimiter.leaf())?;
+        if cells != gfm_table_cells(leaf).map_or(1, |header| header.len()) {
             return None;
         }
         let mut end = i + 1;
@@ -2198,6 +2238,14 @@ impl<'a> Blocks<'a> {
             end += 1;
         }
         Some(end)
+    }
+
+    /// The last of the rows `first..=end` that has a pipe, or `first`.
+    fn last_piped_row(&self, first: usize, end: usize) -> usize {
+        (first..=end)
+            .rev()
+            .find(|&row| has_unescaped_pipe(self.lines[row].text))
+            .unwrap_or(first)
     }
 
     /// Last row of the link reference definition that starts with `leaf` in

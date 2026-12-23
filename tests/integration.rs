@@ -142,6 +142,8 @@ mod md_ref_link_interior_punct;
 mod md_shortcut_ref_label;
 #[path = "md_spanning_lrd_title.rs"]
 mod md_spanning_lrd_title;
+#[path = "md_table_below_text.rs"]
+mod md_table_below_text;
 #[path = "md_tilde_prose.rs"]
 mod md_tilde_prose;
 #[path = "md_unclosed_double_backtick.rs"]
