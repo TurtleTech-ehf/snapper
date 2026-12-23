@@ -521,7 +521,7 @@ fn classify_latex(line: &str) -> Option<LineStart> {
     if t.starts_with('%') {
         return Some(LineStart::LatexComment);
     }
-    if t.starts_with("\\begin{") || t.starts_with("\\end{") {
+    if crate::parser::latex::line_opens_latex_env(t).is_some() {
         return Some(LineStart::LatexEnv);
     }
     if t.starts_with("\\[") || t.starts_with("$$") {
