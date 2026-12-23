@@ -40,6 +40,8 @@ mod latex_more_envs;
 mod latex_nicetabular;
 #[path = "latex_non_prose_envs.rs"]
 mod latex_non_prose_envs;
+#[path = "latex_percent_line_end.rs"]
+mod latex_percent_line_end;
 #[path = "latex_section_short_title.rs"]
 mod latex_section_short_title;
 #[path = "latex_tikz_pgf_envs.rs"]

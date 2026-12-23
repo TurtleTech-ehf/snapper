@@ -121,14 +121,12 @@ pub(crate) fn region_rewrites(
                 let written = source.get(span.start..span.end);
                 let hang = paragraph_hang(&regions, idx, written, config.format);
                 let mut replacement = reflow_prose(text, idx, &hang, &regions, splitter, config);
-                // A mid-line `%` is a LaTeX comment. The prose span stops
-                // before that byte. A newline here makes the comment a
-                // line-start construct the source did not have.
+                // The source line goes on after this prose, with a comment,
+                // an `\end{...}` or a display. A newline here would start a
+                // line with it, and TeX reads that newline as a blank.
                 if config.format == Format::Latex
-                    && source.as_bytes().get(span.end) == Some(&b'%')
-                    && (span.end == 0 || !matches!(source.as_bytes()[span.end - 1], b'\n' | b'\r'))
+                    && line_goes_on(source, span.end)
                     && replacement.ends_with('\n')
-                    && !source[span.start..span.end].ends_with(['\n', '\r'])
                 {
                     replacement.pop();
                     if replacement.ends_with('\r') {
@@ -166,6 +164,14 @@ pub(crate) fn region_rewrites(
     }
     rewrites.sort_by_key(|(start, _, _)| *start);
     Ok(rewrites)
+}
+
+/// True when `at` is inside a line of `source`: neither its end nor the
+/// start of the next one.
+fn line_goes_on(source: &str, at: usize) -> bool {
+    let line_ends = ['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'];
+    let (before, after) = source.split_at(at);
+    !before.ends_with(line_ends) && !after.is_empty() && !after.starts_with(line_ends)
 }
 
 pub(crate) fn apply_rewrites(

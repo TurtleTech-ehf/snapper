@@ -12078,7 +12078,8 @@ mod tests {
             }
             let keep = "Keep =foo=\\[bar= baz. Next.\n";
             let keep_expected = if format == Format::Latex {
-                "Keep =foo=\n\\[bar= baz. Next.\n"
+                // `\[` opens a display, which stays on the line of the text.
+                keep
             } else {
                 "Keep =foo=\\[bar= baz.\nNext.\n"
             };
