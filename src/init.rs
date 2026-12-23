@@ -324,16 +324,26 @@ while IFS= read -r -d '' f || [ -n "$f" ]; do
           ;;
       esac
       staged=$(git rev-parse ":0:$f")
+      # check-attr takes the path as a name, not a pathspec.
+      filter=$(git check-attr -z filter -- "$f" | tr '\0' '\n' | tail -n 1)
       # A link in the working tree is not the file that is staged.
       if [ -f "$f" ] && [ ! -L "$f" ] &&
         {{ [ "$staged" = "$(git hash-object --no-filters -- "$f" 2>/dev/null)" ] ||
           [ "$staged" = "$(git hash-object -- "$f" 2>/dev/null)" ]; }}; then
+        # A clean filter other than snapper makes this hash match while
+        # the index holds that filter's bytes.
+        case "$filter" in
+          unspecified|unset|snapper) ;;
+          *)
+            echo "snapper: $f has filter=$filter; not formatted" >&2
+            continue
+            ;;
+        esac
         "$SNAPPER" --native --in-place -- "$f"
         # literal: `*`, `?` and `[` in a name would stage other files too.
         git -c filter.snapper.clean=cat add -- ":(literal)$f"
       else
         # What git-crypt or Git LFS has staged is not text.
-        filter=$(git check-attr -z filter -- "$f" | tr '\0' '\n' | tail -n 1)
         case "$filter" in
           unspecified|unset|snapper) ;;
           *)

@@ -371,6 +371,36 @@ fn hook_formats_a_renamed_file_that_was_edited() {
     assert!(git(root, &["show", ":new.md"]).ends_with("\nOne.\nTwo.\n"));
 }
 
+/// The clean filter makes the working tree hash to the index. The index
+/// still holds that filter's bytes, and the hook must not rewrite them.
+#[test]
+fn hook_leaves_a_staged_file_another_filter_owns() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let hook = init_repo(root);
+    use_secret_filter(root, "*.md filter=secret\n");
+    git(root, &["config", "filter.secret.clean", "tr a-z A-Z"]);
+    git(root, &["config", "filter.secret.smudge", "tr A-Z a-z"]);
+    let note = root.join("notes.md");
+    let original = "One. Two.\n";
+    fs::write(&note, original).unwrap();
+    git(root, &["add", "notes.md"]);
+    let staged = git(root, &["show", ":notes.md"]);
+    let out = run(&hook, &[], root);
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        original,
+        "the working tree of a file another filter owns must stay"
+    );
+    assert_eq!(
+        git(root, &["show", ":notes.md"]),
+        staged,
+        "the index must keep the other filter's bytes"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("filter=secret"), "{stderr}");
+}
+
 /// The staged blob of such a file is not its text.
 #[test]
 fn hook_leaves_a_partly_staged_encrypted_file_as_it_is() {
