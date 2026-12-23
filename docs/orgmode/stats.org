@@ -51,7 +51,8 @@ Machine-readable snapshot (including longitudinal history): [[https://snapper.tu
 
 * Documentation Traffic
 
-Documentation pages on =snapper.turtletech.us= use cookieless, privacy-respecting [[https://antics.turtletech.us/][Antics]] analytics. View the live read-only public dashboard: [[https://antics.turtletech.us][Antics public dashboard]].
+Documentation pages on =snapper.turtletech.us= use cookieless, privacy-respecting [[https://antics.turtletech.us/][Antics]] analytics.
+View the live read-only public dashboard: [[https://antics.turtletech.us][Antics public dashboard]].
 
 * Updating These Statistics
 
