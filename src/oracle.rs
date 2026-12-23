@@ -66,6 +66,7 @@ pub fn matches_ex(
             return false;
         }
     }
+    let same_code = code_bodies(&before).eq(code_bodies(&after));
     if !structure_tree_ok(format, before, after, allow_code_body_rewrite, config) {
         return false;
     }
@@ -73,9 +74,16 @@ pub fn matches_ex(
         return false;
     }
     if format == Format::Markdown {
-        return md_html_ok(original, output);
+        return md_html_ok(original, output, same_code);
     }
     true
+}
+
+fn code_bodies(regions: &[SpannedRegion]) -> impl Iterator<Item = &str> {
+    regions.iter().filter_map(|spanned| match &spanned.region {
+        Region::Code { body, .. } => Some(body.as_str()),
+        _ => None,
+    })
 }
 
 fn structure_tree_ok(
@@ -264,15 +272,19 @@ fn code_body_ok(original: &str, output: &str, markers: Option<&CodeLang>) -> boo
             .is_some_and(|cfg| crate::code_block::only_comment_breaks_moved(original, output, cfg))
 }
 
-fn md_html_ok(original: &str, output: &str) -> bool {
+/// `same_code`: every code body the parser found came back as it was. A `<pre>`
+/// that differs all the same is one the parser took for text.
+fn md_html_ok(original: &str, output: &str, same_code: bool) -> bool {
     let ha = md_html(original);
     let hb = md_html(output);
-    if normalize_ws(&ha) == normalize_ws(&hb) {
+    if ha == hb {
         return true;
     }
-    // Full HTML (including `<pre>`) differed. Allow only when the
-    // non-pre document matches and the code-byte check already passed
-    // via the structure tree.
+    if same_code && !pre_inners(&ha).eq(pre_inners(&hb)) {
+        return false;
+    }
+    // The rest of the document has to match. The code-byte check in the
+    // structure tree has judged the code itself.
     normalize_ws(&html_without_pre_inner(&ha)) == normalize_ws(&html_without_pre_inner(&hb))
 }
 
@@ -311,6 +323,18 @@ fn md_html(src: &str) -> String {
     let mut html_output = String::new();
     html::push_html(&mut html_output, parser);
     html_output
+}
+
+/// The text of every `<pre>`, with its blanks. An end tag in raw HTML may have
+/// blanks in front of its `>`.
+fn pre_inners(html: &str) -> impl Iterator<Item = &str> {
+    html.split("<pre").skip(1).filter_map(|rest| {
+        let (attributes, inner) = rest.split_once('>')?;
+        if !(attributes.is_empty() || attributes.starts_with(char::is_whitespace)) {
+            return None;
+        }
+        inner.split_once("</pre").map(|(text, _)| text)
+    })
 }
 
 /// Keep `<pre></pre>` tags so a missing/extra fence still fails, but drop
@@ -380,6 +404,26 @@ mod tests {
         let a = "Hello world. Next sentence.";
         let b = "Hello world.\nNext sentence.";
         assert!(matches(Format::Markdown, a, b));
+    }
+
+    #[test]
+    fn md_html_sees_a_break_in_code_that_was_read_as_text() {
+        let input = "Text.\n\n    code one. Two.\n";
+        for output in [
+            "Text.\n\n    code one.\n    Two.\n",
+            "Text.\n\n    code one.  Two.\n",
+            "Text.\n\n    code one. \\Two.\n",
+        ] {
+            assert!(!md_html_ok(input, output, true), "{output}");
+            assert!(md_html_ok(input, output, false), "{output}");
+        }
+        assert!(md_html_ok("One. Two.\n", "One.\nTwo.\n", true));
+        let html = "<table><tr><td><pre\n>a. B</pre\n></td></tr></table>\n\n";
+        assert!(md_html_ok(
+            &format!("{html}One. Two.\n"),
+            &format!("{html}One.\nTwo.\n"),
+            true
+        ));
     }
 
     #[test]
