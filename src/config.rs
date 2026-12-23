@@ -411,7 +411,7 @@ impl ProjectConfig {
     fn relative_candidates(&self, path: &Path) -> Vec<String> {
         let mut out = Vec::new();
         let mut push = |rel: &Path| {
-            let text = rel.to_string_lossy().replace('\\', "/");
+            let text = slashed(rel);
             let text = text.trim_start_matches("./").to_string();
             if !text.is_empty() && !out.iter().any(|existing| existing == &text) {
                 out.push(text);
@@ -524,9 +524,20 @@ pub(crate) fn path_relative_to_config(root: &Path, cwd: &Path, path: &Path) -> O
     if rel.as_os_str().is_empty() {
         return None;
     }
-    let text = rel.to_string_lossy().replace('\\', "/");
+    let text = slashed(rel);
     let text = text.trim_start_matches("./").to_string();
     if text.is_empty() { None } else { Some(text) }
+}
+
+/// `path` with slashes. A backslash is a letter of the name except on Windows,
+/// and `docs\a.md` is no file in `docs`.
+pub(crate) fn slashed(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
 }
 
 /// Canonicalize the longest prefix of `path` that exists and append the rest.
@@ -534,7 +545,7 @@ pub(crate) fn path_relative_to_config(root: &Path, cwd: &Path, path: &Path) -> O
 /// `..` after a symlink leaves the directory the link points at, not the one
 /// that holds the link. Only in the part that does not exist, where there is
 /// no link to follow, is `..` taken off by name.
-fn resolve_existing(path: &Path) -> PathBuf {
+pub(crate) fn resolve_existing(path: &Path) -> PathBuf {
     let parts: Vec<Component> = path.components().collect();
     let (mut out, resolved) = (1..=parts.len())
         .rev()
@@ -1101,6 +1112,22 @@ ignore = true
             ),
             None
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backslash_in_a_name_is_not_a_directory() {
+        let mut config =
+            ProjectConfig::parse("[[path]]\nglob = \"docs/*.md\"\nignore = true\n").unwrap();
+        let name = Path::new(r"/work/docs\a.md");
+        for root in [None, Some(PathBuf::from("/work"))] {
+            config.root = root;
+            assert!(!config.path_ignored(name));
+            assert_ne!(
+                config.path_ignored(Path::new("/work/docs/a.md")),
+                config.root.is_none()
+            );
+        }
     }
 
     #[test]

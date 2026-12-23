@@ -1391,3 +1391,23 @@ fn watch_does_not_write_to_a_link_beside_the_file() {
         Some(Path::new("a.md"))
     );
 }
+
+/// One line of the report belongs to one file, whatever the file is called.
+#[cfg(unix)]
+#[test]
+fn a_line_break_in_a_name_does_not_add_a_line_to_the_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = "a.md\nwould reformat: other.md";
+    fs::write(dir.path().join(name), "One. Two.\n").unwrap();
+    let out = snapper_binary()
+        .args(["--check", "--format", "markdown", name])
+        .current_dir(dir.path())
+        .output()
+        .expect("run snapper");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let reported = stderr
+        .lines()
+        .filter(|line| line.starts_with("would reformat:"))
+        .count();
+    assert_eq!(reported, 1, "{stderr}");
+}

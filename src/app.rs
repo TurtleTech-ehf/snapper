@@ -211,11 +211,12 @@ fn run() -> Result<()> {
                 OutputFormat::Sarif => output_sarif(&check_results),
                 OutputFormat::Text => {
                     if let Some(r) = check_results.first() {
+                        let name = crate::diff::header_name("", r.file.as_bytes());
                         if r.would_reformat {
-                            eprintln!("would reformat: {}", r.file);
+                            eprintln!("would reformat: {name}");
                         }
                         for d in &r.diagnostics {
-                            eprintln!("{}:{}:{}: {}", r.file, d.line, d.kind.as_str(), d.excerpt);
+                            eprintln!("{name}:{}:{}: {}", d.line, d.kind.as_str(), d.excerpt);
                         }
                     }
                 }
@@ -355,16 +356,12 @@ fn run() -> Result<()> {
                 if would || !diagnostics.is_empty() {
                     match cli.output_format {
                         OutputFormat::Text => {
+                            let name = crate::diff::header_name("", path_str.as_bytes());
                             if would {
-                                eprintln!("would reformat: {path_str}");
+                                eprintln!("would reformat: {name}");
                             }
                             for d in &diagnostics {
-                                eprintln!(
-                                    "{path_str}:{}:{}: {}",
-                                    d.line,
-                                    d.kind.as_str(),
-                                    d.excerpt
-                                );
+                                eprintln!("{name}:{}:{}: {}", d.line, d.kind.as_str(), d.excerpt);
                             }
                         }
                         _ => check_results.push(CheckResult {
@@ -580,7 +577,7 @@ fn repo_relative_display(path: &Path, git_top_cache: &HashMap<PathBuf, Option<Pa
     };
     if let Some(top) = top {
         if let Ok(rel) = abs.strip_prefix(top) {
-            let text = rel.to_string_lossy().replace('\\', "/");
+            let text = crate::config::slashed(rel);
             if !text.is_empty() {
                 return text;
             }
@@ -588,7 +585,7 @@ fn repo_relative_display(path: &Path, git_top_cache: &HashMap<PathBuf, Option<Pa
         if let (Ok(abs_c), Ok(top_c)) = (abs.canonicalize(), top.canonicalize())
             && let Ok(rel) = abs_c.strip_prefix(&top_c)
         {
-            let text = rel.to_string_lossy().replace('\\', "/");
+            let text = crate::config::slashed(rel);
             if !text.is_empty() {
                 return text;
             }
