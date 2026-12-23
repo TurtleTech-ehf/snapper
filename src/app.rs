@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use rayon::prelude::*;
 
+use crate::changed::{HardlinkPolicy, write_output};
 use crate::check::{DiagnosticKind, collect_diagnostics, resolve_long_threshold};
 use crate::cli::{Cli, ColorWhen, Commands, OutputFormat, parse_range};
 use crate::config::ProjectConfig;
@@ -153,8 +154,7 @@ fn run() -> Result<()> {
                 return Ok(());
             }
             if let Some(ref out) = cli.output {
-                fs::write(out, &input)
-                    .with_context(|| format!("failed to write {}", out.display()))?;
+                write_output(out, &input, hardlink_policy(&cli))?;
             } else {
                 print!("{input}");
             }
@@ -211,11 +211,12 @@ fn run() -> Result<()> {
                 OutputFormat::Sarif => output_sarif(&check_results),
                 OutputFormat::Text => {
                     if let Some(r) = check_results.first() {
+                        let name = crate::diff::header_name("", r.file.as_bytes());
                         if r.would_reformat {
-                            eprintln!("would reformat: {}", r.file);
+                            eprintln!("would reformat: {name}");
                         }
                         for d in &r.diagnostics {
-                            eprintln!("{}:{}:{}: {}", r.file, d.line, d.kind.as_str(), d.excerpt);
+                            eprintln!("{name}:{}:{}: {}", d.line, d.kind.as_str(), d.excerpt);
                         }
                     }
                 }
@@ -230,8 +231,7 @@ fn run() -> Result<()> {
                 process::exit(1);
             }
         } else if let Some(ref path) = cli.output {
-            fs::write(path, &output)
-                .with_context(|| format!("failed to write {}", path.display()))?;
+            write_output(path, &output, hardlink_policy(&cli))?;
         } else {
             print!("{output}");
         }
@@ -271,7 +271,7 @@ fn run() -> Result<()> {
             let parent = abs.parent().unwrap_or(Path::new(".")).to_path_buf();
             git_top_cache
                 .entry(parent.clone())
-                .or_insert_with(|| git_toplevel_for_dir(&parent));
+                .or_insert_with(|| crate::changed::toplevel(&parent).ok());
         }
 
         // Always pre-warm the cache on the main thread (Sync model load).
@@ -316,6 +316,7 @@ fn run() -> Result<()> {
 
         let mut any_changed = false;
         let mut check_failed = false;
+        let mut write_failed = false;
         let mut check_results: Vec<CheckResult> = Vec::new();
         // Same bytes stdout would print, including when several files are given.
         let mut output_file_text: Option<String> = None;
@@ -355,16 +356,12 @@ fn run() -> Result<()> {
                 if would || !diagnostics.is_empty() {
                     match cli.output_format {
                         OutputFormat::Text => {
+                            let name = crate::diff::header_name("", path_str.as_bytes());
                             if would {
-                                eprintln!("would reformat: {path_str}");
+                                eprintln!("would reformat: {name}");
                             }
                             for d in &diagnostics {
-                                eprintln!(
-                                    "{path_str}:{}:{}: {}",
-                                    d.line,
-                                    d.kind.as_str(),
-                                    d.excerpt
-                                );
+                                eprintln!("{name}:{}:{}: {}", d.line, d.kind.as_str(), d.excerpt);
                             }
                         }
                         _ => check_results.push(CheckResult {
@@ -381,22 +378,20 @@ fn run() -> Result<()> {
                 }
             } else if cli.in_place {
                 if output != input {
-                    let hardlinks = if cli.break_hardlinks {
-                        crate::changed::HardlinkPolicy::Break
+                    let write = if cli.changed {
+                        crate::changed::write_read_file_inside_repo
                     } else {
-                        crate::changed::HardlinkPolicy::Refuse
+                        crate::changed::replace_read_file
                     };
-                    let written = if cli.changed {
-                        crate::changed::write_inside_repo(&outcome.path, output, hardlinks)
-                    } else {
-                        crate::changed::replace_file(&outcome.path, output, hardlinks)
-                    };
-                    if let Err(err) = written {
+                    if let Err(err) = write(&outcome.path, input, output, hardlink_policy(&cli)) {
                         if cli.changed && outside_repo(&err) {
                             eprintln!("warning: {err:#}");
                             skipped_outside = true;
                         } else {
-                            return Err(err);
+                            // One file that cannot be written does not keep
+                            // the rest from being formatted.
+                            eprintln!("error: {err:#}");
+                            write_failed = true;
                         }
                     }
                 }
@@ -410,8 +405,7 @@ fn run() -> Result<()> {
         }
 
         if let (Some(out_path), Some(text)) = (&cli.output, &output_file_text) {
-            fs::write(out_path, text)
-                .with_context(|| format!("failed to write {}", out_path.display()))?;
+            write_output(out_path, text, hardlink_policy(&cli))?;
         }
 
         // Structured output for check mode (empty array/run is still valid JSON).
@@ -429,12 +423,20 @@ fn run() -> Result<()> {
         if cli.check && check_failed {
             process::exit(1);
         }
-        if skipped_outside {
+        if skipped_outside || write_failed {
             process::exit(1);
         }
     }
 
     Ok(())
+}
+
+fn hardlink_policy(cli: &Cli) -> HardlinkPolicy {
+    if cli.break_hardlinks {
+        HardlinkPolicy::Break
+    } else {
+        HardlinkPolicy::Refuse
+    }
 }
 
 fn outside_repo(err: &anyhow::Error) -> bool {
@@ -545,25 +547,6 @@ fn process_file(
     })
 }
 
-fn git_toplevel_for_dir(start: &Path) -> Option<PathBuf> {
-    process::Command::new("git")
-        .arg("-C")
-        .arg(start)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .and_then(|stdout| {
-            stdout
-                .lines()
-                .next()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(PathBuf::from)
-        })
-}
-
 /// Path printed for a file. Inside a git checkout this is relative to the
 /// repository root, so a run from a subdirectory does not print an absolute path.
 fn repo_relative_display(path: &Path, git_top_cache: &HashMap<PathBuf, Option<PathBuf>>) -> String {
@@ -575,7 +558,7 @@ fn repo_relative_display(path: &Path, git_top_cache: &HashMap<PathBuf, Option<Pa
     };
     if let Some(top) = top {
         if let Ok(rel) = abs.strip_prefix(top) {
-            let text = rel.to_string_lossy().replace('\\', "/");
+            let text = crate::config::slashed(rel);
             if !text.is_empty() {
                 return text;
             }
@@ -583,7 +566,7 @@ fn repo_relative_display(path: &Path, git_top_cache: &HashMap<PathBuf, Option<Pa
         if let (Ok(abs_c), Ok(top_c)) = (abs.canonicalize(), top.canonicalize())
             && let Ok(rel) = abs_c.strip_prefix(&top_c)
         {
-            let text = rel.to_string_lossy().replace('\\', "/");
+            let text = crate::config::slashed(rel);
             if !text.is_empty() {
                 return text;
             }

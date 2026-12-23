@@ -1,10 +1,12 @@
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result};
 
+use crate::changed::{exists_at_ref, git, git_name, null_split, toplevel};
+use crate::diff::header_path;
 use crate::format::Format;
-use crate::sdiff::sentence_diff;
+use crate::sdiff::diff_texts;
 
 fn validate_git_ref(git_ref: &str) -> Result<()> {
     if git_ref.is_empty() || git_ref.starts_with('-') {
@@ -13,104 +15,40 @@ fn validate_git_ref(git_ref: &str) -> Result<()> {
     Ok(())
 }
 
-fn git_toplevel(dir: &Path) -> Result<PathBuf> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .context("failed to run git rev-parse --show-toplevel")?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("git rev-parse --show-toplevel failed: {}", stderr.trim());
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let top = stdout
-        .lines()
-        .next()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .context("git rev-parse --show-toplevel returned empty path")?;
-    Ok(PathBuf::from(top))
-}
-
-fn repo_relative_path(top: &Path, cwd: &Path, path: &Path) -> Result<String> {
-    let joined = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        cwd.join(path)
-    };
-    let abs = std::path::absolute(&joined)
-        .with_context(|| format!("failed to resolve {}", path.display()))?;
-    if let Ok(rel) = abs.strip_prefix(top) {
-        return Ok(rel.to_string_lossy().replace('\\', "/"));
-    }
-    let abs_c = abs
+/// Repo-relative name git has for `path`, as given on the command line.
+///
+/// The file itself may be gone, so its directory is what gets resolved.
+fn repo_relative_path(top: &Path, cwd: &Path, path: &Path) -> Result<OsString> {
+    let abs = cwd.join(path);
+    let resolved = abs
         .canonicalize()
-        .with_context(|| format!("failed to canonicalize {}", path.display()))?;
-    let top_c = top
-        .canonicalize()
-        .with_context(|| format!("failed to canonicalize {}", top.display()))?;
-    let rel = abs_c
-        .strip_prefix(&top_c)
-        .with_context(|| format!("{} is outside {}", path.display(), top.display()))?;
-    Ok(rel.to_string_lossy().replace('\\', "/"))
-}
-
-/// Split `git diff -z --name-only` records. Paths stay raw bytes, so a name
-/// such as `docs/café.md` is not octal-quoted.
-fn diff_name_records(stdout: &[u8]) -> Vec<String> {
-    stdout
-        .split(|byte| *byte == 0)
-        .filter(|chunk| !chunk.is_empty())
-        .map(|chunk| String::from_utf8_lossy(chunk).into_owned())
-        .collect()
+        .or_else(|err| match (abs.parent(), abs.file_name()) {
+            (Some(dir), Some(name)) => dir.canonicalize().map(|dir| dir.join(name)),
+            _ => Err(err),
+        });
+    let resolved = resolved.with_context(|| format!("failed to resolve {}", path.display()))?;
+    git_name(&resolved, top)
 }
 
 /// Get the list of changed files (repo-relative) between a git ref and the working tree.
-fn changed_files(top: &Path, git_ref: &str) -> Result<Vec<String>> {
+fn changed_files(top: &Path, git_ref: &str) -> Result<Vec<OsString>> {
     validate_git_ref(git_ref)?;
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(top)
-        .args([
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "-z",
-            "--name-only",
-            "--no-ext-diff",
-            git_ref,
-            "--",
-        ])
-        .output()
-        .context("failed to run git diff --name-only -z")?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("git diff failed: {stderr}");
-    }
-    Ok(diff_name_records(&output.stdout))
+    let args = ["diff", "-z", "--name-only", "--no-ext-diff", git_ref, "--"];
+    null_split(&git(top, args)?)
 }
 
-fn git_show_missing_path(stderr: &str) -> bool {
-    stderr.contains("does not exist in") || stderr.contains("exists on disk, but not in")
-}
-
-/// Get the contents of a file at a specific git ref.
-fn file_at_ref(top: &Path, git_ref: &str, repo_rel: &str) -> Result<String> {
+/// Get the contents of a file at a specific git ref. `None` when it is not there.
+fn file_at_ref(top: &Path, git_ref: &str, repo_rel: &OsStr) -> Result<Option<String>> {
     validate_git_ref(git_ref)?;
-    let spec = format!("{git_ref}:{repo_rel}");
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(top)
-        .args(["show", &spec])
-        .output()
-        .with_context(|| format!("failed to run git show {spec}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("git show {spec} failed: {stderr}");
+    if !exists_at_ref(top, git_ref, repo_rel)? {
+        return Ok(None);
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    let mut spec = OsString::from(format!("{git_ref}:"));
+    spec.push(repo_rel);
+    let bytes = git(top, [OsStr::new("cat-file"), OsStr::new("blob"), &spec])?;
+    String::from_utf8(bytes)
+        .map(Some)
+        .with_context(|| format!("{} is not UTF-8", spec.display()))
 }
 
 /// Run sentence-level diff against a git ref for one or more files.
@@ -132,34 +70,20 @@ fn run_git_diff_in(
     color: bool,
 ) -> Result<bool> {
     validate_git_ref(git_ref)?;
-    let top = git_toplevel(cwd)?;
+    let top = toplevel(cwd)?;
 
     // Tuples of (disk_path, repo_relative_path, display_label).
-    let targets: Vec<(PathBuf, String, String)> = if files.is_empty() {
-        let changed = changed_files(&top, git_ref)?;
-        changed
+    let targets: Vec<(PathBuf, OsString, PathBuf)> = if files.is_empty() {
+        changed_files(&top, git_ref)?
             .into_iter()
             .filter(|rel| Format::recognized_from_path(Path::new(rel)).is_some())
-            .map(|rel| {
-                let disk = top.join(&rel);
-                (disk, rel.clone(), rel)
-            })
+            .map(|rel| (top.join(&rel), rel.clone(), PathBuf::from(rel)))
             .collect()
     } else {
         files
             .iter()
-            .map(|p| {
-                let disk = if p.is_absolute() {
-                    p.clone()
-                } else {
-                    cwd.join(p)
-                };
-                let rel = repo_relative_path(&top, cwd, p)
-                    .unwrap_or_else(|_| p.to_string_lossy().replace('\\', "/"));
-                let label = p.display().to_string();
-                (disk, rel, label)
-            })
-            .collect()
+            .map(|p| Ok((cwd.join(p), repo_relative_path(&top, cwd, p)?, p.clone())))
+            .collect::<Result<_>>()?
     };
 
     if targets.is_empty() {
@@ -170,29 +94,34 @@ fn run_git_diff_in(
     let mut any_diff = false;
 
     for (disk_path, repo_rel, label) in &targets {
-        // Get the old version from git
-        let old_content = match file_at_ref(&top, git_ref, repo_rel) {
-            Ok(content) => content,
-            Err(err) if git_show_missing_path(&err.to_string()) => continue,
-            Err(err) => return Err(err),
+        let Some(old_content) = file_at_ref(&top, git_ref, repo_rel)? else {
+            continue;
         };
-
-        // Write old content to a temp file for sdiff
-        let tmp = tempfile::NamedTempFile::new().context("failed to create temp file")?;
-        std::fs::write(tmp.path(), &old_content)?;
-
-        let fmt = format.or_else(|| Format::recognized_from_path(disk_path));
-        let diff_output = sentence_diff(tmp.path(), disk_path, fmt, color)?;
-
+        let new_content = match std::fs::read_to_string(disk_path) {
+            Ok(content) => content,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("{} is not in the working tree", label.display());
+                continue;
+            }
+            Err(err) => {
+                return Err(err).with_context(|| format!("failed to read {}", label.display()));
+            }
+        };
+        let Some(fmt) = format.or_else(|| Format::recognized_from_path(disk_path)) else {
+            anyhow::bail!(
+                "{}: not a prose format; pass --format or use .org/.tex/.md/.rst/.typ/.adoc/.txt",
+                label.display()
+            );
+        };
+        let mut old_label = label.clone().into_os_string();
+        old_label.push(format!(" ({git_ref})"));
+        let names = [
+            header_path("a/", Path::new(&old_label)),
+            header_path("b/", label),
+        ];
+        let diff_output = diff_texts(&names, &old_content, &new_content, fmt, color);
         if !diff_output.is_empty() {
-            // Replace temp path with git ref in the header
-            let display = diff_output
-                .replace(
-                    &format!("a/{}", tmp.path().display()),
-                    &format!("a/{label} ({git_ref})"),
-                )
-                .replace(&format!("b/{}", disk_path.display()), &format!("b/{label}"));
-            print!("{display}");
+            print!("{diff_output}");
             any_diff = true;
         }
     }
@@ -207,6 +136,7 @@ fn run_git_diff_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn rejects_flag_like_git_ref() {
@@ -259,11 +189,8 @@ mod tests {
     #[test]
     fn nul_delimited_diff_names_keep_raw_bytes() {
         let raw = b"docs/a\"b.md\0docs/caf\xc3\xa9.md\0";
-        let names = diff_name_records(raw);
-        assert_eq!(
-            names,
-            vec!["docs/a\"b.md".to_string(), "docs/café.md".to_string(),]
-        );
+        let names = null_split(raw).unwrap();
+        assert_eq!(names, vec!["docs/a\"b.md", "docs/café.md"]);
     }
 
     fn git_ok(root: &Path, args: &[&str]) {

@@ -1,4 +1,37 @@
+{#- Sphinx adds this to the search page itself. #}
+{%- if pagename == "genindex" %}
+<meta name="robots" content="noindex">
+{%- elif meta and meta.cover %}
+<meta property="og:site_name" content="snapper">
+<meta property="og:image:alt" content="Snapper, a semantic line break formatter. Clean git diffs for prose.">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+{%- endif %}
 <!-- Antics analytics -->
 <script defer src="https://antics-api.turtletech.us/antics.js" data-errors="true"></script>
 <!-- Snapper semantic line breaks reader toggle -->
 <script defer data-sembr-engine="wasm" src="https://snapper.turtletech.us/sembr.js"></script>
+<!-- The reader makes the text above a heading longer after the browser has
+     jumped to it. Hold the heading in place until the visitor does something. -->
+<script>
+(function () {
+  if (!location.hash || !window.ResizeObserver) return;
+  var stopped = false;
+  var observer = new ResizeObserver(function () {
+    var target = document.querySelector(":target");
+    if (target) target.scrollIntoView();
+  });
+  function stop() {
+    stopped = true;
+    observer.disconnect();
+  }
+  ["wheel", "touchstart", "pointerdown", "keydown"].forEach(function (name) {
+    addEventListener(name, stop, { once: true, passive: true });
+  });
+  addEventListener("DOMContentLoaded", function () {
+    if (!stopped) observer.observe(document.body);
+  });
+  // The reader waits three seconds at most for its formatter.
+  addEventListener("load", function () { setTimeout(stop, 4000); });
+})();
+</script>

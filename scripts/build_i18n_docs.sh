@@ -34,12 +34,13 @@ if [[ "${1:-}" == "--update-po" ]]; then
     fi
 fi
 
-# 4. Build English (default)
-sphinx-build -W --keep-going -b html docs/source docs/build
+# 4. Build English (default). -a writes every page: the sitemap lists only what
+# a build writes, so a second build would leave out the pages without a change.
+sphinx-build -a -W --keep-going -b html docs/source docs/build
 
 # 5. Build each translation
 for lang in is pl; do
-    SPHINX_LANGUAGE="$lang" sphinx-build -W --keep-going -b html docs/source "docs/build/$lang" \
+    SPHINX_LANGUAGE="$lang" sphinx-build -a -W --keep-going -b html docs/source "docs/build/$lang" \
         -D "language=$lang"
 done
 

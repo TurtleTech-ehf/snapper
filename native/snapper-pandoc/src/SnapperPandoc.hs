@@ -53,15 +53,16 @@ snapper_pandoc_parse :: CString -> CString -> Ptr CString -> IO CString
 snapper_pandoc_parse fmtPtr inPtr errOut = do
   fmtBs <- BS.packCString fmtPtr
   inBs <- BS.packCString inPtr
-  let fmt = TE.decodeUtf8Lenient fmtBs
-      input = TE.decodeUtf8Lenient inBs
-  result <- try (pure $! runParse fmt input) :: IO (Either SomeException (Either String BL.ByteString))
-  case result of
-    Left ex -> failWith errOut (show ex)
-    Right (Left err) -> failWith errOut err
-    Right (Right json) -> do
-      clearErr errOut
-      blToCString json
+  case (,) <$> TE.decodeUtf8' fmtBs <*> TE.decodeUtf8' inBs of
+    Left ex -> failWith errOut ("format or input is not UTF-8: " <> show ex)
+    Right (fmt, input) -> do
+      result <- try (pure $! runParse fmt input) :: IO (Either SomeException (Either String BL.ByteString))
+      case result of
+        Left ex -> failWith errOut (show ex)
+        Right (Left err) -> failWith errOut err
+        Right (Right json) -> do
+          clearErr errOut
+          blToCString json
 
 foreign export ccall snapper_pandoc_parse :: CString -> CString -> Ptr CString -> IO CString
 

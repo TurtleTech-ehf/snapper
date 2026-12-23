@@ -4,10 +4,18 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="author" content="TurtleTech ehf">
+<script>
+  // Before the first paint. The switch in the header stores the choice.
+  try {
+    const theme = localStorage.getItem("snapper-theme");
+    if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+  } catch {}
+</script>
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://snapper.turtletech.us/og-card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Snapper, a semantic line break formatter. Clean git diffs for prose.">
 <meta property="og:site_name" content="snapper">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://snapper.turtletech.us/og-card.png">
@@ -22,17 +30,18 @@
   "description": "Semantic line break formatter for Org-mode, LaTeX, Markdown, RST, Typst, AsciiDoc, and plaintext",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Linux, macOS, Windows, Android",
-  "url": "https://snapper.turtletech.us",
+  "url": "https://snapper.turtletech.us/",
+  "image": "https://snapper.turtletech.us/og-card.png",
   "downloadUrl": "https://crates.io/crates/snapper-fmt",
   "softwareVersion": "0.13.6",
   "license": "https://opensource.org/licenses/MIT",
-  "author": { "@type": "Organization", "name": "TurtleTech ehf", "url": "https://turtletech.us" },
+  "author": { "@type": "Organization", "name": "TurtleTech ehf", "url": "https://turtletech.us/" },
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
 }
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,200..800;1,200..800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@200..800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 %sveltekit.head%
 </head>
 <body data-sveltekit-preload-data="hover">

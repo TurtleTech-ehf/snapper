@@ -56,6 +56,7 @@
 }
 
 :root {
+  /* --edge outlines controls: at least 3 to 1 against every surface here. */
   color-scheme: light;
   --primary: #004D40;
   --on-primary: #ffffff;
@@ -72,7 +73,7 @@
   --text: #1a2e1f;
   --text-muted: #5a6e5f;
   --line: rgba(0, 77, 64, 0.16);
-  --line-strong: rgba(0, 77, 64, 0.34);
+  --edge: #71877a;
   --note-bg: #e7f3ee;
   --note-ink: #004D40;
   --note-line: rgba(0, 77, 64, 0.22);
@@ -104,7 +105,7 @@
     --text: #e0e8e2;
     --text-muted: #8fa898;
     --line: rgba(165, 214, 167, 0.18);
-    --line-strong: rgba(165, 214, 167, 0.36);
+    --edge: #6b8574;
     --note-bg: #152c21;
     --note-ink: #c7f0dc;
     --note-line: rgba(38, 166, 154, 0.32);
@@ -129,7 +130,7 @@
   --text: #e0e8e2;
   --text-muted: #8fa898;
   --line: rgba(165, 214, 167, 0.18);
-  --line-strong: rgba(165, 214, 167, 0.36);
+  --edge: #6b8574;
   --note-bg: #152c21;
   --note-ink: #c7f0dc;
   --note-line: rgba(38, 166, 154, 0.32);
@@ -153,7 +154,7 @@
   --text: #1a2e1f;
   --text-muted: #5a6e5f;
   --line: rgba(0, 77, 64, 0.16);
-  --line-strong: rgba(0, 77, 64, 0.34);
+  --edge: #71877a;
   --note-bg: #e7f3ee;
   --note-ink: #004D40;
   --note-line: rgba(0, 77, 64, 0.22);
@@ -394,7 +395,7 @@ button,
   font-weight: 600;
   color: var(--text);
   background: var(--panel);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--edge);
   border-radius: 8px;
   padding: 0.45rem 0.9rem;
   cursor: pointer;
@@ -440,7 +441,6 @@ button.sample-btn {
   padding: 0.3rem 0.65rem;
   border-radius: 999px;
   background: var(--panel);
-  border-color: var(--line);
   color: var(--text-muted);
 }
 
@@ -497,7 +497,7 @@ button:disabled {
   font-weight: 500;
   color: var(--text);
   background: var(--panel);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--edge);
   border-radius: 8px;
   padding: 0.38rem 0.6rem;
   min-height: 2.25rem;
@@ -518,7 +518,7 @@ button:disabled {
   padding: 0.36rem 0.7rem;
   min-height: 2.25rem;
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   background: var(--panel);
   color: var(--text);
   font-size: 0.84rem;
@@ -535,7 +535,6 @@ button:disabled {
 }
 
 .check-neural {
-  border-color: var(--note-line);
   background: var(--note-bg);
   color: var(--note-ink);
 }
@@ -553,7 +552,7 @@ button:disabled {
   flex-direction: column;
   min-width: 0;
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 14px;
   overflow: hidden;
   box-shadow: var(--shadow);
@@ -596,7 +595,7 @@ button:disabled {
 
 .view-tabs {
   display: inline-flex;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--edge);
   border-radius: 7px;
   overflow: hidden;
   background: var(--panel);
@@ -613,7 +612,7 @@ button:disabled {
 }
 
 .view-tab + .view-tab {
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--edge);
 }
 
 .view-tab.active {
@@ -639,9 +638,9 @@ textarea {
   line-height: 1.65;
 }
 
-textarea::placeholder {
+::placeholder {
   color: var(--text-muted);
-  opacity: 0.72;
+  opacity: 1;
 }
 
 .preview-box {
@@ -681,7 +680,6 @@ textarea::placeholder {
   flex: 0 0 2.2rem;
   text-align: right;
   color: var(--text-muted);
-  opacity: 0.6;
   user-select: none;
   font-size: 0.78rem;
 }
@@ -698,6 +696,7 @@ textarea::placeholder {
 .diff-rm { color: var(--diff-rm); background: var(--diff-rm-bg); }
 .diff-ctx { color: var(--code-text); opacity: 0.78; }
 .diff-empty { color: var(--text-muted); font-style: italic; }
+.diff-box .diff-empty { color: var(--code-text); }
 
 /* Status bar */
 .status-bar {
@@ -727,7 +726,7 @@ kbd {
   font-size: 0.82em;
   padding: 0.08rem 0.35rem;
   border-radius: 4px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--edge);
   background: var(--surface-warm-light);
 }
 
@@ -737,9 +736,24 @@ button:focus-visible,
 .file-btn:focus-within,
 select:focus-visible,
 input:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+.preview-box:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+/* The pane and the group of tabs clip what is outside of them. */
+.pane textarea:focus-visible,
+.pane .preview-box:focus-visible,
+.view-tab:focus-visible {
+  outline-offset: -3px;
+}
+
+.view-tab.active:focus-visible { outline-color: var(--on-primary); }
+.diff-box:focus-visible { outline-color: var(--code-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
 }
 
 /* ProductFooter (aligned with @turtletech/ui ProductFooter.svelte) */
@@ -785,6 +799,19 @@ textarea:focus-visible {
   align-items: center;
   gap: 0.35rem;
 }
+
+.footer-badge { margin: 0.5rem 0 0; }
+
+.footer-badge a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 999px;
+}
+
+.not-found { max-width: 36rem; padding-top: 12vh; }
+.not-found h1 { color: var(--heading); line-height: 1.2; }
+.not-found a { color: var(--primary); font-weight: 600; }
 
 .brand-link {
   display: inline-flex;

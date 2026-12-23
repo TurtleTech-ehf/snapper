@@ -2,11 +2,13 @@ import os
 from pathlib import Path
 from xml.etree import ElementTree
 
+from docutils import nodes
+
 project = "snapper"
 copyright = '2026--present, <a href="https://rgoswami.me">Rohit Goswami</a>'
 author = "Rohit Goswami"
 release = "0.13.6"
-html_logo = "../../branding/logo/snapper_logo.png"
+html_logo = "../../site-svelte/static/snapper-mark.webp"
 
 extensions = [
     "myst_parser",
@@ -43,6 +45,12 @@ html_baseurl = DOCS_SITE if language == "en" else f"{DOCS_SITE}{language}/"
 html_extra_path = ["robots.txt", "llms.txt"]
 sitemap_locales = list(PUBLISHED_LOCALES)
 sitemap_url_scheme = "{lang}{link}"
+# Lists that Sphinx generates are no pages to land on. extra-head.html asks
+# search engines to leave them out as well.
+sitemap_excludes = ["genindex.html", "search.html"]
+
+PREVIEW_IMAGE = "https://snapper.turtletech.us/og-card.png"
+DESCRIPTION_LENGTH = 160
 
 
 def published_page_path(pagename):
@@ -77,6 +85,33 @@ def publish_page_urls(app, pagename, templatename, context, doctree):
         return pattern
 
     context["i18n_link"] = i18n_link
+
+
+def page_description(doctree):
+    """The first sentences of a page, for search results and link previews."""
+    text = ""
+    for paragraph in doctree.findall(nodes.paragraph):
+        if any(isinstance(paragraph.parent, kind) for kind in (nodes.field_body, nodes.entry)):
+            continue
+        text = f"{text} {' '.join(paragraph.astext().split())}".strip()
+        if len(text) >= DESCRIPTION_LENGTH // 2:
+            break
+    if len(text) <= DESCRIPTION_LENGTH:
+        return text
+    return text[:DESCRIPTION_LENGTH].rsplit(" ", 1)[0].rstrip(".,;:") + " …"
+
+
+def describe_pages(app, pagename, templatename, context, doctree):
+    """Fill the description and the preview image that the theme prints."""
+    if app.builder.name != "html" or doctree is None:
+        return
+    meta = dict(context.get("meta") or {})
+    meta.setdefault("description", page_description(doctree))
+    meta.setdefault("cover", PREVIEW_IMAGE)
+    context["meta"] = meta
+    # Sphinx marks the captions of a table of contents as headings without a level.
+    if context.get("body"):
+        context["body"] = context["body"].replace('role="heading">', 'role="heading" aria-level="2">')
 
 
 def _language_and_pagename(url):
@@ -120,6 +155,7 @@ def setup(app):
     app.connect("config-inited", apply_effective_language)
     # After Shibuya and sphinx-sitemap fill the page context.
     app.connect("html-page-context", publish_page_urls, priority=800)
+    app.connect("html-page-context", describe_pages, priority=800)
     # After sphinx-sitemap writes file links such as en/howto/pragmas.html.
     app.connect("build-finished", publish_sitemap_urls, priority=900)
 

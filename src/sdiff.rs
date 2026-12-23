@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDiffConfig};
 
-use crate::diff::colorize_unified_diff;
+use crate::diff::{colorize_unified_diff, header_path};
 use crate::format::Format;
 use crate::parser::Region;
 use crate::sentence::SentenceSplitter;
@@ -77,8 +77,21 @@ pub fn sentence_diff(
         ),
     };
 
-    let old_sentences = extract_sentences(&old_text, fmt);
-    let new_sentences = extract_sentences(&new_text, fmt);
+    let names = [header_path("a/", old_path), header_path("b/", new_path)];
+    Ok(diff_texts(&names, &old_text, &new_text, fmt, color))
+}
+
+/// Sentence-level diff of two texts. `names` go into the header as they are,
+/// see [`crate::diff::header_name`].
+pub(crate) fn diff_texts(
+    names: &[String; 2],
+    old_text: &str,
+    new_text: &str,
+    fmt: Format,
+    color: bool,
+) -> String {
+    let old_sentences = extract_sentences(old_text, fmt);
+    let new_sentences = extract_sentences(new_text, fmt);
 
     // Join sentences as lines for diffing
     let old_lines = old_sentences.join("\n");
@@ -92,23 +105,19 @@ pub fn sentence_diff(
     let diff_text = diff.unified_diff(&printer, config, &input).to_string();
 
     if diff_text.is_empty() {
-        return Ok(String::new());
+        return String::new();
     }
 
-    let old_name = old_path.display();
-    let new_name = new_path.display();
-    let mut plain = String::new();
-    plain.push_str(&format!("--- a/{old_name}\n"));
-    plain.push_str(&format!("+++ b/{new_name}\n"));
-    plain.push_str(&diff_text);
+    let [old_name, new_name] = names;
+    let mut plain = format!("--- {old_name}\n+++ {new_name}\n{diff_text}");
     if !diff_text.ends_with('\n') {
         plain.push('\n');
     }
 
     if color {
-        Ok(colorize_unified_diff(&plain))
+        colorize_unified_diff(&plain)
     } else {
-        Ok(plain)
+        plain
     }
 }
 
@@ -215,6 +224,19 @@ mod tests {
         );
         let result = sentence_diff(&tmp1, &tmp2, Some(Format::Plaintext), false).unwrap();
         assert!(result.is_empty(), "reflow should not produce a diff");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_break_in_the_path_stays_inside_the_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old.md\n+++ b");
+        let new = dir.path().join("new.md\n@@ -1 +1 @@\n+x");
+        std::fs::write(&old, "One.\n").unwrap();
+        std::fs::write(&new, "Two.\n").unwrap();
+        let diff = sentence_diff(&old, &new, Some(Format::Markdown), false).unwrap();
+        let starts: Vec<&str> = diff.lines().map(|line| &line[..2]).collect();
+        assert_eq!(starts, ["--", "++", "@@", "-O", "+T"], "{diff}");
     }
 
     #[test]

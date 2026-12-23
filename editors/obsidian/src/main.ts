@@ -37,16 +37,16 @@ export default class SnapperPlugin extends Plugin {
       },
     });
 
-    if (this.settings.formatOnSave) {
-      this.registerEvent(
-        this.app.vault.on("modify", (file) => {
-          const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-          if (view && view.file === file) {
-            formatEditor(view.editor, this.settings, file.name);
-          }
-        }),
-      );
-    }
+    this.registerEvent(
+      this.app.vault.on("modify", (file) => {
+        // Read the setting on every save, so that switching it needs no reload.
+        if (!this.settings.formatOnSave) return;
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (view && view.file === file) {
+          formatEditor(view.editor, this.settings, file.name);
+        }
+      }),
+    );
 
     this.addSettingTab(new SnapperSettingTab(this.app, this));
   }

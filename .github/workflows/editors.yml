@@ -1,0 +1,32 @@
+name: Editors
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop, main]
+    paths:
+      - "editors/vscode/**"
+      - ".github/workflows/editors.yml"
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "editors/vscode/**"
+      - ".github/workflows/editors.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  vscode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Build and test the extension
+        working-directory: editors/vscode
+        run: |
+          npm install --no-package-lock
+          npm run compile
+          npm test

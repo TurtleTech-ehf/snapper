@@ -150,10 +150,12 @@ Reloading while offline uses the cache.
 
 Serve `web/dist/` as static files over HTTPS from the target host.
 Send the headers in `_headers` (Cloudflare Pages reads that file) or the nginx snippet.
+An unknown address gets `404.html`. Without that file, Cloudflare Pages answers it with the app and status 200.
 GitHub Pages serves the files from the artifact and applies the policy in the meta tag. It does not read `_headers`.
 Set the `Content-Type` header for `.wasm` files to `application/wasm`.
 Keep scripts and fonts off third-party hosts, and omit accounts and form endpoints.
 The built page already loads the Antics script described above.
+The footer links to Antics with the badge from `site-svelte/static/`.
 Do not add another analytics host.
 Relative links and a directory-scoped service worker allow serving `web/dist/` from a subpath.
 

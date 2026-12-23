@@ -31,6 +31,7 @@ pub mod reflow;
 mod shield;
 pub mod write;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::str::FromStr;
 
@@ -110,6 +111,9 @@ pub enum PandocError {
     /// `snapper:off` / `snapper:on` that the shield failed to restore.
     #[error("pandoc path would drop {0}; pass --native to keep comments and snapper pragmas")]
     DropsComments(String),
+    /// Pandoc does not follow an include in its sandbox. It drops the command.
+    #[error("pandoc path would drop an include command ({0}); pass --native to keep it")]
+    DropsInclude(String),
 }
 
 /// Whether a pandoc write can finish without erroring.
@@ -131,7 +135,7 @@ pub fn parse_with_backend(
     backend: PandocBackend,
 ) -> Result<Vec<Region>, PandocError> {
     cli::ensure_builtin_pandoc_format(format)?;
-    if let Some(json) = cache::get_json(format, input) {
+    if let Some(json) = cache::get_json_from(backend, format, input) {
         return regions_from_pandoc_json(json.as_ref()).map_err(PandocError::Ast);
     }
     let (regions, json_opt) = match backend.resolve() {
@@ -146,7 +150,7 @@ pub fn parse_with_backend(
         }
     };
     if let Some(json) = json_opt {
-        cache::put_json(format, input, &json);
+        cache::put_json_from(backend, format, input, &json);
     }
     Ok(regions)
 }
@@ -158,7 +162,7 @@ pub fn json_with_backend(
     backend: PandocBackend,
 ) -> Result<String, PandocError> {
     cli::ensure_builtin_pandoc_format(format)?;
-    if let Some(json) = cache::get_json(format, input) {
+    if let Some(json) = cache::get_json_from(backend, format, input) {
         return Ok(json.as_ref().to_string());
     }
     let json = match backend.resolve() {
@@ -172,7 +176,7 @@ pub fn json_with_backend(
             json
         }
     };
-    cache::put_json(format, input, &json);
+    cache::put_json_from(backend, format, input, &json);
     Ok(json)
 }
 
@@ -194,13 +198,39 @@ pub fn dropped_comment_kind(input: &str, format: &str) -> Option<&'static str> {
 }
 
 /// Writer-side backstop: a detector miss must still not exit 0 after a drop.
+///
+/// Every pragma and every comment line needs a line of its own in the output.
+/// The same words somewhere in the prose do not make up for a lost one.
 fn refuse_if_comments_missing(input: &str, format: &str, output: &str) -> Result<(), PandocError> {
+    let count = |text: &str, on: bool| {
+        text.lines()
+            .filter(|line| crate::parser::check_pragma(line) == Some(on))
+            .count()
+    };
+    if [false, true]
+        .iter()
+        .any(|on| count(output, *on) < count(input, *on))
+    {
+        return Err(PandocError::DropsComments("snapper:off/on".into()));
+    }
     for token in ["snapper:off", "snapper:on"] {
         if input.contains(token) && !output.contains(token) {
             return Err(PandocError::DropsComments("snapper:off/on".into()));
         }
     }
     if shield::is_rst_pandoc_format(format) {
+        let mut kept: HashMap<&str, usize> = HashMap::new();
+        for line in output.lines() {
+            *kept.entry(line.trim()).or_default() += 1;
+        }
+        let mut take = |line: &str| match kept.get_mut(line) {
+            _ if line.is_empty() => true,
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                true
+            }
+            _ => false,
+        };
         let lines: Vec<&str> = input.lines().collect();
         let mut i = 0;
         while i < lines.len() {
@@ -209,8 +239,7 @@ fn refuse_if_comments_missing(input: &str, format: &str, output: &str) -> Result
                 i += 1;
                 continue;
             }
-            let payload = trimmed.strip_prefix("..").unwrap_or("").trim();
-            if !payload.is_empty() && !output.contains(payload) {
+            if !take(trimmed.trim()) {
                 return Err(PandocError::DropsComments("RST comment".into()));
             }
             let leading = lines[i].len() - trimmed.len();
@@ -220,8 +249,7 @@ fn refuse_if_comments_missing(input: &str, format: &str, output: &str) -> Result
                 let body = lines[i];
                 let lead = body.len() - body.trim_start().len();
                 if body.trim().is_empty() || lead >= comment_indent {
-                    let body_txt = body.trim();
-                    if !body_txt.is_empty() && !output.contains(body_txt) {
+                    if !take(body.trim()) {
                         return Err(PandocError::DropsComments("RST comment".into()));
                     }
                     i += 1;
@@ -229,6 +257,21 @@ fn refuse_if_comments_missing(input: &str, format: &str, output: &str) -> Result
                 }
                 break;
             }
+        }
+    }
+    Ok(())
+}
+
+/// An include that shares its line with text is not shielded, and in-process
+/// pandoc has no warning for it. Losing one is an error.
+fn refuse_if_includes_missing(input: &str, format: &str, output: &str) -> Result<(), PandocError> {
+    let mut kept = shield::includes(output, format);
+    for include in shield::includes(input, format) {
+        match kept.iter().position(|other| *other == include) {
+            Some(at) => {
+                kept.swap_remove(at);
+            }
+            None => return Err(PandocError::DropsInclude(include.to_string())),
         }
     }
     Ok(())
@@ -262,43 +305,97 @@ pub fn format_via_pandoc(
     let written = write_ast(&out_json, format).map_err(PandocError::from)?;
     let written = shield.restore(&written);
     refuse_if_comments_missing(input, format, &written)?;
+    refuse_if_includes_missing(input, format, &written)?;
     Ok(written)
 }
 
-/// `CUSTOM_ID` values the org source sets on its headings.
-fn authored_org_ids(input: &str) -> std::collections::HashSet<String> {
-    input
-        .lines()
-        .filter_map(|l| l.trim().strip_prefix(":CUSTOM_ID:"))
-        .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty())
-        .collect()
+/// The `CUSTOM_ID` of every headline in the org source, in order.
+fn authored_org_ids(input: &str) -> Vec<Option<String>> {
+    let mut ids: Vec<Option<String>> = Vec::new();
+    for line in input.lines() {
+        let stars = line.bytes().take_while(|byte| *byte == b'*').count();
+        if stars > 0 && line[stars..].starts_with([' ', '\t']) {
+            ids.push(None);
+        } else if let Some(id) = line.trim().strip_prefix(":CUSTOM_ID:")
+            && let Some(last) = ids.last_mut()
+            && !id.trim().is_empty()
+        {
+            *last = Some(id.trim().to_string());
+        }
+    }
+    ids
 }
 
 /// The org reader gives every heading an identifier, and the org writer
 /// prints each one as a `:PROPERTIES:` drawer. Keep only the identifiers the
 /// source set itself, so a reflow never adds drawers the author did not write.
-fn drop_generated_org_ids(
-    blocks: &mut [pandoc_ast::Block],
-    authored: &std::collections::HashSet<String>,
-) {
+fn drop_generated_org_ids(blocks: &mut [pandoc_ast::Block], authored: &[Option<String>]) {
+    let mut headings = Vec::new();
+    collect_heading_ids(blocks, &mut headings);
+    if headings.len() == authored.len() {
+        for (id, authored) in headings.into_iter().zip(authored) {
+            if Some(&*id) != authored.as_ref() {
+                id.clear();
+            }
+        }
+        return;
+    }
+    // The reader leaves some headlines out (`COMMENT`, `:noexport:`), so they
+    // do not line up. Each written id then stays on one heading.
+    let mut left: Vec<&String> = authored.iter().flatten().collect();
+    for id in headings {
+        match left.iter().position(|other| **other == *id) {
+            Some(at) => {
+                left.swap_remove(at);
+            }
+            None => id.clear(),
+        }
+    }
+}
+
+fn collect_heading_ids<'a>(blocks: &'a mut [pandoc_ast::Block], out: &mut Vec<&'a mut String>) {
     use pandoc_ast::Block;
     for block in blocks {
         match block {
-            Block::Header(_, attr, _) => {
-                if !authored.contains(&attr.0) {
-                    attr.0.clear();
-                }
-            }
+            Block::Header(_, attr, _) => out.push(&mut attr.0),
             Block::BlockQuote(inner) | Block::Div(_, inner) | Block::Figure(_, _, inner) => {
-                drop_generated_org_ids(inner, authored);
+                collect_heading_ids(inner, out);
             }
             Block::BulletList(items) | Block::OrderedList(_, items) => {
                 for item in items {
-                    drop_generated_org_ids(item, authored);
+                    collect_heading_ids(item, out);
                 }
             }
-            _ => {}
+            Block::DefinitionList(entries) => {
+                for (_, definitions) in entries {
+                    for definition in definitions {
+                        collect_heading_ids(definition, out);
+                    }
+                }
+            }
+            Block::Table(_, _, _, head, bodies, foot) => {
+                let rows = head
+                    .1
+                    .iter_mut()
+                    .chain(
+                        bodies
+                            .iter_mut()
+                            .flat_map(|body| body.2.iter_mut().chain(body.3.iter_mut())),
+                    )
+                    .chain(foot.1.iter_mut());
+                for row in rows {
+                    for cell in &mut row.1 {
+                        collect_heading_ids(&mut cell.4, out);
+                    }
+                }
+            }
+            Block::Plain(_)
+            | Block::Para(_)
+            | Block::LineBlock(_)
+            | Block::CodeBlock(..)
+            | Block::RawBlock(..)
+            | Block::HorizontalRule
+            | Block::Null => {}
         }
     }
 }
@@ -352,14 +449,20 @@ impl PandocParser {
 }
 
 impl FormatParser for PandocParser {
-    /// Prefer [`PandocParser::try_parse`] / `format_text` (they surface errors).
-    /// On failure this returns **empty** regions — never all-prose fallback.
-    /// (`format_text` does not use this trait method for the pandoc path.)
+    /// Prefer [`PandocParser::try_parse`] / `format_text`: they return the
+    /// error. This signature has no place for one, so a failed parse is
+    /// reported on stderr and the whole input comes back as one structure
+    /// region. No region at all would read as an empty document, and prose
+    /// would be reflowed without anyone having parsed it.
+    ///
     /// Pandoc rebuilds regions from an AST, so origins are unset and reflow
     /// falls back to concatenating region strings.
     fn parse_full(&self, input: &str) -> Vec<crate::parser::SpannedRegion> {
-        self.try_parse(input)
-            .unwrap_or_default()
+        let regions = self.try_parse(input).unwrap_or_else(|err| {
+            eprintln!("snapper: {err}; the text is kept as it is");
+            vec![Region::Structure(input.to_string())]
+        });
+        regions
             .into_iter()
             .map(crate::parser::SpannedRegion::unspanned)
             .collect()
@@ -420,6 +523,17 @@ mod tests {
         assert!(
             msg.contains("unavailable") || msg.contains("FFI") || msg.contains("library"),
             "expected explicit FFI unavailability, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn a_failed_parse_is_not_an_empty_document() {
+        let input = "Hello world. Second.\n";
+        let parser = PandocParser::with_backend("no-such-format", PandocBackend::Cli);
+        assert!(parser.try_parse(input).is_err());
+        assert_eq!(
+            parser.parse(input),
+            vec![Region::Structure(input.to_string())]
         );
     }
 
@@ -646,6 +760,60 @@ mod tests {
         assert!(out.contains(":CUSTOM_ID: keep-me"), "{out}");
         assert_eq!(out.matches(":CUSTOM_ID:").count(), 1, "{out}");
         assert!(out.contains("Three.\nFour."), "{out}");
+    }
+
+    #[test]
+    fn a_dropped_include_is_an_error() {
+        let input = "See \\input{a} and \\input{b}.\n";
+        assert!(refuse_if_includes_missing(input, "latex", input).is_ok());
+        let err = refuse_if_includes_missing(input, "latex", "See \\input{a} and .\n");
+        assert!(
+            matches!(&err, Err(PandocError::DropsInclude(name)) if name == "\\input"),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_heading_does_not_take_the_id_another_one_was_given() {
+        if !pandoc_default_available() {
+            return;
+        }
+        let src =
+            "* Setup\n\nOne. Two.\n\n* Other\n:PROPERTIES:\n:CUSTOM_ID: setup\n:END:\n\nText.\n";
+        let out = format_via_pandoc(
+            src,
+            "org",
+            PandocBackend::Auto,
+            &crate::sentence::unicode::UnicodeSentenceSplitter::new(),
+            &crate::reflow::ReflowConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(out.matches(":CUSTOM_ID:").count(), 1, "{out}");
+        let first = out.split("* Other").next().unwrap_or_default();
+        assert!(
+            first.contains("One.\nTwo.") && !first.contains(":CUSTOM_ID:"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn words_in_the_prose_do_not_stand_in_for_a_lost_comment() {
+        let off = "<!-- snapper:off -->";
+        let input = format!("Use snapper:off here.\n\n{off}\nKeep.\n\n{off}\nKeep.\n");
+        for output in [
+            "Use snapper:off here.\n\nKeep.\n\nKeep.\n".to_string(),
+            format!("Use snapper:off here.\n\n{off}\nKeep.\n\nKeep.\n"),
+        ] {
+            assert!(
+                refuse_if_comments_missing(&input, "gfm", &output).is_err(),
+                "{output:?}"
+            );
+        }
+        assert!(refuse_if_comments_missing(&input, "gfm", &input).is_ok());
+
+        let input = "The note is long.\n\n.. note\n   is\n";
+        assert!(refuse_if_comments_missing(input, "rst", "The note is long.\n").is_err());
+        assert!(refuse_if_comments_missing(input, "rst", input).is_ok());
     }
 
     #[test]

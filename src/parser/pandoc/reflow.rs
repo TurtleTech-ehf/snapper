@@ -2,8 +2,8 @@
 //!
 //! Sentence (and optional wrap) breaks become `SoftBreak` inlines. The
 //! writer (`--wrap=preserve`) turns those into source line breaks. Math,
-//! inline Code, Link, and Image are masked so their periods cannot end
-//! a sentence.
+//! inline Code, raw markup, Link, and Image are masked so their periods
+//! cannot end a sentence.
 
 use pandoc_ast::{Block, Inline, Pandoc};
 
@@ -109,8 +109,8 @@ fn reflow_inlines(
     out
 }
 
-/// Flatten like [`inlines_to_string`], but Math/Code become `X` of the same
-/// width so periods inside them cannot end a sentence.
+/// Flatten like [`inlines_to_string`], but Math, Code and raw markup become
+/// `X` of the same width so periods inside them cannot end a sentence.
 fn mask_protected(inlines: &[Inline]) -> String {
     let mut out = String::new();
     mask_into(inlines, &mut out);
@@ -145,7 +145,9 @@ fn mask_into(inlines: &[Inline], out: &mut String) {
                 let n = inlines_width(c);
                 out.extend(std::iter::repeat_n('X', n));
             }
-            Inline::RawInline(_, raw) => out.push_str(raw),
+            Inline::RawInline(_, raw) => {
+                out.extend(std::iter::repeat_n('X', raw.len()));
+            }
             Inline::Note(_) => {}
         }
     }
@@ -206,17 +208,14 @@ fn break_offsets(text: &str, splitter: &dyn SentenceSplitter, config: &ReflowCon
                 config.format,
             );
             let mut off = start;
-            let parts: Vec<&str> = wrapped.split('\n').collect();
-            for (j, part) in parts.iter().enumerate() {
-                let p = part.trim_start();
-                if !p.is_empty() {
-                    if let Some(r) = text.get(off..end).and_then(|rest| rest.find(p)) {
-                        off = off + r + p.len();
-                    } else {
-                        off = (off + p.len()).min(end);
-                    }
-                }
-                if j + 1 < parts.len() && off > start && off < end {
+            for part in wrapped.split('\n') {
+                // The wrap can add an escape that the source does not have.
+                // The rest of the sentence cannot be placed then.
+                let Some(len) = words_end(&text[off..end], part) else {
+                    break;
+                };
+                off += len;
+                if off > start && off < end {
                     breaks.push(off);
                 }
             }
@@ -231,6 +230,17 @@ fn break_offsets(text: &str, splitter: &dyn SentenceSplitter, config: &ReflowCon
     breaks
 }
 
+/// End of the words of `part` at the start of `text`. The blanks between them
+/// may differ. `None` when `text` starts with other words.
+fn words_end(text: &str, part: &str) -> Option<usize> {
+    let mut at = 0;
+    for word in part.split_whitespace() {
+        let rest = text[at..].trim_start();
+        at = text.len() - rest.strip_prefix(word)?.len();
+    }
+    Some(at)
+}
+
 fn insert_breaks(
     inlines: Vec<Inline>,
     pos: &mut usize,
@@ -243,15 +253,11 @@ fn insert_breaks(
         match inline {
             Inline::Str(s) => emit_str(s, pos, breaks, bi, out),
             Inline::Space | Inline::SoftBreak => {
-                let start = *pos;
                 *pos += 1;
-                if *bi < breaks.len() && (breaks[*bi] == start || breaks[*bi] == *pos) {
+                if *bi < breaks.len() && breaks[*bi] == *pos {
                     push_soft_break(out);
                     *bi += 1;
-                    while *bi < breaks.len() && breaks[*bi] == *pos {
-                        *bi += 1;
-                    }
-                } else {
+                } else if !matches!(out.last(), Some(Inline::SoftBreak)) {
                     out.push(Inline::Space);
                 }
             }
@@ -298,9 +304,8 @@ fn insert_breaks(
                 emit_protected(Inline::Image(attr, c, target), n, pos, breaks, bi, out);
             }
             Inline::RawInline(fmt, raw) => {
-                emit_str_at(raw, pos, breaks, bi, out, |s| {
-                    Inline::RawInline(fmt.clone(), s)
-                });
+                let n = raw.len();
+                emit_protected(Inline::RawInline(fmt, raw), n, pos, breaks, bi, out);
             }
             Inline::Note(note) => out.push(Inline::Note(note)),
         }
@@ -342,45 +347,26 @@ fn emit_protected(
 }
 
 fn emit_str(s: String, pos: &mut usize, breaks: &[usize], bi: &mut usize, out: &mut Vec<Inline>) {
-    emit_str_at(s, pos, breaks, bi, out, Inline::Str);
-}
-
-fn emit_str_at<F>(
-    s: String,
-    pos: &mut usize,
-    breaks: &[usize],
-    bi: &mut usize,
-    out: &mut Vec<Inline>,
-    wrap: F,
-) where
-    F: Fn(String) -> Inline,
-{
     let start = *pos;
-    let len = s.len();
-    let end = start + len;
+    let end = start + s.len();
     let mut last = 0usize;
     while *bi < breaks.len() && breaks[*bi] < end {
         let at = breaks[*bi];
-        if at < start {
-            *bi += 1;
+        *bi += 1;
+        let Some((chunk, rest)) = at
+            .checked_sub(start + last)
+            .and_then(|len| s[last..].split_at_checked(len))
+        else {
             continue;
-        }
-        let rel = at - start;
-        if rel > last
-            && let Some(chunk) = s.get(last..rel)
-            && !chunk.is_empty()
-        {
-            out.push(wrap(chunk.to_string()));
+        };
+        if !chunk.is_empty() {
+            out.push(Inline::Str(chunk.to_string()));
         }
         push_soft_break(out);
-        *bi += 1;
-        last = rel;
-        while last < len && s.as_bytes()[last].is_ascii_whitespace() {
-            last += 1;
-        }
+        last = s.len() - rest.trim_ascii_start().len();
     }
-    if last < len {
-        out.push(wrap(s[last..].to_string()));
+    if last < s.len() {
+        out.push(Inline::Str(s[last..].to_string()));
     }
     *pos = end;
 }
@@ -504,6 +490,111 @@ mod tests {
             assert!(
                 !inner.iter().any(|i| matches!(i, Inline::SoftBreak)),
                 "{inner:?}"
+            );
+        }
+    }
+
+    /// The wrap may leave out a wide space between blanks, or add an escape. An
+    /// offset counted in its text is then no offset in the source.
+    #[test]
+    fn a_wrap_keeps_text_with_wide_spaces() {
+        let words = |inlines: &[Inline]| -> Vec<String> {
+            let text: String = inlines
+                .iter()
+                .map(|inline| match inline {
+                    Inline::Str(s) => s.as_str(),
+                    _ => " ",
+                })
+                .collect();
+            text.split(' ')
+                .filter(|word| !word.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        for text in [
+            "é—é \u{85} ~ *",
+            "é—é \u{2003} ~ é",
+            "Öl \u{2003} größe, é—é \u{2028} ~ é \u{a0} é. Zwei è é.",
+        ] {
+            for (max_width, clause_breaks) in (0..40).flat_map(|w| [(w, false), (w, true)]) {
+                let mut inlines = Vec::new();
+                for word in text.split(' ') {
+                    inlines.extend([Inline::Str(word.into()), Inline::Space]);
+                }
+                inlines.pop();
+                let expected = words(&inlines);
+                let mut doc = para(inlines);
+                let config = ReflowConfig {
+                    max_width,
+                    clause_breaks,
+                    ..cfg()
+                };
+                reflow_pandoc(&mut doc, &UnicodeSentenceSplitter::new(), &config);
+                let Block::Para(inlines) = &doc.blocks[0] else {
+                    panic!("expected Para");
+                };
+                assert_eq!(words(inlines), expected, "width {max_width}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wrap_still_breaks_beside_a_no_break_space() {
+        let text = "Größe\u{a0}übt é\u{202f}éé ééé, é\u{a0}éé ééé ende.";
+        let mut doc = para(vec![Inline::Str(text.into())]);
+        let config = ReflowConfig {
+            max_width: 12,
+            ..cfg()
+        };
+        reflow_pandoc(&mut doc, &UnicodeSentenceSplitter::new(), &config);
+        let Block::Para(inlines) = &doc.blocks[0] else {
+            panic!("expected Para");
+        };
+        let lines: Vec<&str> = inlines
+            .iter()
+            .filter_map(|inline| match inline {
+                Inline::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "Größe\u{a0}übt",
+                "é\u{202f}éé ééé,",
+                "é\u{a0}éé ééé",
+                "ende."
+            ]
+        );
+    }
+
+    #[test]
+    fn raw_markup_stays_in_one_piece() {
+        let raw = "<abbr title=\"First. Second, third.\">";
+        for (max_width, clause_breaks) in [(0, false), (0, true), (12, false)] {
+            let mut doc = para(vec![
+                Inline::Str("See".into()),
+                Inline::Space,
+                Inline::RawInline(pandoc_ast::Format("html".into()), raw.into()),
+                Inline::Str("FS".into()),
+                Inline::RawInline(pandoc_ast::Format("html".into()), "</abbr>".into()),
+                Inline::Space,
+                Inline::Str("now.".into()),
+            ]);
+            let config = ReflowConfig {
+                max_width,
+                clause_breaks,
+                ..cfg()
+            };
+            reflow_pandoc(&mut doc, &UnicodeSentenceSplitter::new(), &config);
+            let Block::Para(inlines) = &doc.blocks[0] else {
+                panic!("expected Para");
+            };
+            assert!(
+                inlines
+                    .iter()
+                    .any(|inline| matches!(inline, Inline::RawInline(_, text) if text == raw)),
+                "{inlines:?}"
             );
         }
     }

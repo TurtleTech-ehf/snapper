@@ -107,3 +107,186 @@ source	compiles	detect
 #f(1)\n#let y = 2	no	typst
 #see the (figure\n#let y = 2	no	typst
 #f("hello\n#let y = 2	no	plaintext
+# Content blocks are markup: a quotation mark is no string, a backslash
+# escapes, brackets in math need not match, and # goes back to code.
+# a.typ and b.typ stand next to the probe. A compiler error that is not
+# about the shape of the statement does not change the score, and `#let x`
+# without a value is left out on purpose.
+#let caption = [Width 12"]	yes	typst
+#let caption = [Width 12"]\n#set text(size: 12pt)	yes	typst
+#let x = [Say "hello"]	yes	typst
+#let x = [foo \] bar]	yes	typst
+#let x = [foo \[ bar]	yes	typst
+#let x = [See $[0, 1)$.]	yes	typst
+#let x = [See $[0, 1]$.]	yes	typst
+#let x = [See $\$ ]$ a]	yes	typst
+#let x = $a ] b$	yes	typst
+#let x = $a) b$	yes	typst
+#let x = ($a) b$, 1)	yes	typst
+#let x = [$ "a$]" $]	yes	typst
+#let x = [a $ #f("$]") $ b]	no	typst
+#let x = [See https://typst.app/a//b]	yes	typst
+#let x = [See https://typst.app // c ]\n]	yes	typst
+#let x = [a // ]\n]	yes	typst
+#let x = [a /* ] */ b]	yes	typst
+#let x = [#text("]")]	yes	typst
+#let x = [#text(fill: red)[a "b]]	yes	typst
+#let x = [#text("a").foo]	no	typst
+#let x = [#let y = "]"; b]	yes	typst
+#let x = [#let y = "]"\nb]	yes	typst
+#let x = [#if 1 == 1 [a "] else [b]]	yes	typst
+#let x = [#set text(size: 12pt)\nb]	yes	typst
+#let x = [#"]"]	yes	typst
+#let x = [#("]")]	yes	typst
+#let x = [#{"]"}]	yes	typst
+#let x = [\#"]	yes	typst
+#let x = [a \\]	yes	typst
+#let x = [a "b] + [c" d]	yes	typst
+#let x = [`]`]	yes	typst
+#let x = [a ( b]	yes	typst
+#let x = [a ) b]	yes	typst
+#let x = (a: [12"], b: 1)	yes	typst
+#let café = 1	yes	typst
+#let x = −1	yes	typst
+#let x = 2 − 1	yes	typst
+#let größe-klein = 1pt	yes	typst
+#let 变量 = 1	yes	typst
+#let x² = 1	no	plaintext
+#let _x = 1	yes	typst
+#let x- = 1	yes	typst
+#let x = 0xff	yes	typst
+#let x = 0b101	yes	typst
+#let x = 0o17	yes	typst
+#let x = if true { 1 } else { 2 }	yes	typst
+#let x = if true { 1 }	yes	typst
+#let x = context 1	yes	typst
+#let x = context { 1 }	yes	typst
+#let x = for i in (1, 2) { i }	no	typst
+#let x = while false { 1 }	yes	typst
+#let x = <label>	yes	typst
+#let x = ()	yes	typst
+#let x = (:)	yes	typst
+#let x = (a: 1)	yes	typst
+#let x = (..(1, 2), 3)	yes	typst
+#let (a, ..) = (1, 2)	yes	typst
+#let f(..args) = args	yes	typst
+#let f(x) = x	yes	typst
+#let f = (x) => x	yes	typst
+#let f = x => x	yes	typst
+#let f = (x, y: 1) => x + y	yes	typst
+#let x	yes	plaintext
+#let x = 1;	yes	typst
+#let x = 1; hello	yes	typst
+#let x = 1 // c	yes	typst
+#let x = 1 /* c */	yes	typst
+#let x = "a".len()	yes	typst
+#let x = (1, 2).at(0)	yes	typst
+#let x = [a].func()	yes	typst
+#let x = {1}	yes	typst
+#let x = 50%	yes	typst
+#let x = 1.5em + 2pt	yes	typst
+#let x = 90deg	yes	typst
+#let x = 1fr	yes	typst
+#let x = red	yes	typst
+#let x = rgb("#fff")	yes	typst
+#let x = text[a]	yes	typst
+#let x = text(fill: red)[a]	yes	typst
+#let x = calc.pi	yes	typst
+#let x = none	yes	typst
+#let x = auto	yes	typst
+#let x = (1, 2) == (1, 2)	yes	typst
+#let x = import "a.typ"	yes	plaintext
+#let x = return 1	no	plaintext
+#set text(size: 12pt)	yes	typst
+#set text(size: 12pt);	yes	typst
+#set text(size: 12pt) if true	yes	typst
+#set text(size: 12pt); #let x = 1	yes	typst
+#set page("a4")	yes	typst
+#set heading(numbering: "1.")	yes	typst
+#set document(title: [A "B])	yes	typst
+#show "a": "b"	yes	typst
+#show "a": [b "]	yes	typst
+#show regex("a"): "b"	yes	typst
+#show regex("[a"): "b"	no	typst
+#show regex("\\d+"): it => it	yes	typst
+#show heading: set text(size: 9pt)	yes	typst
+#show heading.where(level: 1): set text(size: 9pt)	yes	typst
+#show heading: none	yes	typst
+#show heading: [a]	yes	typst
+#show heading: "a"	yes	typst
+#show: it => it	yes	typst
+#show: text.with(size: 9pt)	yes	typst
+#show: rest => columns(2, rest)	yes	typst
+#show <a>: it => it	yes	typst
+#show selector(heading): it => it	yes	typst
+#show selector(heading).or(figure): it => it	yes	typst
+#show heading: it => { it }	yes	typst
+#show heading: it => {\n  it\n}	yes	typst
+#show heading: it => [\n  "#it.body\n]	yes	typst
+#import "a.typ": *	yes	typst
+#import "a.typ": x	yes	typst
+#import "a.typ": x, y	yes	typst
+#import "a.typ": (x, y)	yes	typst
+#import "a.typ": ((x, y))	no	plaintext
+#import "a.typ": (x,\n  y,\n)	yes	typst
+#import "a.typ": x as z	yes	typst
+#import "a.typ" as a	yes	typst
+#import "a.typ" as a: x	yes	typst
+#import "a.typ": x.y	no	typst
+#import "a.typ": (x)	yes	typst
+#import "a.typ": ()	yes	typst
+#import "a.typ": (x, (y))	no	plaintext
+#import "a.typ": x y	no	plaintext
+#import "a.typ": (x y)	no	plaintext
+#import "a.typ"; b	yes	typst
+#import "a.typ": x; b	yes	typst
+#import calc: *	yes	typst
+#import calc: pow	yes	typst
+#include "b.typ"	yes	typst
+#include("b.typ")	yes	plaintext
+#import("a.typ")	no	plaintext
+#context text.lang	yes	typst
+#context counter(page).get()	yes	typst
+#context counter(page).display()	yes	typst
+#context [a "]	yes	typst
+#context { 1 }	yes	typst
+#context (1, 2)	yes	typst
+#context (1	no	plaintext
+#context 1	yes	typst
+#context "a"	yes	typst
+#context text.lang and more	yes	typst
+#context if true { 1 }	yes	typst
+#f(1)	no	plaintext
+#let me explain the result.	no	plaintext
+#set the table for dinner.	no	plaintext
+#show your work in full.	no	plaintext
+#let x = +++1	yes	typst
+#let x = ++++++++1	yes	typst
+#let x = a => b => 1	yes	typst
+#let x = (a) => (b) => 1	yes	typst
+#let x = [a] [b]	no	plaintext
+#let x = 1 2	no	plaintext
+#let x == 1	no	plaintext
+#let x = "a	no	plaintext
+#let x = 1.	yes	typst
+#let x = 1..2	no	plaintext
+#let x = $x$	yes	typst
+#let x = $ x $	yes	typst
+#let x = $x	no	plaintext
+#let x = `a`	yes	typst
+#let x = ```a b```	yes	typst
+#let x = ```rust ] ```	yes	typst
+#let x = [```] ```]	yes	typst
+#let x = ``	yes	typst
+#let x = x	no	typst
+#let (x, y) = (1, 2)	yes	typst
+#let ((x, y), z) = ((1, 2), 3)	yes	typst
+#let (x: a) = (x: 1)	yes	typst
+#let (x) = 1	yes	typst
+#let _ = 1	yes	typst
+#let x += 1	no	plaintext
+#let x = y = 1	no	plaintext
+#let x = 1 == 1 == true	yes	typst
+#let x = not in	no	plaintext
+#let x = -(1)	yes	typst
+#let x = -[a]	no	typst

@@ -1,8 +1,8 @@
-# snapper — Semantic Line Breaks for Academic Writing
+# snapper: semantic line breaks for academic writing
 
 > Open-source Rust formatter for semantic line breaks across Org-mode, LaTeX, Markdown, reStructuredText, Typst, AsciiDoc, and plaintext. Produces clean git diffs for collaborative writing.
 
-Operator: TurtleTech ehf. (Reykjavik, Iceland — https://turtletech.us/)
+Operator: TurtleTech ehf. (Reykjavik, Iceland, https://turtletech.us/)
 Website: https://snapper.turtletech.us/
 - Reader community and badge: https://snapper.turtletech.us/community/
 - Site directory: https://snapper.turtletech.us/community/sites/

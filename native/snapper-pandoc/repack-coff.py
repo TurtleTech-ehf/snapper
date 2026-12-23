@@ -50,6 +50,7 @@ def parse_ar(data: bytes) -> list[tuple[str, bytes]]:
             size = int(raw_size)
         if size < 0 or size > len(data) - (pos + 60):
             raise ValueError(f"member size {size} out of range at {pos}")
+        start = pos
         pos += 60
         body = data[pos : pos + size]
         pos += size
@@ -65,17 +66,13 @@ def parse_ar(data: bytes) -> list[tuple[str, bytes]]:
 
         # BSD long name: #1/N then name is first N bytes of body
         if name.startswith("#1/"):
-            try:
-                nlen = int(name[3:])
-            except ValueError:
-                nlen = 0
-            if nlen > 0 and nlen <= len(body):
-                real = body[:nlen].decode("ascii", "replace").rstrip("\x00")
-                real = real.replace("\r", "").strip()
-                body = body[nlen:]
-                name = real
-            else:
-                continue
+            digits = name[3:]
+            nlen = int(digits) if digits.isdigit() else 0
+            if not 0 < nlen <= len(body):
+                raise ValueError(f"name length {digits!r} out of range at {start}")
+            real = body[:nlen].decode("ascii", "replace").rstrip("\x00")
+            name = real.replace("\r", "").strip()
+            body = body[nlen:]
 
         # SysV string table
         if name in ("//", "/SYM64/"):
@@ -89,16 +86,15 @@ def parse_ar(data: bytes) -> list[tuple[str, bytes]]:
         # SysV long name: /offset into string table
         if name.startswith("/") and name[1:].isdigit():
             off = int(name[1:])
-            if off < len(string_table):
-                end = string_table.find(b"\n", off)
-                if end < 0:
-                    end = string_table.find(b"/", off)
-                if end < 0:
-                    end = len(string_table)
-                name = string_table[off:end].decode("ascii", "replace")
-                name = name.replace("\r", "").rstrip("/").strip()
-            else:
-                name = f"long_{off}"
+            if off >= len(string_table):
+                raise ValueError(f"name offset {off} out of range at {start}")
+            end = string_table.find(b"\n", off)
+            if end < 0:
+                end = string_table.find(b"/", off)
+            if end < 0:
+                end = len(string_table)
+            name = string_table[off:end].decode("ascii", "replace")
+            name = name.replace("\r", "").rstrip("/").strip()
 
         # SysV short names end with /
         if name.endswith("/"):
@@ -128,10 +124,9 @@ def write_flat(members: list[tuple[str, bytes]], out_dir: Path, prefix: str) -> 
     for i, (name, body) in enumerate(members, 1):
         # Nested archive: expand one level with unique names
         if is_ar(body):
-            try:
-                nested = parse_ar(body)
-            except ValueError:
-                nested = []
+            # A broken one is an error. Leaving it out would drop its objects
+            # and show up as missing symbols at the final link.
+            nested = parse_ar(body)
             if nested:
                 for j, (nn, nb) in enumerate(nested, 1):
                     # Skip still-nested (rare double nest)

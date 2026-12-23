@@ -153,12 +153,14 @@ def parse_html(text):
                 nav[code] = href
     lang = re.search(r'<html[^>]*\slang="([^"]+)"', text)
     og_url = re.search(r'<meta property="og:url" content="([^"]*)"', text)
+    robots = re.search(r'<meta name="robots" content="([^"]*)"', text)
     return {
         "canonicals": canonicals,
         "hreflang": alternates,
         "nav": nav,
         "lang": lang.group(1) if lang else None,
         "og_url": og_url.group(1) if og_url else None,
+        "robots": robots.group(1) if robots else None,
     }
 
 
@@ -213,9 +215,10 @@ def main():
             by_canonical = {}
             for entry in built[language]["sitemap"]:
                 by_canonical.setdefault(entry["loc"], []).append(entry)
+            listed = set(pages) - UTILITY_PAGES
             check(
-                len(built[language]["sitemap"]) == len(pages),
-                f"{language} sitemap has {len(built[language]['sitemap'])} urls, HTML has {len(pages)}",
+                len(built[language]["sitemap"]) == len(listed),
+                f"{language} sitemap has {len(built[language]['sitemap'])} urls, HTML has {len(listed)}",
             )
 
             for pagename, page in pages.items():
@@ -244,10 +247,16 @@ def main():
                         f"{language} {pagename} hreflang {sorted(page['hreflang'])}",
                     )
                 matches = by_canonical.get(url, [])
-                check(len(matches) == 1, f"{language} {pagename} sitemap loc matches {len(matches)}")
+                # Generated lists are not for search engines.
+                if pagename in UTILITY_PAGES:
+                    check(not matches, f"{language} {pagename} is in the sitemap")
+                    check(page["robots"] == "noindex", f"{language} {pagename} robots {page['robots']!r}")
+                else:
+                    check(len(matches) == 1, f"{language} {pagename} sitemap loc matches {len(matches)}")
+                    check(page["robots"] is None, f"{language} {pagename} robots {page['robots']!r}")
                 alternates = matches[0]["alternates"] if matches else {}
                 check(
-                    set(alternates) == set(LOCALES),
+                    pagename in UTILITY_PAGES or set(alternates) == set(LOCALES),
                     f"{language} {pagename} sitemap hreflang {sorted(alternates)}",
                 )
 
@@ -264,7 +273,7 @@ def main():
                             f"{language} {pagename} hreflang {other} {page['hreflang'].get(other)!r} != {other_canonical}",
                         )
                     check(
-                        alternates.get(other) == other_canonical,
+                        pagename in UTILITY_PAGES or alternates.get(other) == other_canonical,
                         f"{language} {pagename} sitemap {other} {alternates.get(other)!r} != {other_canonical}",
                     )
 
@@ -279,11 +288,12 @@ def main():
 
     page_count = len(built["en"]["pages"])
     locale_count = len(LOCALES)
+    listed_count = len(set(built["en"]["pages"]) - UTILITY_PAGES)
     reciprocal = page_count * locale_count * locale_count
     print(
         "ok: "
         f"{locale_count} locales, {page_count} pages, "
-        f"{page_count * locale_count} sitemap locs, "
+        f"{listed_count * locale_count} sitemap locs, "
         f"{reciprocal} reciprocal locale links"
     )
     unused = "".join(warnings).strip()
