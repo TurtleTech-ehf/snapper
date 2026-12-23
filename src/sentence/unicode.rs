@@ -301,6 +301,9 @@ fn protect_inline_tokens_in_format(
     format: Option<Format>,
 ) -> (String, Vec<String>) {
     let mut placeholders: Vec<String> = Vec::new();
+    // A literal `\x00PHn\x00` in the source is that text. Seeding it keeps
+    // a later token from taking the same index and writing over it.
+    seed_literal_placeholders(text, &mut placeholders);
     let after_verb = protect_latex_verbatim(text, &mut placeholders, extra_verbatim_commands);
     // After `\verb|` / `\Verb|` so a configured delimiter is gone.
     // A leftover letter prefix is not a substitution_ref start-string
@@ -3040,6 +3043,36 @@ fn protect_typst_inline(text: &str, placeholders: &mut Vec<String>) -> String {
     out
 }
 
+/// Remember every `\x00PHn\x00` already in `text` as itself.
+fn seed_literal_placeholders(text: &str, placeholders: &mut Vec<String>) {
+    if !text.as_bytes().contains(&0) {
+        return;
+    }
+    let mut i = 0;
+    while i < text.len() {
+        if let Some((idx, len)) = placeholder_at(text, i) {
+            // A later token takes the next free index. An index past the
+            // text cannot be that index, so the mark stays ordinary text.
+            if idx > text.len() {
+                i += len;
+                continue;
+            }
+            if placeholders.len() <= idx {
+                placeholders.resize(idx + 1, String::new());
+            }
+            if placeholders[idx].is_empty() {
+                placeholders[idx] = text[i..i + len].to_string();
+            }
+            i += len;
+            continue;
+        }
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
+        i += ch.len_utf8();
+    }
+}
+
 fn push_placeholder(out: &mut String, placeholders: &mut Vec<String>, span: &str) {
     let idx = placeholders.len();
     placeholders.push(span.to_string());
@@ -3503,7 +3536,12 @@ fn restore_into(out: &mut String, text: &str, placeholders: &[String]) {
         out.push_str(&text[from..at]);
         from = match known {
             Some((idx, len, original)) => {
-                restore_into(out, original, &placeholders[..idx]);
+                if original == &text[at..at + len] {
+                    // The source already held this mark. It is not a token.
+                    out.push_str(original);
+                } else {
+                    restore_into(out, original, &placeholders[..idx]);
+                }
                 at + len
             }
             None => {
@@ -3873,7 +3911,11 @@ fn advance_protected(
             if *p + len > target {
                 break;
             }
-            *o += expanded_len(&placeholders[idx], placeholders);
+            match placeholders.get(idx).map(String::as_str) {
+                Some(body) if body == &protected[*p..*p + len] => *o += len,
+                Some(body) => *o += expanded_len(body, placeholders),
+                None => *o += len,
+            }
             *p += len;
             continue;
         }
@@ -3907,7 +3949,11 @@ fn expanded_len(text: &str, placeholders: &[String]) -> usize {
     let mut n = 0usize;
     while i < text.len() {
         if let Some((idx, len)) = placeholder_at(text, i) {
-            n += expanded_len(&placeholders[idx], placeholders);
+            match placeholders.get(idx).map(String::as_str) {
+                Some(body) if body == &text[i..i + len] => n += len,
+                Some(body) => n += expanded_len(body, placeholders),
+                None => n += len,
+            }
             i += len;
             continue;
         }
