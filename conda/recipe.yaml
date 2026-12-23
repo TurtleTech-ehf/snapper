@@ -11,7 +11,7 @@ package:
 
 source:
   url: https://github.com/TurtleTech-ehf/snapper/archive/refs/tags/v${{ version }}.tar.gz
-  sha256: 1b2b8216af5fe1e266d7584376bedbb66402b4457bbffc014b57cb2313ee61c1
+  sha256: fc780976981255ff6a7ea11645d76ca94adf1764748b2f608ced7601397c47ff
 
 build:
   number: 0
