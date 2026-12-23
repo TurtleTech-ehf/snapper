@@ -1,5 +1,6 @@
 use regex::Regex;
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 /// Matches segments ending with sentence punctuation followed by closing quotes/parens,
@@ -2975,15 +2976,16 @@ fn protect_paired_spans(text: &str, placeholders: &mut Vec<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let bytes = text.as_bytes();
     let mut i = 0;
+    let mut none = NoCloser::default();
     while i < text.len() {
         if bytes[i] == b'`' {
-            if let Some(end) = find_md_code_span(text, i) {
+            if let Some(end) = none.code_span(text, i) {
                 push_placeholder(&mut out, placeholders, &text[i..end]);
                 i = end;
                 continue;
             }
         } else if bytes[i] == b'=' {
-            if let Some(end) = find_org_paired_span(text, i, '=') {
+            if let Some(end) = none.org_span(text, i, '=') {
                 push_placeholder(&mut out, placeholders, &text[i..end]);
                 i = end;
                 continue;
@@ -2991,18 +2993,18 @@ fn protect_paired_spans(text: &str, placeholders: &mut Vec<String>) -> String {
         } else if bytes[i] == b'~' {
             // GFM `~~strike~~` before Org `~code~` so a double run is not
             // eaten as one org span that happens to close at the last tilde.
-            if let Some(end) = find_md_strike_span(text, i) {
+            if let Some(end) = none.strike_span(text, i) {
                 push_placeholder(&mut out, placeholders, &text[i..end]);
                 i = end;
                 continue;
             }
-            if let Some(end) = find_org_paired_span(text, i, '~') {
+            if let Some(end) = none.org_span(text, i, '~') {
                 push_placeholder(&mut out, placeholders, &text[i..end]);
                 i = end;
                 continue;
             }
         } else if bytes[i] == b'*'
-            && let Some(end) = find_md_emphasis_span(text, i)
+            && let Some(end) = none.emphasis_span(text, i)
         {
             push_placeholder(&mut out, placeholders, &text[i..end]);
             i = end;
@@ -3062,6 +3064,73 @@ pub(crate) fn find_org_display_paired_span(
     find_org_paired_span_post(text, open_at, marker, true)
 }
 
+/// Searches for a closer that found none, for one walk through a text. The
+/// same search from a later opener finds none either, and without this every
+/// opener of a long line is searched to the end of the line.
+#[derive(Default)]
+struct NoCloser {
+    /// By length of the run of backticks: where the line ends.
+    code: HashMap<usize, usize>,
+    /// Lengths of a run of `*`.
+    emphasis: HashSet<usize>,
+    strike: bool,
+    /// By marker: where the line or the text without backticks ends.
+    org: HashMap<char, usize>,
+}
+
+impl NoCloser {
+    fn code_span(&mut self, text: &str, at: usize) -> Option<usize> {
+        let run = count_ascii_run(text.as_bytes(), at, b'`');
+        if self.code.get(&run).is_some_and(|&end| at < end) {
+            return None;
+        }
+        let span = find_md_code_span(text, at);
+        if span.is_none() {
+            self.code.insert(run, end_of_line(text, at));
+        }
+        span
+    }
+
+    fn emphasis_span(&mut self, text: &str, at: usize) -> Option<usize> {
+        let run = count_ascii_run(text.as_bytes(), at, b'*');
+        if self.emphasis.contains(&run) || !md_emphasis_opens(text, at, run) {
+            return None;
+        }
+        let span = find_md_emphasis_span(text, at);
+        if span.is_none() {
+            self.emphasis.insert(run);
+        }
+        span
+    }
+
+    fn strike_span(&mut self, text: &str, at: usize) -> Option<usize> {
+        if self.strike || !md_strike_opens(text, at) {
+            return None;
+        }
+        let span = find_md_strike_span(text, at);
+        self.strike = span.is_none();
+        span
+    }
+
+    fn org_span(&mut self, text: &str, at: usize, marker: char) -> Option<usize> {
+        if self.org.get(&marker).is_some_and(|&end| at < end) || !org_span_opens(text, at, marker) {
+            return None;
+        }
+        let span = find_org_paired_span(text, at, marker);
+        if span.is_none() {
+            // The search passed over code spans, a later opener may be in one.
+            let line = end_of_line(text, at);
+            let end = text[at..line].find('`').map_or(line, |rel| at + rel);
+            self.org.insert(marker, end);
+        }
+        span
+    }
+}
+
+fn end_of_line(text: &str, at: usize) -> usize {
+    text[at..].find('\n').map_or(text.len(), |rel| at + rel)
+}
+
 fn find_org_paired_span_post(
     text: &str,
     open_at: usize,
@@ -3070,27 +3139,16 @@ fn find_org_paired_span_post(
 ) -> Option<usize> {
     // pandoc org reader / org-emphasis-regexp-components defaults.
     // Border (forbidden at the inner edges) is whitespace.
-    const PRE: &str = " \t\n('\"{";
     const POST: &str = " \t\n-.,:!?;'\")}[";
     // Display-math opener skip only. `\` lets `=cmd=\[` close.
     const DISPLAY_POST: &str = " \t\n-.,:!?;'\")}\\[";
     let post = if display_post { DISPLAY_POST } else { POST };
 
-    if open_at > 0 {
-        let prev = text[..open_at].chars().next_back()?;
-        if !PRE.contains(prev) {
-            return None;
-        }
-    }
-    let after_open = open_at + marker.len_utf8();
-    if after_open >= text.len() {
-        return None;
-    }
-    let first = text[after_open..].chars().next()?;
-    if first.is_whitespace() {
+    if !org_span_opens(text, open_at, marker) {
         return None;
     }
 
+    let after_open = open_at + marker.len_utf8();
     let mut j = after_open;
     while j < text.len() {
         let ch = text[j..].chars().next()?;
@@ -3120,6 +3178,14 @@ fn find_org_paired_span_post(
     None
 }
 
+/// Whether `marker` at `at` stands where an Org span may start.
+fn org_span_opens(text: &str, at: usize, marker: char) -> bool {
+    const PRE: &str = " \t\n('\"{";
+    let before = text[..at].chars().next_back();
+    let after = text[at + marker.len_utf8()..].chars().next();
+    before.is_none_or(|c| PRE.contains(c)) && after.is_some_and(|c| !c.is_whitespace())
+}
+
 /// CommonMark flanking for `*` / `**` (and longer runs).
 ///
 /// Edges of the text count as whitespace. A run can open when it is
@@ -3136,10 +3202,7 @@ fn find_md_emphasis_span(text: &str, open_at: usize) -> Option<usize> {
     if n == 0 {
         return None;
     }
-    let before = md_edge_char(text, open_at, false);
-    let after = md_edge_char(text, open_at + n, true);
-    let (left, right) = md_flanking(before, after);
-    if !(left && (!right || is_md_punctuation(before))) {
+    if !md_emphasis_opens(text, open_at, n) {
         return None;
     }
 
@@ -3164,25 +3227,31 @@ fn find_md_emphasis_span(text: &str, open_at: usize) -> Option<usize> {
     None
 }
 
+/// Whether the run of `n` `*` at `at` can open emphasis.
+fn md_emphasis_opens(text: &str, at: usize, n: usize) -> bool {
+    let before = md_edge_char(text, at, false);
+    let after = md_edge_char(text, at + n, true);
+    let (left, right) = md_flanking(before, after);
+    left && (!right || is_md_punctuation(before))
+}
+
+/// Whether the tildes at `at` can open a strikethrough.
+fn md_strike_opens(text: &str, at: usize) -> bool {
+    text[at..]
+        .strip_prefix("~~")
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|c| c != '~' && !c.is_whitespace())
+}
+
 /// GFM strikethrough: a run of exactly two `~` that is not followed by
 /// whitespace, closed by the next exact `~~` that is not preceded by
 /// whitespace.
 fn find_md_strike_span(text: &str, open_at: usize) -> Option<usize> {
     let bytes = text.as_bytes();
-    if bytes.get(open_at) != Some(&b'~') || bytes.get(open_at + 1) != Some(&b'~') {
-        return None;
-    }
-    if bytes.get(open_at + 2) == Some(&b'~') {
+    if !md_strike_opens(text, open_at) {
         return None;
     }
     let after_open = open_at + 2;
-    if after_open >= text.len() {
-        return None;
-    }
-    let first = text[after_open..].chars().next()?;
-    if first.is_whitespace() {
-        return None;
-    }
     let mut j = after_open;
     while j < text.len() {
         let ch = text[j..].chars().next()?;
@@ -3297,6 +3366,7 @@ pub(crate) fn atomic_inline_spans_in_format(
     let mut org_src_call_spans = Vec::new();
     let bytes = text.as_bytes();
     let mut i = 0;
+    let mut none = NoCloser::default();
     while i < text.len() {
         if format == Some(Format::Typst)
             && let Some(end) = crate::parser::typst::typst_protected_span_end(text, i)
@@ -3338,14 +3408,14 @@ pub(crate) fn atomic_inline_spans_in_format(
             }
         }
         if bytes[i] == b'`' {
-            if let Some(end) = find_md_code_span(text, i) {
+            if let Some(end) = none.code_span(text, i) {
                 spans.push((i, end));
                 i = end;
                 continue;
             }
         } else if bytes[i] == b'=' || bytes[i] == b'~' {
             let marker = bytes[i] as char;
-            if let Some(end) = find_org_paired_span(text, i, marker) {
+            if let Some(end) = none.org_span(text, i, marker) {
                 spans.push((i, end));
                 i = end;
                 continue;
@@ -3414,15 +3484,35 @@ pub fn restore_inline_tokens(segments: Vec<String>, placeholders: &[String]) -> 
     segments
         .into_iter()
         .map(|s| {
-            let mut restored = s.trim().to_string();
-            for (i, original) in placeholders.iter().enumerate().rev() {
-                let ph = format!("\x00PH{i}\x00");
-                restored = restored.replace(&ph, original);
-            }
+            let mut restored = String::with_capacity(s.len());
+            restore_into(&mut restored, s.trim(), placeholders);
             restored
         })
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+/// Appends `text` with its placeholders expanded. A token holds only
+/// placeholders that were made before its own.
+fn restore_into(out: &mut String, text: &str, placeholders: &[String]) {
+    let mut from = 0;
+    while let Some(rel) = text[from..].find('\x00') {
+        let at = from + rel;
+        let known = placeholder_at(text, at)
+            .and_then(|(idx, len)| Some((idx, len, placeholders.get(idx)?)));
+        out.push_str(&text[from..at]);
+        from = match known {
+            Some((idx, len, original)) => {
+                restore_into(out, original, &placeholders[..idx]);
+                at + len
+            }
+            None => {
+                out.push('\x00');
+                at + 1
+            }
+        };
+    }
+    out.push_str(&text[from..]);
 }
 
 impl SentenceSplitter for UnicodeSentenceSplitter {
@@ -5862,6 +5952,86 @@ fn ends_in_word(text: &str, word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remembered_searches_find_what_a_fresh_search_finds() {
+        let pieces = [
+            "`", "``", "*", "**", "***", "~", "~~", "=", "a", "b.", " ", " ", "\n", "(", ")",
+            "\u{e9}",
+        ];
+        let mut state = 7u64;
+        let mut next = |n: usize| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as usize % n
+        };
+        for _ in 0..20_000 {
+            let text: String = (0..1 + next(24))
+                .map(|_| pieces[next(pieces.len())])
+                .collect();
+            let mut none = NoCloser::default();
+            for (at, c) in text.char_indices() {
+                match c {
+                    '`' => assert_eq!(
+                        none.code_span(&text, at),
+                        find_md_code_span(&text, at),
+                        "{text:?} {at}"
+                    ),
+                    '*' => assert_eq!(
+                        none.emphasis_span(&text, at),
+                        find_md_emphasis_span(&text, at),
+                        "{text:?} {at}"
+                    ),
+                    '~' | '=' => {
+                        assert_eq!(
+                            none.strike_span(&text, at),
+                            find_md_strike_span(&text, at),
+                            "{text:?} {at}"
+                        );
+                        assert_eq!(
+                            none.org_span(&text, at, c),
+                            find_org_paired_span(&text, at, c),
+                            "{text:?} {at}"
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn placeholders_are_restored_from_the_outside_in() {
+        let placeholders: Vec<String> = ["`a`", "[\0PH0\0](u)", "x"].map(String::from).into();
+        let segments = [" See \0PH1\0 and \0PH2\0. ", "\0PH0\0\0PH7\0\0", "  "]
+            .map(String::from)
+            .into();
+        assert_eq!(
+            restore_inline_tokens(segments, &placeholders),
+            ["See [`a`](u) and x.", "`a`\0PH7\0\0"]
+        );
+    }
+
+    /// Release timing for long lines of short tokens.
+    #[test]
+    #[ignore = "timing, run in release"]
+    fn long_lines_of_short_tokens_split_in_linear_time() {
+        let splitter = UnicodeSentenceSplitter::new().with_format(Format::Markdown);
+        for unit in [
+            "`a`. ", "[a](b). ", "$a$. ", "*a ", "**a ", "~~a ", "=a ", "`a ",
+        ] {
+            let time = |n: usize| {
+                let text = unit.repeat(n);
+                let start = std::time::Instant::now();
+                std::hint::black_box(splitter.split(&text));
+                start.elapsed()
+            };
+            time(1000);
+            let (short, long) = (time(4000), time(32_000));
+            assert!(long < short * 24, "{unit:?}: {short:?} then {long:?}");
+        }
+    }
 
     #[test]
     fn a_false_org_strike_does_not_swallow_a_later_one() {
