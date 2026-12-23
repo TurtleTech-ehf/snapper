@@ -17,6 +17,7 @@ publish-jobs = ["homebrew"]
 # Target platforms to build apps for (Rust target-triple syntax)
 targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "aarch64-unknown-linux-musl", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc"]
 
-# Override retired macos-14 default in cargo-dist 0.30.3 for Apple Silicon.
+# Intel machines build both macOS targets. Jobs for Apple Silicon machines can wait for hours.
 [dist.github-custom-runners]
-aarch64-apple-darwin = "macos-15"
+aarch64-apple-darwin = "macos-26-intel"
+x86_64-apple-darwin = "macos-26-intel"

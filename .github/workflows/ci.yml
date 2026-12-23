@@ -19,10 +19,17 @@ permissions:
 
 jobs:
   check:
+    # The names are required checks of the main branch.
+    name: check (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - name: ubuntu-latest
+            os: ubuntu-latest
+          # Jobs for Apple Silicon machines can wait for hours.
+          - name: macos-latest
+            os: macos-26-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@5445741acf05630efa19e221cc588ebe0842b13d # 1.88
