@@ -628,8 +628,8 @@ fn render_warning(file_unchanged: bool, rejected: &[(usize, usize)]) -> Option<S
     }
 }
 
-/// When the whole-document render check fails, keep each region whose
-/// own rewrite still matches and leave the rest as original bytes.
+/// When the whole-document render check fails, keep every rewrite that
+/// can stay and leave the rest as original bytes.
 ///
 /// An isolated paragraph outside a block can match on a window around
 /// the edit when `config.salvage_window` is set. Markdown and any region
@@ -671,52 +671,91 @@ fn salvage_regions_mode(
             return Ok((work_input.to_string(), vec![span]));
         }
     };
-    let mask = if allow_window {
-        carry_inside(work_input)
-    } else {
-        Vec::new()
-    };
-    let mut kept = Vec::new();
-    let mut rejected = Vec::new();
-    for (start, end, repl) in rewrites {
-        let window =
-            allow_window && window_region_keep(work_input, start, end, &repl, config, &mask);
+    let mut kept = vec![false; rewrites.len()];
+    if allow_window {
+        let mask = carry_inside(work_input);
+        for (keep, (start, end, repl)) in kept.iter_mut().zip(&rewrites) {
+            *keep = window_region_keep(work_input, *start, *end, repl, config, &mask);
+        }
         #[cfg(test)]
-        if window {
-            WINDOW_KEEPS.with(|n| n.set(n.get() + 1));
-        }
-        let keep = window || full_region_keep(work_input, start, end, &repl, config);
-        if keep {
-            kept.push((start, end, repl));
-        } else {
-            rejected.push(byte_line_span(work_input, start, end));
-        }
+        WINDOW_KEEPS.with(|n| n.set(n.get() + kept.iter().filter(|keep| **keep).count()));
     }
-    let text = apply_rewrites(work_input, &kept).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let mut passes = |kept: &[bool]| selection_passes(work_input, &rewrites, kept, config);
+    if kept.contains(&true) && !passes(&kept) {
+        kept.fill(false);
+    }
+    let open: Vec<usize> = (0..kept.len()).filter(|&i| !kept[i]).collect();
+    keep_what_passes(&mut kept, &open, false, &mut passes);
+
+    let rejected = rewrites
+        .iter()
+        .zip(&kept)
+        .filter(|(_, keep)| !**keep)
+        .map(|((start, end, _), _)| byte_line_span(work_input, *start, *end))
+        .collect();
+    let text = apply_rewrites(work_input, &selection(&rewrites, &kept))
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok((text, rejected))
 }
 
-fn full_region_keep(
+/// Add to `kept` what can stay of the `open` rewrites. `passes` checks one
+/// selection.
+///
+/// A selection that fails is halved until what breaks it stands alone. A few
+/// bad rewrites in a long file cost a few checks each, and not one check for
+/// every rewrite of the file. All that is kept has passed together.
+///
+/// `known_to_fail` says that `kept` with all of `open` was checked before.
+fn keep_what_passes(
+    kept: &mut [bool],
+    open: &[usize],
+    known_to_fail: bool,
+    passes: &mut dyn FnMut(&[bool]) -> bool,
+) {
+    if open.is_empty() {
+        return;
+    }
+    if !known_to_fail {
+        open.iter().for_each(|&i| kept[i] = true);
+        if passes(kept) {
+            return;
+        }
+        open.iter().for_each(|&i| kept[i] = false);
+    }
+    if open.len() == 1 {
+        return;
+    }
+    let (left, right) = open.split_at(open.len() / 2);
+    keep_what_passes(kept, left, false, passes);
+    let left_passed = left.iter().all(|&i| kept[i]);
+    keep_what_passes(kept, right, left_passed, passes);
+}
+
+fn selection(rewrites: &[(usize, usize, String)], kept: &[bool]) -> Vec<(usize, usize, String)> {
+    rewrites
+        .iter()
+        .zip(kept)
+        .filter(|(_, keep)| **keep)
+        .map(|(rewrite, _)| rewrite.clone())
+        .collect()
+}
+
+/// True when the whole file still renders the same with the `kept` rewrites.
+fn selection_passes(
     input: &str,
-    start: usize,
-    end: usize,
-    repl: &str,
+    rewrites: &[(usize, usize, String)],
+    kept: &[bool],
     config: &FormatConfig,
 ) -> bool {
-    if end < start || end > input.len() || input.get(start..end).is_none() {
-        return false;
-    }
-    let mut candidate = String::with_capacity(input.len() - (end - start) + repl.len());
-    candidate.push_str(&input[..start]);
-    candidate.push_str(repl);
-    candidate.push_str(&input[end..]);
-    oracle::matches_ex(
-        config.format,
-        input,
-        &candidate,
-        config.format_code,
-        Some(config),
-    )
+    crate::reflow::apply_rewrites(input, &selection(rewrites, kept)).is_ok_and(|candidate| {
+        oracle::matches_ex(
+            config.format,
+            input,
+            &candidate,
+            config.format_code,
+            Some(config),
+        )
+    })
 }
 
 /// Sure accept for one region. False means the caller must parse the
@@ -2470,7 +2509,8 @@ mod fixpoint_cap_tests {
 #[cfg(test)]
 mod salvage_window_tests {
     use super::{
-        build_splitter, carry_inside, full_region_keep, salvage_regions_mode, window_region_keep,
+        build_splitter, carry_inside, keep_what_passes, salvage_regions_mode, selection_passes,
+        window_region_keep,
     };
     use crate::FormatConfig;
     use crate::format::Format;
@@ -2542,16 +2582,56 @@ mod salvage_window_tests {
             assert_eq!(fast.0, full.0, "{:?}", config.format);
             assert_eq!(fast.1, full.1, "{:?}", config.format);
             let mask = carry_inside(&input);
-            for (start, end, repl) in rewrites(&input, &config) {
-                if window_region_keep(&input, start, end, &repl, &config, &mask) {
+            let rewrites = rewrites(&input, &config);
+            for (i, (start, end, repl)) in rewrites.iter().enumerate() {
+                if window_region_keep(&input, *start, *end, repl, &config, &mask) {
+                    let mut alone = vec![false; rewrites.len()];
+                    alone[i] = true;
                     assert!(
-                        full_region_keep(&input, start, end, &repl, &config),
+                        selection_passes(&input, &rewrites, &alone, &config),
                         "window kept a region the whole file rejects ({:?})",
                         config.format
                     );
                 }
             }
         }
+    }
+
+    /// Kept rewrites out of `count`, and the number of checks it took.
+    fn search(count: usize, mut passes: impl FnMut(&[bool]) -> bool) -> (Vec<bool>, usize) {
+        let mut kept = vec![false; count];
+        let open: Vec<usize> = (0..count).collect();
+        let mut checks = 0;
+        keep_what_passes(&mut kept, &open, false, &mut |kept| {
+            checks += 1;
+            passes(kept)
+        });
+        (kept, checks)
+    }
+
+    #[test]
+    fn a_few_bad_rewrites_cost_a_few_checks() {
+        for bad in [vec![0], vec![511], vec![17, 300], vec![100, 101, 102]] {
+            let (kept, checks) = search(512, |kept| bad.iter().all(|&i| !kept[i]));
+            let rejected: Vec<usize> = (0..512).filter(|&i| !kept[i]).collect();
+            assert_eq!(rejected, bad);
+            assert!(checks <= 1 + bad.len() * 18, "{checks} checks for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn rewrites_that_only_fail_together_are_not_both_kept() {
+        let (kept, _) = search(8, |kept| !(kept[2] && kept[6]));
+        assert_eq!(kept.iter().filter(|keep| !**keep).count(), 1);
+        assert!(!(kept[2] && kept[6]));
+    }
+
+    #[test]
+    fn nothing_is_kept_when_every_check_fails() {
+        let (kept, checks) = search(64, |_| false);
+        assert!(!kept.contains(&true));
+        assert!(checks < 2 * 64, "{checks} checks");
+        assert_eq!(search(0, |_| false), (Vec::new(), 0));
     }
 
     #[test]
