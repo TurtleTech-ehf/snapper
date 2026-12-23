@@ -102,6 +102,44 @@ test("text updated by the page replaces all of its old sentences", async t => {
   assert.equal(await p.innerText(), "Nota.");
 });
 
+test("text added by the page follows the text that was there", async t => {
+  const page = await example(t, `<p><b>Nota.</b> One. Two.</p>${keep}`);
+  const p = page.locator("p");
+  const toggle = page.locator("button");
+  await page.evaluate(() => { window.kept.data += " Three."; });
+  assert.equal(await p.innerText(), "Nota.\nOne.\nTwo.\nThree.");
+  await page.evaluate(() => { window.kept.appendData(" Four."); });
+  assert.equal(await p.innerText(), "Nota.\nOne.\nTwo.\nThree.\nFour.");
+  await page.evaluate(() => {
+    window.kept.nodeValue += " Five";
+    window.kept.nodeValue += " again.";
+    window.kept.textContent += " Six.";
+  });
+  assert.equal(await p.innerText(), "Nota.\nOne.\nTwo.\nThree.\nFour.\nFive again.\nSix.");
+  await toggle.click();
+  await page.evaluate(() => { window.kept.insertData(window.kept.length, " Seven."); });
+  assert.equal(await p.textContent(), "Nota. One. Two. Three. Four. Five again. Six. Seven.");
+  await toggle.click();
+  assert.equal(await p.innerText(), "Nota.\nOne.\nTwo.\nThree.\nFour.\nFive again.\nSix.\nSeven.");
+});
+
+test("the page edits its text by the offsets it knows", async t => {
+  const page = await example(t, `<p>One. Two.</p>${keep}`);
+  const p = page.locator("p");
+  await page.evaluate(() => { window.kept.insertData(5, "New. "); });
+  assert.equal(await p.innerText(), "One.\nNew.\nTwo.");
+  await page.evaluate(() => { window.kept.deleteData(0, 5); });
+  assert.equal(await p.innerText(), "New.\nTwo.");
+  await page.evaluate(() => { window.kept.data = window.kept.data; });
+  assert.equal(await p.innerText(), "New.\nTwo.");
+  await page.evaluate(() => { window.kept.data = "Zero. " + window.kept.data; });
+  assert.equal(await p.innerText(), "Zero.\nNew.\nTwo.");
+  await page.evaluate(() => { window.kept.replaceData(0, window.kept.length, "Else. Now."); });
+  assert.equal(await p.innerText(), "Else.\nNow.");
+  await page.evaluate(() => { window.kept.nodeValue = null; });
+  assert.equal(await p.innerText(), "");
+});
+
 test("text moved by the page takes its sentences along", async t => {
   const page = await example(t, `<p>One. Two.</p>${keep}`);
   const p = page.locator("p");

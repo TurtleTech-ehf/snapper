@@ -24,6 +24,11 @@
   // Some of them touch every text node, and normalize() removes the empty ones.
   // That happens to the twin too, so a change to the node alone is the page's own.
   var splits = new WeakMap();
+  // The emptied node answers with this in place of its text. `node.data += more`
+  // then says where the old text belongs. trim() drops it, so that a script which
+  // looks for text passes over the node.
+  var OLD_TEXT = "\ufeff\ufeff";
+  var ANSWERS = ["data", "nodeValue", "textContent", "length", "appendData", "insertData", "deleteData", "replaceData"];
 
   function injectStyle() {
     if (document.getElementById(STYLE_ID)) return;
@@ -103,6 +108,40 @@
     return simpleBreaks(text);
   }
 
+  function ownText(node) {
+    return Object.getOwnPropertyDescriptor(CharacterData.prototype, "data").get.call(node);
+  }
+
+  // Until the page writes to the node, reads and edits count from its old text.
+  function answerForText(node, text) {
+    ANSWERS.slice(0, 3).forEach(function (name) {
+      Object.defineProperty(node, name, {
+        configurable: true,
+        get: function () { return OLD_TEXT; },
+        set: function (value) {
+          if (value === OLD_TEXT) return;
+          release(node);
+          node[name] = typeof value === "string" ? value.split(OLD_TEXT).join(text) : value;
+        }
+      });
+    });
+    Object.defineProperty(node, "length", { configurable: true, get: function () { return text.length; } });
+    ANSWERS.slice(4).forEach(function (name) {
+      Object.defineProperty(node, name, {
+        configurable: true,
+        value: function () {
+          release(node);
+          node.data = text;
+          return node[name].apply(node, arguments);
+        }
+      });
+    });
+  }
+
+  function release(node) {
+    ANSWERS.forEach(function (name) { delete node[name]; });
+  }
+
   function showSentences(node, sentences) {
     var split = {
       text: node.data,
@@ -113,6 +152,7 @@
     splits.set(node, split);
     node.data = "";
     node.after(split.twin, split.start, sentences, split.end);
+    answerForText(node, split.text);
     if (!observer) return;
     // Observed one by one, they are followed outside the document as well.
     observer.observe(node, { characterData: true });
@@ -153,11 +193,12 @@
       var split = splits.get(node);
       if (!split) return;
       var twin = split.twin;
-      if (changed.has(twin) && node.data === twin.data && !node.parentNode === !twin.parentNode) {
+      if (changed.has(twin) && ownText(node) === ownText(twin) && !node.parentNode === !twin.parentNode) {
         if (!node.parentNode && split.start.parentNode) split.start.before(node, twin);
         return;
       }
       splits.delete(node);
+      release(node);
       if (!written.has(node)) node.data = split.text;
       splitAgain(node);
       splitAgain(split.end);
