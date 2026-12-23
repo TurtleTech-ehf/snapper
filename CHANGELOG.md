@@ -27,7 +27,7 @@ All notable changes to this project will be documented in this file. See [conven
 
 ### Security & Fixed
 
-- Sandbox Pandoc includes and Lua execution, harden AST cache symlink handling, and guard WASM init, Word preservation, and COFF archive parsing (`1e4779de`, `TurtleTech-hete`).
+- Sandbox Pandoc includes and Lua execution, harden AST cache symlink handling, and guard WASM init, Word preservation, and COFF archive parsing (`1e4779de`).
 
 ## v0.13.2 - 2026-12-19
 #### Bug Fixes
