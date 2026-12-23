@@ -17,6 +17,7 @@
   const html = `<a href="${url}"><img src="${image}" width="172" height="36" alt="Read with Snapper"></a>`;
   const markdown = `[![Read with Snapper](${image})](${url})`;
   const sample = ['A turtle surfaces for air.', 'Small ripples spread across the pond.', 'The reeds settle back into place.'];
+  const entry = '{"name":"Your site","url":"https://example.org/","description":"What readers find there"},';
   const structured = JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'WebPage',
@@ -135,7 +136,7 @@
     <button type="button" onclick={() => copy(format === 'HTML' ? html : markdown, format + ' badge')}>Copy {format} badge</button>
     <details>
       <summary>Badges for Antics and OokCite</summary>
-      <p>Use the badges for services your site uses. Download each SVG and link it to the service.</p>
+      <p>Use a badge only for a service that your site uses. Download the SVG and link it to <a href="https://antics.turtletech.us/">Antics</a> or <a href="https://ookcite.turtletech.us/">OokCite</a>.</p>
       <div class="pair">
         <a href="/antics-badge.svg" download aria-label="Download the Antics badge"><img src="/antics-badge.svg" width="172" height="36" alt="Stats by Antics" /></a>
         <a href="/ookcite-badge.svg" download aria-label="Download the OokCite badge"><img src="/ookcite-badge.svg" width="172" height="36" alt="Cite with OokCite" /></a>
@@ -145,11 +146,23 @@
 
   <section id="join">
     <div class="pair">
-      <h2>Add your site</h2>
+      <h2>Add or remove a site</h2>
       <a href="/community/sites/">Check the directory →</a>
     </div>
-    <p>Does your site use Snapper? With the site owner’s permission, <a href={repo + '/edit/develop/site-svelte/src/lib/community.json'}>edit the directory on GitHub</a>. Add the site name, its public HTTPS address and a short description in alphabetical order.</p>
-    <p>Open a pull request against <strong>develop</strong> with the template below. Tell us where to try the switch. Maintainers check each entry before publication. Use the same process to change or remove a listing.</p>
+    <p>The directory is one file on GitHub. Each site has one line in it.</p>
+    <h3>Add a site</h3>
+    <ol>
+      <li>Put the <a href="#install">reader switch</a> or the <a href="#badge">badge</a> on a page that opens without an account.</li>
+      <li>Open <a href={repo + '/edit/develop/site-svelte/src/lib/community.json'}>the list of sites on GitHub</a>. GitHub makes a copy of the file for you.</li>
+      <li>
+        Add this line at its place in the alphabet, with your name, address and description. The last line of the list has no comma.
+        <pre role="group" aria-label="Entry for the directory"><code>{entry}</code></pre>
+        <button type="button" onclick={() => copy(entry, 'Entry')}>Copy entry</button>
+      </li>
+      <li>Open a pull request against <strong>develop</strong> with the template below. Tell us where to try the switch. A check opens every address in the list, and a maintainer looks at the site.</li>
+    </ol>
+    <h3>Change or remove a site</h3>
+    <p>Change or delete the line in the same file and open a pull request. If the site is yours, you can also <a href={repo + '/issues/new'}>open an issue</a> and ask us to do it. You need no reason to remove a site.</p>
     <details>
       <summary>Pull request template</summary>
       <pre role="group" aria-label="Pull request template"><code>{submission.trim()}</code></pre>
@@ -174,6 +187,11 @@
   h1, h2 { color: var(--heading); line-height: 1.05; letter-spacing: -.04em; font-weight: 750; }
   h1 { font-size: clamp(3rem, 6vw, 5rem); margin: .7rem 0 1.3rem; }
   h2 { font-size: clamp(1.9rem, 4vw, 2.7rem); }
+  h3 { color: var(--heading); font-size: 1.3rem; line-height: 1.3; margin: 1.8rem 0 .6rem; }
+  ol { padding-left: 1.4rem; font-size: 1.1rem; line-height: 1.55; }
+  ol > li { max-width: 64ch; padding: .3rem 0 .3rem .3rem; }
+  ol > li:has(pre) { max-width: none; }
+  ol a, section p a { font-weight: 650; }
   .label { font: 600 .8rem var(--mono, monospace); letter-spacing: .12em; color: var(--primary); text-transform: uppercase; }
   p { color: var(--text); max-width: 64ch; font-size: 1.15rem; line-height: 1.55; margin: 1rem 0; }
   .sample { padding: clamp(1.3rem, 3vw, 2.35rem); border-radius: 1rem 4rem 1rem 1rem; background: var(--surface-warm); }
@@ -190,10 +208,10 @@
   section { border-top: 1px solid var(--text-muted); padding: 2.2rem 0; }
   .pair { justify-content: space-between; }
   ul { margin: 1.4rem 0 .45rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 2rem; list-style: none; }
-  li { border-top: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }
-  li a { display: grid; padding: 1rem 0; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .65rem; overflow-wrap: anywhere; text-decoration: none; color: var(--text-muted); }
-  strong { color: var(--primary); font-size: 1.14rem; }
-  li a:hover strong { text-decoration: underline; }
+  ul li { border-top: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }
+  ul a { display: grid; padding: 1rem 0; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .65rem; overflow-wrap: anywhere; text-decoration: none; color: var(--text-muted); }
+  ul strong { color: var(--primary); font-size: 1.14rem; }
+  ul a:hover strong { text-decoration: underline; }
   .arrow { grid-column: 2; grid-row: 1 / 3; align-self: center; color: var(--primary); font-size: 1.4rem; }
   pre { background: var(--code-bg); color: var(--code-text); border-radius: .6rem; margin: 1.25rem 0; padding: 1.3rem; font: .9rem/1.65 var(--mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
   code { font: inherit; }

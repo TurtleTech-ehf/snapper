@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test:reader": "node --test test/reader.test.mjs",
     "test:hero": "node --test test/hero-docs-href.test.mjs",
-    "test:site": "node --test test/badges.test.mjs test/docs.test.mjs test/load.test.mjs test/meta.test.mjs test/pages.test.mjs"
+    "test:site": "node --test test/badges.test.mjs test/docs.test.mjs test/load.test.mjs test/meta.test.mjs test/pages.test.mjs test/sites.test.mjs"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.0",

@@ -66,6 +66,14 @@ test("the example puts one sentence below the other without blank lines", async 
   await page.context().close();
 });
 
+test("a link in the guide stays in its sentence", async () => {
+  const page = await site.page("/community/");
+  const displays = await page.locator("#join ol a").evaluateAll((links) => links.map((link) => getComputedStyle(link).display));
+  assert.ok(displays.length >= 3);
+  assert.deepEqual([...new Set(displays)], ["inline"]);
+  await page.context().close();
+});
+
 test("the views of the example are tabs, with one stop for all of them", async () => {
   const page = await site.page("/");
   const names = ["Before & After", "Git Diff", "Sentence Diff"];
