@@ -15,7 +15,8 @@
 //! must be identical. A code body may change only in where the words of a
 //! line comment break, and only for a language whose `[code.<lang>]` entry
 //! names the comment marker.
-//! Prose may only move inter-word whitespace. A line-start construct on
+//! Prose may only move the blanks, tabs and line ends between words. A
+//! no-break space is part of its word. A line-start construct on
 //! an output token must be the construct that token opened in the source.
 //! Markdown also compares
 //! pulldown-cmark HTML (including `<pre>` contents unless the only
@@ -25,6 +26,7 @@
 
 use crate::config::CodeLang;
 use crate::format::Format;
+use crate::parser::span::is_break_space;
 use crate::parser::{
     Region, SpannedRegion, parser_for_format, parser_for_format_config, tex_reading,
 };
@@ -157,7 +159,8 @@ fn without_eof_terminator(regions: &[Region]) -> &[Region] {
 }
 
 fn prose_tokens(format: Format, s: &str) -> Vec<String> {
-    s.split_whitespace()
+    s.split(is_break_space)
+        .filter(|w| !w.is_empty())
         .map(|w| {
             if format == Format::Markdown {
                 md_unescape_ascii_punct(w)
@@ -339,7 +342,7 @@ fn normalize_ws(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut prev_space = false;
     for c in s.chars() {
-        if c.is_whitespace() {
+        if is_break_space(c) {
             if !prev_space {
                 out.push(' ');
                 prev_space = true;
@@ -349,7 +352,7 @@ fn normalize_ws(s: &str) -> String {
             prev_space = false;
         }
     }
-    out.trim().to_string()
+    out.trim_matches(is_break_space).to_string()
 }
 
 /// Word sequence of prose regions only.
@@ -358,7 +361,11 @@ pub fn prose_words(format: Format, text: &str) -> Vec<String> {
     let mut words = Vec::new();
     for r in regions {
         if let Region::Prose(p) = r {
-            words.extend(p.split_whitespace().map(str::to_string));
+            words.extend(
+                p.split(is_break_space)
+                    .filter(|w| !w.is_empty())
+                    .map(str::to_string),
+            );
         }
     }
     words

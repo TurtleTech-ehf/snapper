@@ -1711,10 +1711,7 @@ impl<'a> Blocks<'a> {
         let text = self.rest_of(i, base);
         let words = text.trim_start_matches(BLANKS);
         let mut pad = 0;
-        if words.starts_with(char::is_whitespace) {
-            // The sentence splitter drops a wide blank in front of the text.
-            base += text.len() - text.trim_start().len();
-        } else if matches!(self.open.last(), Some(Container::Item { .. })) {
+        if matches!(self.open.last(), Some(Container::Item { .. })) {
             // Some renderers want four columns in front of every paragraph of
             // an item, so the author's indentation stays.
             pad = text.len() - words.len();
@@ -6966,14 +6963,11 @@ mod tests {
 
     #[test]
     fn multibyte_indent_after_a_blank_does_not_panic() {
-        // A wide blank is no indentation, so the line leaves the item.
+        // A wide blank is text and no indentation, so the line leaves the item.
         let regions = MarkdownParser.parse("- Item. More.\n\n\u{2003}Next. Sentence.\n");
         assert_eq!(
             regions[4..],
-            [
-                Region::Structure("\u{2003}".to_string()),
-                Region::Prose("Next. Sentence.".to_string()),
-            ]
+            [Region::Prose("\u{2003}Next. Sentence.".to_string())]
         );
     }
 

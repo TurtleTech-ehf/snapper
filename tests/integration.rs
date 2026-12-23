@@ -333,3 +333,5 @@ mod typst_format;
 #[cfg(all(feature = "wasm", feature = "cli"))]
 #[path = "wasm_cli_parity.rs"]
 mod wasm_cli_parity;
+#[path = "wide_spaces.rs"]
+mod wide_spaces;

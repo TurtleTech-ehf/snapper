@@ -11,7 +11,7 @@ use crate::abbreviations;
 use crate::format::Format;
 use crate::parser::span::strip_closer_escape;
 use crate::pattern::literal;
-use crate::sentence::SentenceSplitter;
+use crate::sentence::{SentenceSplitter, keep_wide_spaces};
 
 const ORG_ITALIC_PATTERN: &str = r"/[^/\s\n](?:[^/\n]*[^/\s\n])?/";
 const ORG_UNDERLINE_PATTERN: &str = r"_[^_\s\n](?:[^_\n]*[^_\s\n])?_";
@@ -3430,8 +3430,8 @@ impl SentenceSplitter for UnicodeSentenceSplitter {
         self.split_with_tail(text, "")
     }
 
-    fn split_with_tail(&self, text: &str, tail: &str) -> Vec<String> {
-        let text = text.trim();
+    fn split_with_tail(&self, source: &str, tail: &str) -> Vec<String> {
+        let text = source.trim();
         if text.is_empty() {
             return vec![];
         }
@@ -3485,7 +3485,7 @@ impl SentenceSplitter for UnicodeSentenceSplitter {
         // one is a marker of its own, not a closer torn off `.`.
         let merged = reattach_leading_closer_runs(merged);
         let restored = restore_inline_tokens(merged, &placeholders);
-        self.split_markup_sentences(restored)
+        keep_wide_spaces(source, self.split_markup_sentences(restored))
     }
 }
 

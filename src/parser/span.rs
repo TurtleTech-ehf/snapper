@@ -502,6 +502,31 @@ fn md_title_then_close(s: &str) -> bool {
     false
 }
 
+/// White space that a line break can stand for: blanks, tabs and the line
+/// ends of [`iter_lines`]. Any other space, such as a no-break space or an
+/// ideographic space, is text.
+pub(crate) fn is_break_space(c: char) -> bool {
+    matches!(
+        c,
+        ' ' | '\t' | '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// Cut the blanks at both ends of a piece of a line. A piece without words
+/// is empty, whatever kind of space it holds.
+pub(crate) fn trim_line_text(piece: &str) -> &str {
+    if piece.trim().is_empty() {
+        ""
+    } else {
+        piece.trim_matches(is_break_space)
+    }
+}
+
+/// Length of the indentation of `line`. A no-break space is not a part of it.
+pub(crate) fn indent_len(line: &str) -> usize {
+    line.len() - line.trim_start_matches(is_break_space).len()
+}
+
 /// Insert the join between accumulated prose lines.
 ///
 /// A source newline after sentence punctuation is a break. Replacing it
@@ -548,7 +573,7 @@ pub fn push_prose_line(
     if !prose.is_empty() && join_space {
         join_prose_gap(prose);
     }
-    prose.push_str(line.text.trim());
+    prose.push_str(trim_line_text(line.text));
     let end = if include_terminator {
         line.end
     } else {

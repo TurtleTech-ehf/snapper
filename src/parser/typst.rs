@@ -8,7 +8,7 @@
 
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
-    join_prose_gap, push_prose_line,
+    join_prose_gap, push_prose_line, span::trim_line_text,
 };
 #[cfg(test)]
 use crate::parser::{Region, RegionOrigin};
@@ -652,7 +652,7 @@ fn push_hang_body(
     join: bool,
 ) {
     let piece = line.text.get(from..).unwrap_or("");
-    let trimmed = piece.trim();
+    let trimmed = trim_line_text(piece);
     if !trimmed.is_empty() {
         if !prose.is_empty() && join {
             join_prose_gap(prose);

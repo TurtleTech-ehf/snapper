@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, Region, RegionOrigin, SpannedRegion,
     flush_prose_spanned, iter_lines, join_prose_gap_string, push_prose_line,
+    span::{indent_len, is_break_space, trim_line_text},
 };
 use crate::pattern::literal;
 
@@ -731,7 +732,7 @@ impl OrgParser {
         term: Option<ByteSpan>,
         regions: &mut Vec<SpannedRegion>,
     ) {
-        let trimmed = piece.trim();
+        let trimmed = trim_line_text(piece);
         if trimmed.is_empty() {
             if let Some(term) = term
                 && !term.is_empty()
@@ -740,7 +741,7 @@ impl OrgParser {
             }
             return;
         }
-        let lead = piece.len() - piece.trim_start().len();
+        let lead = piece.len() - piece.trim_start_matches(is_break_space).len();
         let start = abs_start + lead;
         let content_end = start + trimmed.len();
         let span = match term {
@@ -1362,7 +1363,7 @@ impl FormatParser for OrgParser {
 
             // Indented leftover after one blank stays in the footnote.
             if in_footnote_def && footnote_saw_blank {
-                let leading = line_text.len() - line_text.trim_start().len();
+                let leading = indent_len(line_text);
                 if leading > 0 {
                     flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
                     list_stack.clear();
@@ -1409,7 +1410,7 @@ impl FormatParser for OrgParser {
             // List item continuation: indented line following a list item.
             // Pop bullets this line ends, then keep an outer item whose
             // bullet is still to the left.
-            let leading = line_text.len() - line_text.trim_start().len();
+            let leading = indent_len(line_text);
             // Popping a child must not append this line onto the child's prose.
             let mut returned_to_outer = false;
             if !list_stack.is_empty() {
@@ -1476,7 +1477,7 @@ impl FormatParser for OrgParser {
                         }
                         regions.pop();
                         if let Some(break_at) = org_line_break_at(line_text) {
-                            let content = line_text[..break_at].trim();
+                            let content = trim_line_text(&line_text[..break_at]);
                             if !content.is_empty()
                                 && let Some(prev) = regions.last_mut()
                             {
@@ -1496,7 +1497,7 @@ impl FormatParser for OrgParser {
                             if let Some(prev) = regions.last_mut() {
                                 if let Region::Prose(prose) = &mut prev.region {
                                     join_prose_gap_string(prose);
-                                    prose.push_str(line_text.trim());
+                                    prose.push_str(trim_line_text(line_text));
                                 }
                                 if let Some(RegionOrigin::Whole(span)) = &mut prev.origin {
                                     span.end = line.start + line_text.len();

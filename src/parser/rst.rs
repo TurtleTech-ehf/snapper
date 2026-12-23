@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, Region, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap, push_prose_line,
+    span::{indent_len, trim_line_text},
 };
 use crate::pattern::literal;
 
@@ -223,7 +224,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                         ByteSpan::new(line.start, line.start + leading),
                     ));
                     if line_text.len() > leading {
-                        current_prose.push_str(line_text[leading..].trim());
+                        current_prose.push_str(trim_line_text(&line_text[leading..]));
                         prose_span = Some(ByteSpan::new(line.start + leading, line.end));
                     }
                 } else {
@@ -309,7 +310,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
         // Inside a definition-list body (indented lines after a flush term).
         // Blanks already fell through above so they stay BlankLines.
         if in_definition {
-            let leading = line_text.len() - line_text.trim_start().len();
+            let leading = indent_len(line_text);
             if leading >= definition_indent {
                 regions.push(SpannedRegion::structure(input, line.span()));
                 i += 1;
@@ -370,7 +371,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                     input,
                     ByteSpan::new(line.start, line.start + marker_len),
                 ));
-                current_prose.push_str(line_text[marker_len..].trim());
+                current_prose.push_str(trim_line_text(&line_text[marker_len..]));
                 prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
                 if rst_table_marker_len(line_text).is_some() {
                     flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
@@ -437,7 +438,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                 ByteSpan::new(line.start, line.start + marker_len),
             ));
             if line_text.len() > marker_len {
-                current_prose.push_str(line_text[marker_len..].trim());
+                current_prose.push_str(trim_line_text(&line_text[marker_len..]));
                 prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
             }
             i += 1;
@@ -549,7 +550,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                 ));
                 if !body.trim().is_empty() {
                     list_hang = Some(marker_len);
-                    current_prose.push_str(body.trim());
+                    current_prose.push_str(trim_line_text(body));
                     prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
                 }
                 i += 1;
@@ -583,7 +584,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                     input,
                     ByteSpan::new(line.start, line.start + marker_len),
                 ));
-                current_prose.push_str(body.trim());
+                current_prose.push_str(trim_line_text(body));
                 prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
             } else {
                 regions.push(SpannedRegion::structure(input, line.span()));
@@ -666,7 +667,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                 ByteSpan::new(line.start, line.start + marker_len),
             ));
             if line_text.len() > marker_len {
-                current_prose.push_str(line_text[marker_len..].trim());
+                current_prose.push_str(trim_line_text(&line_text[marker_len..]));
                 prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
             }
             i += 1;
@@ -684,7 +685,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                 ByteSpan::new(line.start, line.start + col_len),
             ));
             if line_text.len() > col_len {
-                current_prose.push_str(line_text[col_len..].trim());
+                current_prose.push_str(trim_line_text(&line_text[col_len..]));
                 prose_span = Some(ByteSpan::new(line.start + col_len, line.end));
             }
             i += 1;
@@ -703,7 +704,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                 ByteSpan::new(line.start, line.start + marker_len),
             ));
             if line_text.len() > marker_len {
-                current_prose.push_str(line_text[marker_len..].trim());
+                current_prose.push_str(trim_line_text(&line_text[marker_len..]));
                 prose_span = Some(ByteSpan::new(line.start + marker_len, line.end));
             }
             i += 1;
@@ -758,7 +759,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
             flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
             regions.push(SpannedRegion::structure(input, line.span()));
             let next = lines[i + 1].text;
-            definition_indent = next.len() - next.trim_start().len();
+            definition_indent = indent_len(next);
             in_definition = true;
             i += 1;
             continue;
@@ -777,7 +778,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
         // Empty current_prose after a nested Structure block (directive)
         // is a new hung paragraph, not a compact join (GitHub #135).
         if let Some(hang) = list_hang {
-            let leading = line_text.len() - line_text.trim_start().len();
+            let leading = indent_len(line_text);
             if leading >= hang {
                 let after_blank = regions
                     .last()
@@ -789,14 +790,14 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                         ByteSpan::new(line.start, line.start + leading),
                     ));
                     if line_text.len() > leading {
-                        current_prose.push_str(line_text[leading..].trim());
+                        current_prose.push_str(trim_line_text(&line_text[leading..]));
                         prose_span = Some(ByteSpan::new(line.start + leading, line.end));
                     }
                 } else if line_text.len() > leading {
                     if !current_prose.is_empty() {
                         join_prose_gap(&mut current_prose);
                     }
-                    current_prose.push_str(line_text[leading..].trim());
+                    current_prose.push_str(trim_line_text(&line_text[leading..]));
                     match prose_span.as_mut() {
                         Some(span) => span.end = line.end,
                         None => {
@@ -824,7 +825,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
         // comment, definition, or literal. Hang spaces stay Structure
         // so splice does not outdent them (GitHub #58). Compact wrap
         // (no blank) joins via list_hang so SemBr still applies.
-        let leading = line_text.len() - line_text.trim_start().len();
+        let leading = indent_len(line_text);
         if leading > 0 {
             flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
             list_hang = Some(leading);
@@ -833,7 +834,7 @@ fn parse_line_based(input: &str) -> Vec<SpannedRegion> {
                 ByteSpan::new(line.start, line.start + leading),
             ));
             if line_text.len() > leading {
-                current_prose.push_str(line_text[leading..].trim());
+                current_prose.push_str(trim_line_text(&line_text[leading..]));
                 prose_span = Some(ByteSpan::new(line.start + leading, line.end));
             }
             i += 1;
@@ -1587,7 +1588,7 @@ fn list_item_definition_indent(lines: &[Line<'_>], i: usize, hang: usize) -> Opt
     if rst_list_marker_len(next).is_some() {
         return None;
     }
-    let next_indent = next.len() - next.trim_start().len();
+    let next_indent = indent_len(next);
     (next_indent > hang).then_some(next_indent)
 }
 
@@ -1597,7 +1598,7 @@ fn next_nonblank_indent(lines: &[Line<'_>], i: usize) -> Option<usize> {
         if line.text.trim().is_empty() {
             continue;
         }
-        return Some(line.text.len() - line.text.trim_start().len());
+        return Some(indent_len(line.text));
     }
     None
 }
@@ -1613,10 +1614,7 @@ fn is_definition_term(lines: &[Line<'_>], i: usize) -> bool {
     if next.trim().is_empty() {
         return false;
     }
-    let line = lines[i].text;
-    let indent = line.len() - line.trim_start().len();
-    let next_indent = next.len() - next.trim_start().len();
-    next_indent > indent
+    indent_len(next) > indent_len(lines[i].text)
 }
 
 /// Last line of a simple table starting at `start`.

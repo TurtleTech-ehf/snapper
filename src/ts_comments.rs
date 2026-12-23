@@ -19,6 +19,7 @@ use tree_sitter::Parser;
 
 use crate::code_block::strip_line_comment;
 use crate::config::CodeLang;
+use crate::parser::span::trim_line_text;
 use crate::sentence::SentenceSplitter;
 
 /// Resolve a fence language name to a grammar. Names follow the strings
@@ -114,7 +115,7 @@ fn rewrite_one(
     splitter: &dyn SentenceSplitter,
 ) -> Option<String> {
     let (_, marker, prose) = strip_line_comment(text, marker)?;
-    let prose = prose.trim();
+    let prose = trim_line_text(prose);
     if prose.is_empty() {
         return None;
     }

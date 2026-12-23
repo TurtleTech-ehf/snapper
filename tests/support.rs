@@ -16,7 +16,7 @@ fn config(format: Format) -> FormatConfig {
 /// Both hold with the production settings and for the planner alone, so a
 /// rewrite that only the render check holds back fails too.
 #[track_caller]
-fn assert_format(format: Format, input: &str, want: &str) {
+pub fn assert_format(format: Format, input: &str, want: &str) {
     for config in [config(format).without_safety_backstops(), config(format)] {
         let out = format_text(input, &config).unwrap();
         assert_eq!(out, want, "input:\n{input}");

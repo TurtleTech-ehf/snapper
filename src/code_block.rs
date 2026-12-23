@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use crate::config::CodeLang;
 use crate::parser::check_pragma;
-use crate::parser::span::Line;
+use crate::parser::span::{Line, is_break_space, trim_line_text};
 use crate::sentence::SentenceSplitter;
 
 /// Wall-clock budget for the external formatter, in seconds.
@@ -110,7 +110,7 @@ fn reflow_comments(body: &str, cfg: &CodeLang, splitter: &dyn SentenceSplitter) 
         if let Some(ref marker) = cfg.line_comment
             && let Some((indent, marker, rest)) = strip_line_comment(line.text, marker)
         {
-            let prose = rest.trim();
+            let prose = trim_line_text(rest);
             if prose.is_empty() {
                 out.push_str(slice);
                 i += 1;
@@ -261,7 +261,7 @@ fn rewrite_trailing(
 ) -> Option<String> {
     let (code, comment) = line.split_at(at);
     let (_, found, rest) = strip_line_comment(comment, marker)?;
-    let prose = rest.trim();
+    let prose = trim_line_text(rest);
     if prose.is_empty() {
         return None;
     }
@@ -453,9 +453,9 @@ fn reflow_block_comment(
     };
     let mut rows: Vec<&str> = Vec::with_capacity(segments.len());
     for (n, segment) in segments.iter().enumerate() {
-        let mut row = segment.trim();
+        let mut row = trim_line_text(segment);
         if n > 0 && gutter.is_some() {
-            row = without_star(row).unwrap_or(row).trim();
+            row = trim_line_text(without_star(row).unwrap_or(row));
         }
         // A marker line holds a row only when text shares it.
         if !row.is_empty() || (n > 0 && at + n < last) {
@@ -568,7 +568,10 @@ fn code_tokens<'a>(body: &'a str, cfg: &CodeLang) -> Vec<CodeToken<'a>> {
             tokens.push(CodeToken::Line(&body[line.start..line.end]));
             continue;
         };
-        let mut words: Vec<&str> = text.split_whitespace().collect();
+        let mut words: Vec<&str> = text
+            .split(is_break_space)
+            .filter(|word| !word.is_empty())
+            .collect();
         // An empty comment line separates two paragraphs, so it neither
         // continues a run nor lets one continue across it.
         if let Some(CodeToken::Comment {

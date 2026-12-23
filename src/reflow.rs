@@ -4,9 +4,10 @@ use std::collections::HashMap;
 use crate::config::CodeLang;
 use crate::format::Format;
 use crate::parser::markdown::{continuation_prefix, footnote_hang};
+use crate::parser::span::is_break_space;
 use crate::parser::{Region, RegionOrigin, SpannedRegion};
-use crate::sentence::SentenceSplitter;
 use crate::sentence::unicode::atomic_inline_spans_in_format;
+use crate::sentence::{SentenceSplitter, keep_wide_spaces};
 
 /// Configuration for the reflow engine.
 pub struct ReflowConfig<'a> {
@@ -411,6 +412,7 @@ fn reflow_prose(
     // on the previous sentence. Width 0 never calls skip-cut.
     glue_column0_hazard_sentences(&mut sentences, config.format, hang);
     glue_inline_block_openers(&mut sentences, text, config.format);
+    let sentences = keep_wide_spaces(text, sentences);
     let nsent = sentences.len();
     for (i, sentence) in sentences.iter().enumerate() {
         // A space at the end of a sentence becomes a line ending. The next
@@ -478,7 +480,7 @@ fn reflow_prose(
             Some(Region::Structure(s))
                 if s.trim_start().starts_with('%') && text.ends_with([' ', '\t'])
         );
-        if restore_tex_space && !output.ends_with(char::is_whitespace) {
+        if restore_tex_space && !output.ends_with(is_break_space) {
             let trail: String = text
                 .chars()
                 .rev()
@@ -587,12 +589,23 @@ fn newlines_as_spaces(text: &str, format: Format) -> Option<String> {
     (!same).then_some(flat)
 }
 
-/// Whitespace words with links, images, inline code, autolinks, math, and
-/// Org `[[...]]` kept whole (internal spaces do not split). Adjacent
-/// non-space text glues to a token so `foo[a](b)bar` is one word.
+/// Words with links, images, inline code, autolinks, math, and Org
+/// `[[...]]` kept whole (internal spaces do not split). Adjacent non-space
+/// text glues to a token so `foo[a](b)bar` is one word. A no-break space is
+/// text too. Between two blanks it stays with a word next to it, because a
+/// line with nothing else on it reads as a blank line.
 fn split_atomic_words(text: &str, format: Format) -> Vec<&str> {
     let spans = atomic_inline_spans_in_format(text, Some(format));
-    let mut words = Vec::new();
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let wordless = |(from, to): (usize, usize)| text[from..to].trim().is_empty();
+    let mut add = |word: (usize, usize)| match words.last_mut() {
+        Some(last)
+            if wordless(*last) || (wordless(word) && !text[last.1..word.0].contains('\n')) =>
+        {
+            last.1 = word.1;
+        }
+        _ => words.push(word),
+    };
     let mut buf_start: Option<usize> = None;
     let mut buf_end = 0usize;
     let mut pos = 0usize;
@@ -621,9 +634,9 @@ fn split_atomic_words(text: &str, format: Format) -> Vec<&str> {
         if pos < rest_end {
             let gap = &text[pos..rest_end];
             for (i, ch) in gap.char_indices() {
-                if ch.is_whitespace() {
+                if is_break_space(ch) {
                     if let Some(start) = buf_start.take() {
-                        words.push(&text[start..buf_end]);
+                        add((start, buf_end));
                     }
                 } else {
                     let abs = pos + i;
@@ -637,9 +650,9 @@ fn split_atomic_words(text: &str, format: Format) -> Vec<&str> {
         pos = rest_end;
     }
     if let Some(start) = buf_start {
-        words.push(&text[start..buf_end]);
+        add((start, buf_end));
     }
-    words
+    words.iter().map(|&(from, to)| &text[from..to]).collect()
 }
 
 fn is_ordered_list_marker(word: &str) -> bool {
