@@ -1,6 +1,6 @@
 [package]
 name = "snapper-fmt"
-version = "0.13.5"
+version = "0.13.6"
 edition = "2024"
 autotests = false
 rust-version = "1.88"

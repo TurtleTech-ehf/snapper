@@ -2,6 +2,42 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.13.6 - 2026-12-23
+
+Some documents come out differently than with v0.13.5, because older versions changed their meaning or left them alone:
+
+- **Markdown lists and quotes.** A sentence stays in its item or quote at any depth, also behind a nested list or a code block. It used to move to the margin and leave the item. A sentence that runs over several quoted lines is joined, and a later paragraph of an item keeps the indentation it has (`6889b4ec`).
+- **LaTeX comments.** A `%` at the end of a line is read the way TeX reads it. `One word %` with `next` on the following line gives `One word next`; it gave `One wordnext`. Paragraphs with a comment behind the text are formatted instead of left alone with a warning (`8c270234`, `35aa56f8`).
+- **No-break and wide spaces.** U+00A0, U+202F, U+3000 and the other wide spaces are text: they stay, and no line is broken at them. Two sentences with only such a space between them stay on one line (`ef6b7a12`).
+- **Sentences that would open a block.** A sentence that begins with `|`, `$$`, `[^1]:`, `<!--` or the like stays behind the sentence in front of it, and the rest of its paragraph is formatted (`6e0f64a0`).
+- **Block comments in code.** A comment stays as written when code follows its closing marker, when it never closes, and when each of its lines already holds one sentence (`9facb3a5`).
+
+### Changed
+
+- `snapper-gen-docs` is no longer installed. From a checkout, `cargo run --example gen-docs` writes the command-line reference (`f5cd585d`).
+- An `ignore` entry that is not a valid glob is an error when the configuration is loaded. It matched nothing before, so `--in-place` rewrote the files it was meant to protect (`2a617196`).
+
+### Fixed
+
+- Markdown keeps a table that starts right below a line of text, code that follows a number below a kept line, a heading with a line that starts with `:`, and a tag below a quote or an item (`a15dc6f6`, `8ee0082d`, `5b2187d1`, `4b98c407`).
+- `~5 GB` at the start of a line is text, not a definition (`e8cd5a3b`).
+- A sentence ends at a full stop before an escaped `\*` or `\_` (`3740695a`), and the blank before a `*`, `_`, `~` or backtick that stands alone is kept (`e4c99612`).
+- Code behind the closing marker of a block comment is no longer lost (`9facb3a5`).
+- The render check compares code that was read as text, and takes only the configured marker for a comment (`15d7b183`, `62d318b3`).
+- A path rule follows a symlink before it leaves it with `..` (`8a486dec`), and a glob with many stars is matched in one pass (`a162f25b`).
+- A code formatter that runs past its time limit is stopped, and its output pipe no longer holds snapper up (`878827fc`).
+- `sembr.js` keeps text that the page changes or adds to after its sentences were split (`b616b1b6`, `9cf95adb`).
+
+### Performance
+
+- A long paragraph is split without recursion, which took time with the square of its length and could overflow the stack (`0d464cfb`).
+- A paragraph with very many code spans, links or emphasised words is split in linear time (`731b14d8`).
+- When the render check refuses a file, the refused sentences are looked for by halves and no longer one by one (`14b5cb1d`).
+
+### Security
+
+- `SECURITY.md` says how to report a vulnerability (`d81343b6`).
+
 ## v0.13.5 - 2026-12-21
 
 ### Fixed

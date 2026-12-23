@@ -179,7 +179,7 @@ That guide covers desktop and editor MCP client configs.
 :END:
 #+begin_src yaml
 - repo: https://github.com/TurtleTech-ehf/snapper
-  rev: v0.13.5
+  rev: v0.13.6
   hooks:
     - id: snapper
 #+end_src
