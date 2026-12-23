@@ -32,7 +32,10 @@ fn join_regions(regions: &[Region]) -> String {
                 out.push_str(text);
             }
             Region::Code {
-                header, body, footer, ..
+                header,
+                body,
+                footer,
+                ..
             } => {
                 out.push_str(header);
                 out.push_str(body);

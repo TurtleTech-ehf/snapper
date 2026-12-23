@@ -9,21 +9,31 @@
 //! Math and code are never reflowed as prose:
 //! - `CodeBlock` → [`Region::Code`]
 //! - `Para`/`Plain` that are **only** display/inline math → structure
-//! - Mixed paragraphs: split into prose runs and structure islands for
-//!   `Math` / inline `Code` so periods inside math cannot end a sentence.
+//! - Mixed paragraphs: prose runs, plus a structure island for each link,
+//!   image, citation, raw inline, inline code span and inline math, so a
+//!   later reflow cannot cut them.
+//!
+//! The text of the regions is pandoc's Markdown. What that text does not
+//! carry is documented on [`crate::parser::pandoc`].
 //!
 //! Structure truth is the node kind, not source regex after a successful parse.
 
-use pandoc_ast::{Block, Cell, Inline, MathType, Pandoc, Row, TableBody, TableFoot, TableHead};
+use pandoc_ast::{Inline, MathType, Pandoc};
 
 use crate::parser::Region;
 
-/// Map a pandoc document to snapper regions for reflow.
+/// Map a pandoc document to snapper regions.
+///
+/// The text of the regions is pandoc's Markdown: a link is
+/// `[label](target)`, an image is `![alt](target)`, and a footnote is
+/// `[^1]` with the definition at the end of the document. Marks stay on
+/// the words they belong to. What this Markdown does not carry is
+/// documented on [`crate::parser::pandoc`].
 ///
 /// | Pandoc node | Snapper treatment |
 /// |-------------|-------------------|
 /// | `Para` / `Plain` of ordinary text | [`Region::Prose`] (reflow) |
-/// | `Para` / `Plain` with `Math` / inline `Code` | split: prose runs + structure islands |
+/// | `Para` / `Plain` with a link, image, citation, raw inline, code or math | structure island, not split by reflow |
 /// | display-math-only `Para` | [`Region::Structure`] |
 /// | `Header` | [`Region::Structure`] |
 /// | `CodeBlock` | [`Region::Code`] (fenced from Attr) |
@@ -31,25 +41,7 @@ use crate::parser::Region;
 /// | `BulletList` / `OrderedList` | marker structure + item blocks |
 /// | `BlockQuote` | `>` markers + nested blocks |
 pub fn regions_from_pandoc(doc: &Pandoc) -> Vec<Region> {
-    let mut regions = Vec::new();
-    for (i, block) in doc.blocks.iter().enumerate() {
-        if i > 0 {
-            push_block_separator(&mut regions);
-        }
-        extract_block(block, &mut regions);
-    }
-    regions
-}
-
-/// Blank line between top-level blocks (pandoc does not emit blank nodes).
-fn push_block_separator(regions: &mut Vec<Region>) {
-    if regions.is_empty() {
-        return;
-    }
-    if matches!(regions.last(), Some(Region::BlankLines(_))) {
-        return;
-    }
-    regions.push(Region::BlankLines("\n".to_string()));
+    super::render::regions(doc)
 }
 
 /// Deserialize pandoc JSON AST, then [`regions_from_pandoc`].
@@ -57,260 +49,6 @@ pub fn regions_from_pandoc_json(json: &str) -> Result<Vec<Region>, String> {
     let doc: Pandoc = serde_json::from_str(json)
         .map_err(|e| format!("failed to deserialize pandoc AST JSON: {e}"))?;
     Ok(regions_from_pandoc(&doc))
-}
-
-fn extract_block(block: &Block, regions: &mut Vec<Region>) {
-    match block {
-        Block::Para(inlines) | Block::Plain(inlines) => {
-            extract_para_inlines(inlines, regions);
-        }
-        Block::Header(_level, _attr, inlines) => {
-            // Header is non-prose because pandoc classified it as Header — not
-            // because we rebuilt an ATX source line. Title text (incl. "1. …")
-            // must not enter Prose or snapper would sentence-split it.
-            let text = extract_inlines(inlines);
-            let title = text.trim();
-            if !title.is_empty() {
-                regions.push(Region::Structure(format!("{title}\n")));
-            }
-        }
-        Block::CodeBlock(attr, code) => {
-            // Pandoc's CodeBlock is authoritative (fenced, minted, lstlisting, …).
-            // Emit a coherent Region::Code: lang from Attr; minimal fence framing
-            // for reflow output (not source-glyph fidelity, not a native re-parse).
-            let lang = code_lang_from_attr(attr);
-            let body = if code.ends_with('\n') {
-                code.clone()
-            } else if code.is_empty() {
-                String::new()
-            } else {
-                format!("{code}\n")
-            };
-            let (header, footer) = code_fence_frame(lang.as_deref());
-            regions.push(Region::Code {
-                lang,
-                header,
-                body,
-                footer,
-            });
-        }
-        Block::RawBlock(_, raw) => {
-            let s = if raw.ends_with('\n') {
-                raw.clone()
-            } else {
-                format!("{raw}\n")
-            };
-            regions.push(Region::Structure(s));
-        }
-        Block::BlockQuote(blocks) => {
-            for (i, b) in blocks.iter().enumerate() {
-                if i > 0 {
-                    push_block_separator(regions);
-                }
-                extract_quoted_block(b, regions);
-            }
-        }
-        Block::BulletList(items) => {
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    // single newline between items (not a full blank)
-                    ensure_trailing_newline(regions);
-                }
-                extract_list_item("- ", item, regions);
-            }
-        }
-        Block::OrderedList(_, items) => {
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    ensure_trailing_newline(regions);
-                }
-                let marker = format!("{}. ", i + 1);
-                extract_list_item(&marker, item, regions);
-            }
-        }
-        Block::DefinitionList(defs) => {
-            for (term, definitions) in defs {
-                let term_text = extract_inlines(term);
-                if !term_text.trim().is_empty() {
-                    regions.push(Region::Structure(format!("{}\n", term_text.trim())));
-                }
-                for def in definitions {
-                    for b in def {
-                        extract_block(b, regions);
-                    }
-                }
-            }
-        }
-        Block::Table(_attr, _caption, _cols, head, bodies, foot) => {
-            let rendered = render_table_structure(head, bodies, foot);
-            if !rendered.is_empty() {
-                regions.push(Region::Structure(rendered));
-            }
-        }
-        Block::HorizontalRule => {
-            regions.push(Region::Structure("---\n".to_string()));
-        }
-        Block::Div(_, blocks) => {
-            for b in blocks {
-                extract_block(b, regions);
-            }
-        }
-        Block::Figure(_, _, blocks) => {
-            for b in blocks {
-                extract_block(b, regions);
-            }
-        }
-        Block::Null => {}
-        Block::LineBlock(lines) => {
-            for line in lines {
-                let text = extract_inlines(line);
-                regions.push(Region::Structure(format!("{text}\n")));
-            }
-        }
-    }
-}
-
-/// Pandoc `Attr` is `(id, classes, keyvals)`; first class is usually the language.
-fn code_lang_from_attr(attr: &pandoc_ast::Attr) -> Option<String> {
-    let (_id, classes, _kvs) = attr;
-    // Prefer first non-empty class; pandoc also stores language= on keyvals for lstlisting.
-    if let Some(c) = classes.first().cloned().filter(|c| !c.is_empty()) {
-        return Some(c);
-    }
-    for (k, v) in _kvs {
-        if k.eq_ignore_ascii_case("language") && !v.is_empty() {
-            return Some(v.clone());
-        }
-    }
-    None
-}
-
-/// Minimal fence framing so reflow emits a coherent code unit (header/body/footer).
-fn code_fence_frame(lang: Option<&str>) -> (String, String) {
-    let header = match lang {
-        Some(l) if !l.is_empty() => format!("```{l}\n"),
-        _ => "```\n".to_string(),
-    };
-    (header, "```\n".to_string())
-}
-
-fn ensure_trailing_newline(regions: &mut Vec<Region>) {
-    match regions.last() {
-        Some(Region::Structure(s) | Region::Prose(s) | Region::BlankLines(s))
-            if s.ends_with('\n') => {}
-        Some(Region::Code { footer, .. }) if footer.ends_with('\n') => {}
-        Some(_) => regions.push(Region::Structure("\n".to_string())),
-        None => {}
-    }
-}
-
-fn extract_quoted_block(block: &Block, regions: &mut Vec<Region>) {
-    match block {
-        Block::Para(inlines) | Block::Plain(inlines) => {
-            regions.push(Region::Structure("> ".to_string()));
-            extract_para_inlines(inlines, regions);
-            ensure_trailing_newline(regions);
-        }
-        other => {
-            regions.push(Region::Structure("> ".to_string()));
-            extract_block(other, regions);
-        }
-    }
-}
-
-fn extract_list_item(marker: &str, item: &[Block], regions: &mut Vec<Region>) {
-    regions.push(Region::Structure(marker.to_string()));
-    for (i, block) in item.iter().enumerate() {
-        if i == 0 {
-            match block {
-                Block::Para(inlines) | Block::Plain(inlines) => {
-                    extract_para_inlines(inlines, regions);
-                    ensure_trailing_newline(regions);
-                }
-                other => extract_block(other, regions),
-            }
-        } else {
-            push_block_separator(regions);
-            extract_block(block, regions);
-        }
-    }
-}
-
-/// Pipe-table structure from pandoc table AST (cells only; non-prose).
-fn render_table_structure(head: &TableHead, bodies: &[TableBody], foot: &TableFoot) -> String {
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    let (_hattr, head_rows) = head;
-    for row in head_rows {
-        rows.push(row_cells(row));
-    }
-    let head_count = head_rows.len();
-    for body in bodies {
-        let (_battr, _rhc, intermediate, body_rows) = body;
-        for row in intermediate {
-            rows.push(row_cells(row));
-        }
-        for row in body_rows {
-            rows.push(row_cells(row));
-        }
-    }
-    let (_fattr, foot_rows) = foot;
-    for row in foot_rows {
-        rows.push(row_cells(row));
-    }
-    if rows.is_empty() {
-        return String::new();
-    }
-    let ncols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
-    if ncols == 0 {
-        return String::new();
-    }
-    for r in &mut rows {
-        while r.len() < ncols {
-            r.push(String::new());
-        }
-    }
-    // Separator after header rows (or after first row if no header).
-    let sep_after = if head_count > 0 { head_count - 1 } else { 0 };
-    let mut out = String::new();
-    for (i, row) in rows.iter().enumerate() {
-        out.push_str("| ");
-        out.push_str(
-            &row.iter()
-                .map(|c| c.replace('|', "\\|"))
-                .collect::<Vec<_>>()
-                .join(" | "),
-        );
-        out.push_str(" |\n");
-        if i == sep_after {
-            out.push('|');
-            for _ in 0..ncols {
-                out.push_str(" --- |");
-            }
-            out.push('\n');
-        }
-    }
-    out
-}
-
-fn row_cells(row: &Row) -> Vec<String> {
-    let (_attr, cells) = row;
-    cells.iter().map(cell_text).collect()
-}
-
-fn cell_text(cell: &Cell) -> String {
-    let (_attr, _align, _rs, _cs, blocks) = cell;
-    let mut parts = Vec::new();
-    for b in blocks {
-        match b {
-            Block::Plain(inlines) | Block::Para(inlines) => {
-                parts.push(extract_inlines(inlines));
-            }
-            Block::CodeBlock(_, code) => parts.push(code.clone()),
-            Block::RawBlock(_, raw) => parts.push(raw.clone()),
-            _ => {}
-        }
-    }
-    parts.join(" ").trim().to_string()
 }
 
 /// True when the para is only math (and ignorable space/breaks) — display or
@@ -341,153 +79,6 @@ pub(super) fn format_math(ty: &MathType, body: &str) -> String {
             }
         }
         MathType::InlineMath => format!("${body}$"),
-    }
-}
-
-fn flush_prose_buf(prose: &mut String, regions: &mut Vec<Region>, trim_trailing: bool) {
-    // Drop all-whitespace buffers. When flushing mid-paragraph before a math
-    // island, keep a trailing space so "word $math$" does not become "word$math$".
-    if prose.chars().all(|c| c.is_whitespace()) {
-        prose.clear();
-        return;
-    }
-    let s = if trim_trailing {
-        prose.trim_end()
-    } else {
-        prose.as_str()
-    };
-    if !s.is_empty() {
-        regions.push(Region::Prose(s.to_string()));
-    }
-    prose.clear();
-}
-
-/// Split a pandoc paragraph into reflowable prose runs and non-prose islands
-/// (`Math`, inline `Code`) so periods inside math/code never end a sentence.
-fn extract_para_inlines(inlines: &[Inline], regions: &mut Vec<Region>) {
-    if inlines.is_empty() {
-        return;
-    }
-
-    if is_math_only_para(inlines) {
-        let mut out = String::new();
-        for inline in inlines {
-            if let Inline::Math(ty, body) = inline {
-                out.push_str(&format_math(ty, body));
-            }
-        }
-        if !out.is_empty() {
-            if !out.ends_with('\n') {
-                out.push('\n');
-            }
-            regions.push(Region::Structure(out));
-        }
-        return;
-    }
-
-    let mut prose = String::new();
-    walk_para_inlines(inlines, regions, &mut prose);
-    flush_prose_buf(&mut prose, regions, true);
-}
-
-/// Recursively walk inlines: `Math` / `Code` → structure islands; text → prose.
-fn walk_para_inlines(inlines: &[Inline], regions: &mut Vec<Region>, prose: &mut String) {
-    for inline in inlines {
-        match inline {
-            Inline::Math(ty, body) => {
-                // trim_trailing: sentence splitter also trims; put spaces on the
-                // structure island so "word $math$ word" survives reflow.
-                let need_lead = !prose.is_empty() && !prose.ends_with('\n');
-                flush_prose_buf(prose, regions, true);
-                let mut s = String::new();
-                if matches!(ty, MathType::DisplayMath) {
-                    if need_lead {
-                        // display math on its own lines
-                    }
-                    s.push_str(&format_math(ty, body));
-                    if !s.ends_with('\n') {
-                        s.push('\n');
-                    }
-                } else {
-                    if need_lead {
-                        s.push(' ');
-                    }
-                    s.push_str(&format_math(ty, body));
-                    s.push(' ');
-                }
-                regions.push(Region::Structure(s));
-            }
-            Inline::Code(_, code) => {
-                let need_lead = !prose.is_empty() && !prose.ends_with('\n');
-                flush_prose_buf(prose, regions, true);
-                let mut s = String::new();
-                if need_lead {
-                    s.push(' ');
-                }
-                s.push('`');
-                s.push_str(code);
-                s.push_str("` ");
-                regions.push(Region::Structure(s));
-            }
-            Inline::Str(s) => prose.push_str(s),
-            Inline::Space => prose.push(' '),
-            Inline::SoftBreak => prose.push(' '),
-            Inline::LineBreak => prose.push('\n'),
-            Inline::Emph(children)
-            | Inline::Strong(children)
-            | Inline::Underline(children)
-            | Inline::Strikeout(children)
-            | Inline::Superscript(children)
-            | Inline::Subscript(children)
-            | Inline::SmallCaps(children)
-            | Inline::Quoted(_, children)
-            | Inline::Span(_, children)
-            | Inline::Cite(_, children)
-            | Inline::Link(_, children, _)
-            | Inline::Image(_, children, _) => {
-                walk_para_inlines(children, regions, prose);
-            }
-            Inline::RawInline(_, raw) => prose.push_str(raw),
-            Inline::Note(_) => {}
-        }
-    }
-}
-
-/// Flatten inlines for non-prose contexts (headers, list terms) — not reflowed.
-fn extract_inlines(inlines: &[Inline]) -> String {
-    let mut result = String::new();
-    flatten_inlines(inlines, &mut result);
-    result
-}
-
-fn flatten_inlines(inlines: &[Inline], out: &mut String) {
-    for inline in inlines {
-        match inline {
-            Inline::Str(s) => out.push_str(s),
-            Inline::Space => out.push(' '),
-            Inline::SoftBreak => out.push(' '),
-            Inline::LineBreak => out.push('\n'),
-            Inline::Code(_, code) => {
-                out.push('`');
-                out.push_str(code);
-                out.push('`');
-            }
-            Inline::Math(ty, body) => out.push_str(&format_math(ty, body)),
-            Inline::Emph(c)
-            | Inline::Strong(c)
-            | Inline::Underline(c)
-            | Inline::Strikeout(c)
-            | Inline::Superscript(c)
-            | Inline::Subscript(c)
-            | Inline::SmallCaps(c)
-            | Inline::Quoted(_, c)
-            | Inline::Span(_, c)
-            | Inline::Cite(_, c)
-            | Inline::Link(_, c, _)
-            | Inline::Image(_, c, _) => flatten_inlines(c, out),
-            Inline::RawInline(_, raw) => out.push_str(raw),
-            Inline::Note(_) => {}
-        }
     }
 }
 
