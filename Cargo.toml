@@ -122,7 +122,7 @@ sha2 = { version = "0.10", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
 
 # MCP server
-rmcp = { version = "1.2", features = ["server", "transport-io", "macros"], optional = true }
+rmcp = { version = "3.9", default-features = false, features = ["server", "transport-io", "macros"], optional = true }
 schemars = { version = "1.0", features = ["derive"], optional = true }
 
 # Grammars for code-block comment discovery
