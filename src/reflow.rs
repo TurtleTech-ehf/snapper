@@ -643,15 +643,9 @@ fn split_atomic_words(text: &str, format: Format) -> Vec<&str> {
 }
 
 fn is_ordered_list_marker(word: &str) -> bool {
-    let bytes = word.as_bytes();
-    if bytes.len() < 2 {
+    let Some((b'.' | b')', digits)) = word.as_bytes().split_last() else {
         return false;
-    }
-    let delim = *bytes.last().unwrap();
-    if delim != b'.' && delim != b')' {
-        return false;
-    }
-    let digits = &bytes[..bytes.len() - 1];
+    };
     // Markdown-only caller. CommonMark 0.31.2 sec 5.2: 1–9 arabic digits.
     (1..=9).contains(&digits.len()) && digits.iter().all(|b| b.is_ascii_digit())
 }

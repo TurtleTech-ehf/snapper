@@ -5,6 +5,7 @@ use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap,
 };
+use crate::pattern::literal;
 use crate::sentence::unicode::{
     catchfile_leftover_cs_name, fancyvrb_leftover_cs_name, fancyvrb_shortverb_leftover_cs_name,
     fvextra_buffer_leftover_cs_name, latex_verb_span_end_with, leftover_keyval_cs_name,
@@ -181,12 +182,12 @@ fn is_float_env(name: &str) -> bool {
 /// argument after the env. minted.sty `minted*` is the starred twin (same
 /// FV@Scan / minted body; GitHub #273).
 static MINTED_LANG_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\\begin\{minted\*?\}\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}").unwrap());
+    LazyLock::new(|| literal(r"\\begin\{minted\*?\}\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}"));
 
 /// `\begin{lstlisting}[language=LANG, ...]` / `\begin{lstlisting*}[...]`.
 /// listings.sty `\lstnewenvironment{lstlisting}` defines both names.
 static LSTLISTING_LANG_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\\begin\{lstlisting\*?\}\s*\[[^\]]*language\s*=\s*([A-Za-z0-9_+.\-]+)").unwrap()
+    literal(r"\\begin\{lstlisting\*?\}\s*\[[^\]]*language\s*=\s*([A-Za-z0-9_+.\-]+)")
 });
 
 /// Built-in source-code environments whose body is `Region::Code`.
@@ -552,10 +553,9 @@ fn display_math_is_single_line(s: &str, delim: DisplayMathDelim) -> bool {
 /// optional `[short title]` (tree-sitter `_section_part` brack_group then
 /// curly_group). KOMA `\addsec`/`\addchap`/`\addpart` share that shape.
 static SECTION_CMD_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    literal(
         r"^(\s*\\(?:part|chapter|section|subsection|subsubsection|paragraph|subparagraph|addsec|addchap|addpart)\*?(?:\[[^\]]*\])?\{)([^}]*)(\}.*)$",
     )
-    .unwrap()
 });
 
 #[derive(Debug, Default, Clone)]
@@ -2003,11 +2003,13 @@ impl<'a> ParseState<'a> {
         self.code_lang = if env_name == "minted" || env_name == "minted*" {
             MINTED_LANG_RE
                 .captures(header_src)
-                .map(|c| c.get(1).unwrap().as_str().to_string())
+                .and_then(|c| c.get(1))
+                .map(|lang| lang.as_str().to_string())
         } else if env_name == "lstlisting" || env_name == "lstlisting*" {
             LSTLISTING_LANG_RE
                 .captures(header_src)
-                .map(|c| c.get(1).unwrap().as_str().to_string())
+                .and_then(|c| c.get(1))
+                .map(|lang| lang.as_str().to_string())
         } else {
             None
         };
@@ -2127,11 +2129,10 @@ impl<'a> ParseState<'a> {
     }
 
     fn consume_non_prose_line(&mut self, line: Line<'_>) {
-        let name = self
-            .in_non_prose_env
-            .as_deref()
-            .expect("consume_non_prose_line only when inside")
-            .to_string();
+        let Some(name) = self.in_non_prose_env.clone() else {
+            self.consume_body_line(line);
+            return;
+        };
         let mut i = 0;
         while let Some(hit) = find_env_at(line.text, i, &self.parser.extra_verbatim_commands) {
             if hit.name != name {
@@ -2178,11 +2179,10 @@ impl<'a> ParseState<'a> {
             self.consume_caption_line(line);
             return;
         }
-        let name = self
-            .in_float_env
-            .as_deref()
-            .expect("consume_float_line only when inside")
-            .to_string();
+        let Some(name) = self.in_float_env.clone() else {
+            self.consume_body_line(line);
+            return;
+        };
         let extra = &self.parser.extra_verbatim_commands;
 
         if line.text.trim().is_empty() {
@@ -2200,15 +2200,10 @@ impl<'a> ParseState<'a> {
 
         let mut i = 0;
         while i < line.text.len() {
-            let env = find_env_at(line.text, i, extra);
             let cap = find_caption_at(line.text, i, extra);
-            let env_first = match (env.as_ref(), cap) {
-                (Some(hit), Some(c)) => hit.start <= c,
-                (Some(_), None) => true,
-                _ => false,
-            };
-            if env_first {
-                let hit = env.expect("env_first implies find_env_at");
+            let env = find_env_at(line.text, i, extra)
+                .filter(|hit| cap.is_none_or(|cap| hit.start <= cap));
+            if let Some(hit) = env {
                 if hit.start > i {
                     self.push_structure(ByteSpan::new(line.start + i, line.start + hit.start));
                 }
@@ -2458,11 +2453,10 @@ impl<'a> ParseState<'a> {
     }
 
     fn consume_code_env_line(&mut self, line: Line<'_>) {
-        let name = self
-            .in_code_env
-            .as_deref()
-            .expect("consume_code_env_line only when inside")
-            .to_string();
+        let Some(name) = self.in_code_env.clone() else {
+            self.consume_body_line(line);
+            return;
+        };
         let mut i = 0;
         while let Some(hit) = find_raw_env_at(line.text, i) {
             if hit.name != name {
@@ -2499,18 +2493,13 @@ impl<'a> ParseState<'a> {
     fn consume_code_span(&mut self, code: &str, line: Line<'_>) -> bool {
         let mut i = 0;
         while i < code.len() {
-            let env = find_env_at(code, i, &self.parser.extra_verbatim_commands);
             let iffalse = find_iffalse_at(code, i, &self.parser.extra_verbatim_commands);
             // tree-sitter `block_comment`: take the earlier of `\iffalse` and
             // `\begin`/`\end`. Env-first leaked `\iffalse ... \fi \end{document}`
             // (and `\iffalse ... \fi \begin{equation}`) as Prose.
-            let env_first = match (env.as_ref(), iffalse) {
-                (Some(hit), Some(open)) => hit.start <= open,
-                (Some(_), None) => true,
-                _ => false,
-            };
-            if env_first {
-                let hit = env.expect("env_first implies find_env_at");
+            let env = find_env_at(code, i, &self.parser.extra_verbatim_commands)
+                .filter(|hit| iffalse.is_none_or(|open| hit.start <= open));
+            if let Some(hit) = env {
                 // `n\begin{n}` is one token. A newline in front of `\begin`
                 // makes a line start the source did not have. A space in
                 // front stays a space (`inducing \begin{equation}`).

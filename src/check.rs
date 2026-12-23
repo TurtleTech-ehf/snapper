@@ -209,19 +209,10 @@ fn has_clause_boundary_hint(line: &str) -> bool {
     if line.contains('\u{2014}') || line.contains("--") {
         return true;
     }
-    let mut i = 0;
-    while i < line.len() {
-        let c = line[i..].chars().next().unwrap();
-        let len = c.len_utf8();
-        if matches!(c, ',' | ';' | ':' | '.' | '!' | '?') {
-            let rest = &line[i + len..];
-            if rest.starts_with(|n: char| n.is_whitespace()) {
-                return true;
-            }
-        }
-        i += len;
-    }
-    false
+    line.char_indices().any(|(at, mark)| {
+        matches!(mark, ',' | ';' | ':' | '.' | '!' | '?')
+            && line[at + 1..].starts_with(char::is_whitespace)
+    })
 }
 
 #[cfg(test)]

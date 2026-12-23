@@ -62,6 +62,7 @@ pub mod mcp;
 pub mod oracle;
 pub mod output;
 pub mod parser;
+mod pattern;
 pub mod reflow;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sdiff;

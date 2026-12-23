@@ -5,17 +5,17 @@ use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, Region, RegionOrigin, SpannedRegion,
     flush_prose_spanned, iter_lines, join_prose_gap_string, push_prose_line,
 };
+use crate::pattern::literal;
 
 static HEADLINE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(\*+\s+(?:TODO\s+|DONE\s+|NEXT\s+|WAIT\s+)?)(.*)$").unwrap());
+    LazyLock::new(|| literal(r"^(\*+\s+(?:TODO\s+|DONE\s+|NEXT\s+|WAIT\s+)?)(.*)$"));
 
 /// Org unordered/ordered marker plus a trailing space, tab, or EOL.
 /// Emacs 30.2 `org-item-re` is bullet then `[ \t]+` or `$` (GitHub #320).
 /// org-syntax 4.2.6 / orgize: `*` is a bullet only when indent > 0;
 /// column-0 `*` is a headline (`HEADLINE_RE` is matched first).
-static LIST_ITEM_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\s*(?:[-+]|\d+[.)])(?:[ \t]|$)|[ \t]+\*(?:[ \t]|$))(.*)$").unwrap()
-});
+static LIST_ITEM_RE: LazyLock<Regex> =
+    LazyLock::new(|| literal(r"^(\s*(?:[-+]|\d+[.)])(?:[ \t]|$)|[ \t]+\*(?:[ \t]|$))(.*)$"));
 
 /// org-syntax item: `tag :: description`.
 ///
@@ -69,8 +69,7 @@ pub(crate) fn org_item_tag_hang_width(s: &str) -> Option<usize> {
 /// org-element-export-snippet-parser prefix: `@@BACKEND:VALUE@@`.
 /// Backend is `[-A-Za-z0-9]+`. Value runs to the next `@@` (may contain
 /// a single `@`; GitHub #354).
-static EXPORT_SNIPPET_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^@@[-A-Za-z0-9]+:.*?@@").unwrap());
+static EXPORT_SNIPPET_RE: LazyLock<Regex> = LazyLock::new(|| literal(r"^@@[-A-Za-z0-9]+:.*?@@"));
 
 /// True when the trimmed line is exactly one export snippet.
 pub(crate) fn org_export_snippet_line(line: &str) -> bool {
@@ -90,7 +89,7 @@ pub(crate) fn org_export_snippet_starts(line: &str) -> bool {
 /// org-footnote.el `org-footnote-definition-re`: `^\[fn:([-_[:word:]]+)\]`.
 /// Trailing spaces after `]` stay in the marker so reflow hangs the body.
 static FOOTNOTE_DEFINITION_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\[fn:[-_\w]+\][ \t]*").unwrap());
+    LazyLock::new(|| literal(r"^\[fn:[-_\w]+\][ \t]*"));
 
 /// Byte length of a column-0 org footnote-definition opener on `line`.
 /// Includes spaces after `]`. `None` when the line is not a definition
@@ -1385,7 +1384,7 @@ impl FormatParser for OrgParser {
             // stays on that line; the description after ` :: ` hangs.
             if let Some(caps) = LIST_ITEM_RE.captures(line_text) {
                 flush_prose_spanned(&mut current_prose, &mut prose_span, &mut regions);
-                let marker = caps.get(1).unwrap().as_str();
+                let marker = &caps[1];
                 // An item ends at a line indented <= its bullet. The text
                 // column (`1. ` is three) is the hang, not that test, so a
                 // two-space line stays in a column-0 item.
@@ -1418,11 +1417,9 @@ impl FormatParser for OrgParser {
                     list_stack.pop();
                     returned_to_outer = true;
                 }
+                list_item_indent = list_stack.last().map(|col| col + 1);
                 if list_stack.is_empty() {
-                    list_item_indent = None;
                     list_saw_blank = false;
-                } else {
-                    list_item_indent = Some(list_stack.last().copied().unwrap() + 1);
                 }
             }
             if let Some(indent) = list_item_indent {

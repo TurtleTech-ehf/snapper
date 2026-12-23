@@ -5,11 +5,12 @@ use std::sync::{Arc, LazyLock};
 /// Matches segments ending with sentence punctuation followed by closing quotes/parens,
 /// where the punctuation is not a true sentence boundary (e.g., `"wow!" and`, `(emphasis!) loudly`).
 static QUOTED_PUNCT_END_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r##"[.!?]["')\]}”’»›]+\s*$"##).expect("valid quoted-punct regex"));
+    LazyLock::new(|| literal(r##"[.!?]["')\]}”’»›]+\s*$"##));
 
 use crate::abbreviations;
 use crate::format::Format;
 use crate::parser::span::strip_closer_escape;
+use crate::pattern::literal;
 use crate::sentence::SentenceSplitter;
 
 const ORG_ITALIC_PATTERN: &str = r"/[^/\s\n](?:[^/\n]*[^/\s\n])?/";
@@ -30,7 +31,7 @@ static MARKDOWN_INLINE_TOKEN_RE: LazyLock<Regex> =
 static ASCIIDOC_INLINE_TOKEN_RE: LazyLock<Regex> =
     LazyLock::new(|| build_inline_token_regex(Some(Format::AsciiDoc)));
 static TYPST_INLINE_TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    literal(
         [
             // Typst math, including display `$ x $` (spaces inside the dollars).
             r"\$[^$\n]+\$",
@@ -45,7 +46,6 @@ static TYPST_INLINE_TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| {
         .join("|")
         .as_str(),
     )
-    .expect("valid typst inline token regex")
 });
 
 fn build_inline_token_regex(format: Option<Format>) -> Regex {
@@ -147,7 +147,7 @@ fn build_inline_token_regex(format: Option<Format>) -> Regex {
         );
         patterns.insert(1, r"https?://[^\s\[\n]+\[[^\]\n]*\]");
     }
-    Regex::new(
+    literal(
         &patterns
             .into_iter()
             .filter_map(|pattern| match pattern {
@@ -164,7 +164,6 @@ fn build_inline_token_regex(format: Option<Format>) -> Regex {
             .collect::<Vec<_>>()
             .join("|"),
     )
-    .expect("valid inline token regex")
 }
 
 fn inline_token_regex(format: Option<Format>) -> &'static Regex {
@@ -183,8 +182,8 @@ fn inline_token_regex(format: Option<Format>) -> &'static Regex {
 pub struct UnicodeSentenceSplitter {
     /// None preserves mixed-syntax behavior for existing direct splitter users.
     format: Option<Format>,
-    /// Compiled regex for extra user-provided abbreviations, if any.
-    extra_pattern: Option<Regex>,
+    /// Abbreviations from the user's settings.
+    extra_abbreviations: Vec<String>,
     /// Compiled abbreviation pattern for the selected language.
     lang_abbrev_pattern: Regex,
     /// Compiled multi-abbreviation pattern for the selected language.
@@ -219,24 +218,15 @@ impl UnicodeSentenceSplitter {
                 .filter(|j| !abbrevs.contains(j)),
         );
         let pattern = format!(r#"(?:^|[\s"'`(\[])(?:{})$"#, alts.join("|"));
-        let lang_abbrev_pattern = Regex::new(&pattern).expect("valid abbreviation regex");
+        let lang_abbrev_pattern = literal(&pattern);
 
         let multi_alts: Vec<String> = multi.iter().map(|a| regex::escape(a)).collect();
         let multi_pattern = format!(r"(?:^|\s)(?:{})$", multi_alts.join("|"));
-        let lang_multi_pattern =
-            Regex::new(&multi_pattern).expect("valid multi-abbreviation regex");
-
-        let extra_pattern = if extras.is_empty() {
-            None
-        } else {
-            let alts: Vec<String> = extras.iter().map(|a| regex::escape(a)).collect();
-            let pattern = format!(r"(?:^|\s)(?:{})$", alts.join("|"));
-            Some(Regex::new(&pattern).expect("valid extra abbreviation regex"))
-        };
+        let lang_multi_pattern = literal(&multi_pattern);
 
         Self {
             format: None,
-            extra_pattern,
+            extra_abbreviations: extras.to_vec(),
             lang_abbrev_pattern,
             lang_multi_pattern,
             extra_verbatim_commands: Vec::new(),
@@ -277,7 +267,7 @@ impl UnicodeSentenceSplitter {
             self.lowercase_starts,
             &self.lang_abbrev_pattern,
             &self.lang_multi_pattern,
-            self.extra_pattern.as_ref(),
+            &self.extra_abbreviations,
             self.format,
         )
     }
@@ -459,7 +449,9 @@ fn protect_escaped_terminators(text: &str, placeholders: &mut Vec<String>) -> St
             i += n;
             continue;
         }
-        let ch = text[i..].chars().next().expect("i is in range");
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -536,7 +528,9 @@ fn protect_latex_verbatim(
             i = end;
             continue;
         }
-        let ch = text[i..].chars().next().expect("i is in range");
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -2670,7 +2664,9 @@ fn protect_rst_substitution_refs(text: &str, placeholders: &mut Vec<String>) -> 
             i = end;
             continue;
         }
-        let ch = text[i..].chars().next().expect("i is in range");
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -2743,7 +2739,9 @@ fn protect_org_inline_src_and_call(text: &str, placeholders: &mut Vec<String>) -
             i = end;
             continue;
         }
-        let ch = text[i..].chars().next().expect("i is in range");
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -2818,11 +2816,10 @@ fn org_scan_lists_same_line(text: &str, open_at: usize, open: u8, close: u8) -> 
 /// subscript opener here, so `foo-src_python` is an object. Word
 /// characters (`asrc_`, `1src_`) are not.
 fn org_inline_object_start(text: &str, at: usize) -> bool {
-    if at == 0 {
-        return true;
-    }
     let mut prevs = text[..at].chars().rev();
-    let prev = prevs.next().expect("at > 0");
+    let Some(prev) = prevs.next() else {
+        return true;
+    };
     if prev.is_alphanumeric() {
         return false;
     }
@@ -2947,11 +2944,10 @@ fn org_brace_script_span_end(text: &str, at: usize) -> Option<usize> {
 /// Emacs `\\S-` predecessor: one non-whitespace character. Reject `\` so
 /// `\_` is not a subscript opener. BOL / after newline is not `\\S-`.
 fn org_brace_script_predecessor_ok(text: &str, at: usize) -> bool {
-    if at == 0 {
-        return false;
-    }
-    let prev = text[..at].chars().next_back().expect("at > 0");
-    !prev.is_whitespace() && prev != '\\'
+    text[..at]
+        .chars()
+        .next_back()
+        .is_some_and(|prev| !prev.is_whitespace() && prev != '\\')
 }
 
 /// Org `=`/`~`, Markdown backtick spans, CommonMark `*`/`**`, and GFM `~~`,
@@ -3012,7 +3008,9 @@ fn protect_paired_spans(text: &str, placeholders: &mut Vec<String>) -> String {
             i = end;
             continue;
         }
-        let ch = text[i..].chars().next().expect("i is in range");
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -3031,7 +3029,9 @@ fn protect_typst_inline(text: &str, placeholders: &mut Vec<String>) -> String {
             i = end;
             continue;
         }
-        let ch = text[i..].chars().next().expect("i is in range");
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -3351,7 +3351,9 @@ pub(crate) fn atomic_inline_spans_in_format(
                 continue;
             }
         }
-        let ch = text[i..].chars().next().expect("i is in range");
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
         i += ch.len_utf8();
     }
     let token_regex = inline_token_regex(format);
@@ -3505,7 +3507,7 @@ impl UnicodeSentenceSplitter {
             raw_segments,
             &self.lang_abbrev_pattern,
             &self.lang_multi_pattern,
-            self.extra_pattern.as_ref(),
+            &self.extra_abbreviations,
         );
         let merged = merge_quoted_punct_splits(merged);
         merge_splits_inside_delimiters(merged, tail)
@@ -3895,9 +3897,7 @@ where
 }
 
 fn push_lowercase_proper_noun_splits(out: &mut Vec<String>, seg: &str) {
-    static START: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"[.!?]\s+[a-z]+[A-Z]").expect("valid lowercase-proper-noun sentence regex")
-    });
+    static START: LazyLock<Regex> = LazyLock::new(|| literal(r"[.!?]\s+[a-z]+[A-Z]"));
     // The last piece keeps its trailing blanks, so the abbreviation merge
     // still sees the UAX space before `~` / `$`.
     let mut from = 0usize;
@@ -3958,20 +3958,15 @@ fn merge_abbreviation_splits(
     segments: &[&str],
     abbrev_re: &Regex,
     multi_re: &Regex,
-    extra: Option<&Regex>,
+    extra: &[String],
 ) -> Vec<String> {
     let mut result: Vec<String> = Vec::with_capacity(segments.len());
 
     for &segment in segments {
-        let should_merge = if let Some(prev) = result.last() {
-            is_abbreviation_ending(prev, abbrev_re, multi_re, extra)
-                || continues_journal_abbreviation_run(prev, segment)
-        } else {
-            false
-        };
-
-        if should_merge {
-            let prev = result.last_mut().unwrap();
+        if let Some(prev) = result.last_mut()
+            && (is_abbreviation_ending(prev, abbrev_re, multi_re, extra)
+                || continues_journal_abbreviation_run(prev, segment))
+        {
             push_segment_preserving_space(prev, segment);
         } else {
             result.push(segment.to_string());
@@ -4083,7 +4078,7 @@ fn split_after_markup_sentence_end(
     lowercase: bool,
     abbrev_re: &Regex,
     multi_re: &Regex,
-    extra: Option<&Regex>,
+    extra: &[String],
     format: Option<Format>,
 ) -> Vec<String> {
     let mut out = Vec::new();
@@ -4109,7 +4104,7 @@ fn take_markup_terminal_sentence<'a>(
     lowercase: bool,
     abbrev_re: &Regex,
     multi_re: &Regex,
-    extra: Option<&Regex>,
+    extra: &[String],
     format: Option<Format>,
 ) -> Option<(&'a str, &'a str)> {
     // Terminal `.!?` immediately before `**` / `*` / `_` / backticks /
@@ -4128,16 +4123,14 @@ fn take_markup_terminal_sentence<'a>(
     // false-split. An abbreviation before the closer
     // (`**e.g.** foo`, `[Example Inc.](url) now`) stays one sentence.
     static CAP: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        literal(
             r#"([.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\)|\\[*_`~"'])+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?])\s+([A-Z]|["'][A-Z]|`)"#,
         )
-        .expect("valid markup-terminal sentence regex")
     });
     static CAP_LOWER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        literal(
             r#"([.!?](?:\*{1,3}|_{1,3}|`+|~{1,2}|[/=+]|\]\([^)]*\)|\\[*_`~"'])+|:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:`[^`\n]+`[.!?]|`[^`\n]+`:[A-Za-z][A-Za-z0-9_-]*(?::[A-Za-z][A-Za-z0-9_-]*)*:[.!?])\s+([A-Za-z]|["'][A-Za-z]|`)"#,
         )
-        .expect("valid markup-terminal lowercase sentence regex")
     });
     let re = if lowercase { &*CAP_LOWER } else { &*CAP };
     let mut code = CodeSpans::new(seg);
@@ -4284,7 +4277,7 @@ fn markup_head_is_abbreviation(
     head: &str,
     abbrev_re: &Regex,
     multi_re: &Regex,
-    extra: Option<&Regex>,
+    extra: &[String],
 ) -> bool {
     let core = strip_trailing_markup_for_abbrev(head);
     if !core.ends_with('.') {
@@ -4336,21 +4329,12 @@ fn merge_quoted_punct_splits(segments: Vec<String>) -> Vec<String> {
     let mut result: Vec<String> = Vec::with_capacity(segments.len());
 
     for segment in segments {
-        let should_merge = if let Some(prev) = result.last() {
+        if let Some(prev) = result.last_mut()
             // Previous segment ends with punctuation + closing quote/paren
-            QUOTED_PUNCT_END_RE.is_match(prev.trim_end())
-                // Next segment starts with lowercase (continuation, not new sentence)
-                && segment
-                    .trim_start()
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_lowercase())
-        } else {
-            false
-        };
-
-        if should_merge {
-            let prev = result.last_mut().unwrap();
+            && QUOTED_PUNCT_END_RE.is_match(prev.trim_end())
+            // Next segment starts with lowercase (continuation, not new sentence)
+            && segment.trim_start().starts_with(char::is_lowercase)
+        {
             push_segment_preserving_space(prev, &segment);
         } else {
             result.push(segment);
@@ -5842,23 +5826,16 @@ pub fn newlines_respect_delimiter_spans(formatted: &str) -> bool {
 /// A title such as `Dr.` or `Fig.` opening the next piece is not a journal
 /// word, so `We used Python. Fig. 3 shows` still splits.
 fn continues_journal_abbreviation_run(prev: &str, next: &str) -> bool {
-    static PREV_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?:^|[\s(\[])\p{Lu}\p{Ll}{0,11}\.$").expect("valid journal-run tail regex")
-    });
+    static PREV_RE: LazyLock<Regex> =
+        LazyLock::new(|| literal(r"(?:^|[\s(\[])\p{Lu}\p{Ll}{0,11}\.$"));
     static NEXT_RE: LazyLock<Regex> = LazyLock::new(|| {
         let alts = abbreviations::JOURNAL_ABBREVIATIONS.join("|");
-        Regex::new(&format!(r"^(?:{alts})\.(?:\s|$|[,;:)\]])"))
-            .expect("valid journal-run head regex")
+        literal(&format!(r"^(?:{alts})\.(?:\s|$|[,;:)\]])"))
     });
     PREV_RE.is_match(prev.trim_end()) && NEXT_RE.is_match(next.trim_start())
 }
 
-fn is_abbreviation_ending(
-    s: &str,
-    abbrev_re: &Regex,
-    multi_re: &Regex,
-    extra: Option<&Regex>,
-) -> bool {
+fn is_abbreviation_ending(s: &str, abbrev_re: &Regex, multi_re: &Regex, extra: &[String]) -> bool {
     let trimmed = s.trim_end();
     if !trimmed.ends_with('.') {
         return false;
@@ -5873,13 +5850,13 @@ fn is_abbreviation_ending(
         return true;
     }
 
-    if let Some(re) = extra
-        && re.is_match(before_dot)
-    {
-        return true;
-    }
+    extra.iter().any(|word| ends_in_word(before_dot, word))
+}
 
-    false
+/// Does `text` end in `word`, with a blank or nothing in front of it?
+fn ends_in_word(text: &str, word: &str) -> bool {
+    text.strip_suffix(word)
+        .is_some_and(|head| head.chars().next_back().is_none_or(char::is_whitespace))
 }
 
 #[cfg(test)]

@@ -10,45 +10,43 @@ use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap,
 };
+use crate::pattern::literal;
 
 /// CommonMark 0.31.2 §4.2 ATX heading: 0–3 spaces, then 1–6 `#`, then
 /// space/tab or EOL. Four spaces is indented code (ex. 80), not a heading.
-static HEADING_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^ {0,3}#{1,6}(?:[ \t]|$)").unwrap());
+static HEADING_RE: LazyLock<Regex> = LazyLock::new(|| literal(r"^ {0,3}#{1,6}(?:[ \t]|$)"));
 
 /// Capture the language token immediately after a fence marker.
 /// `lang` is `[A-Za-z0-9_+.-]+`; anything past it (info string) is ignored.
 static FENCED_LANG_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(?:`{3,}|~{3,})\s*([A-Za-z0-9_+.\-]+)").unwrap());
+    LazyLock::new(|| literal(r"^(?:`{3,}|~{3,})\s*([A-Za-z0-9_+.\-]+)"));
 
 /// CommonMark 0.31.2 §5.2 list marker: a bullet, or 1–9 ASCII digits with
 /// `.` or `)`. Pandoc example lists use `(@)` and `(@label)` the same way.
 static LIST_MARKER_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(?:[-*+]|[0-9]{1,9}[.)]|\(@[A-Za-z0-9]*\))").unwrap());
+    LazyLock::new(|| literal(r"^(?:[-*+]|[0-9]{1,9}[.)]|\(@[A-Za-z0-9]*\))"));
 
 /// Match a markdown table row: line whose trimmed form starts and ends with `|`.
 /// Also matches separator rows like `|---|---|`.
 /// GFM 4.10 makes leading/trailing pipes optional; those rows are
 /// classified by [`Blocks::table_end`] when a delimiter row is present.
-static TABLE_ROW_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[ \t]*\|.*\|[ \t]*$").unwrap());
+static TABLE_ROW_RE: LazyLock<Regex> = LazyLock::new(|| literal(r"^[ \t]*\|.*\|[ \t]*$"));
 
 /// CommonMark setext underline: one or more `=` (level 1) or `-` (level 2),
 /// optional leading indent up to three spaces, optional trailing blanks.
-static SETEXT_UNDERLINE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^ {0,3}(?:=+|-+)[ \t]*$").unwrap());
+static SETEXT_UNDERLINE_RE: LazyLock<Regex> = LazyLock::new(|| literal(r"^ {0,3}(?:=+|-+)[ \t]*$"));
 
 /// Type 1 open: `<pre` / `<script` / `<style` / `<textarea` then space, tab, `>`, or EOL.
 static HTML_TYPE1_OPEN_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^<(?:pre|script|style|textarea)(?:[ \t>]|$)").unwrap());
+    LazyLock::new(|| literal(r"(?i)^<(?:pre|script|style|textarea)(?:[ \t>]|$)"));
 
 /// Type 1 close: any of the type-1 end tags; need not match the opener.
 static HTML_TYPE1_CLOSE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)</(?:pre|script|style|textarea)>").unwrap());
+    LazyLock::new(|| literal(r"(?i)</(?:pre|script|style|textarea)>"));
 
 /// Type 7: a complete open or closing tag, then only whitespace.
 static HTML_TYPE7_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    literal(
         r#"(?x)^
         (?:
           </[A-Za-z][A-Za-z0-9-]* \s*>
@@ -61,7 +59,6 @@ static HTML_TYPE7_RE: LazyLock<Regex> = LazyLock::new(|| {
         )
         \s*$"#,
     )
-    .unwrap()
 });
 
 /// CommonMark type-6 block tags (case-insensitive).

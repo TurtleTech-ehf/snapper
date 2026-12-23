@@ -179,7 +179,9 @@ pub fn md_unescape_ascii_punct(word: &str) -> String {
             out.push(bytes[i + 1] as char);
             i += 2;
         } else {
-            let ch = word[i..].chars().next().expect("i is in range");
+            let Some(ch) = word[i..].chars().next() else {
+                break;
+            };
             out.push(ch);
             i += ch.len_utf8();
         }

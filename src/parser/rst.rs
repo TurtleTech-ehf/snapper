@@ -5,21 +5,21 @@ use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, Region, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap, push_prose_line,
 };
+use crate::pattern::literal;
 
 /// Match `.. code-block:: LANG` or `.. sourcecode:: LANG` (or `.. code:: LANG`).
 static CODE_DIRECTIVE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*\.\.\s+(?:code-block|sourcecode|code)::\s*([A-Za-z0-9_+.\-]+)?\s*$").unwrap()
+    literal(r"^\s*\.\.\s+(?:code-block|sourcecode|code)::\s*([A-Za-z0-9_+.\-]+)?\s*$")
 });
 
 /// Docutils `Body.grid_table_top_pat`: top/bottom of a full table.
-static GRID_TABLE_TOP_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\+-[-+]+-\+ *$").unwrap());
+static GRID_TABLE_TOP_RE: LazyLock<Regex> = LazyLock::new(|| literal(r"^\+-[-+]+-\+ *$"));
 
 /// Docutils `explicit.constructs` footnote then citation (before comment).
 /// Footnote label: `[0-9]+` / `#` / `#simplename` / `*`. Citation: `simplename`.
 /// `Inliner.simplename` ASCII: alphanumerics with internal `-._+:`.
 static FOOTNOTE_CITATION_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
+    literal(concat!(
         r"^\.\. +\[(?:",
         r"[0-9]+",
         r"|#(?:[A-Za-z0-9]+(?:[-._+:][A-Za-z0-9]+)*)?",
@@ -27,21 +27,19 @@ static FOOTNOTE_CITATION_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
         r"|[A-Za-z0-9]+(?:[-._+:][A-Za-z0-9]+)*",
         r")\](?: +|$)",
     ))
-    .unwrap()
 });
 
 /// Docutils `Body.patterns['option_marker']`: short `-a`/`+v`, long
 /// `--long`/`/V`, optional arg (`--input=file`, `-b file`, `<file>`),
 /// comma groups, then two-or-more spaces or end of line.
 static OPTION_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
+    literal(concat!(
         r"^((-|\+)[a-zA-Z0-9]( ?([a-zA-Z][a-zA-Z0-9_-]*|<[^<>]+>))?",
         r"|(--|/)[a-zA-Z0-9][a-zA-Z0-9_-]*([ =]([a-zA-Z][a-zA-Z0-9_-]*|<[^<>]+>))?)",
         r"(, ((-|\+)[a-zA-Z0-9]( ?([a-zA-Z][a-zA-Z0-9_-]*|<[^<>]+>))?",
         r"|(--|/)[a-zA-Z0-9][a-zA-Z0-9_-]*([ =]([a-zA-Z][a-zA-Z0-9_-]*|<[^<>]+>))?))*",
         r"(  +| ?$)",
     ))
-    .unwrap()
 });
 
 pub struct RstParser;
