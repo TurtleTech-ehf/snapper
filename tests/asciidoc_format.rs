@@ -253,5 +253,10 @@ fn blanks_in_front_of_a_hard_break_stay() {
 #[test]
 fn a_wide_space_is_text() {
     assert_adoc_unchanged("One.\u{3000}Two.\n");
-    assert_adoc_unchanged("\u{3000}\u{3000}One two\nthree four\n");
+    // The ideographic spaces are text, so they stay in front of the words
+    // when the two lines of the paragraph are joined.
+    assert_adoc(
+        "\u{3000}\u{3000}One two\nthree four\n",
+        "\u{3000}\u{3000}One two three four\n",
+    );
 }

@@ -224,7 +224,12 @@ fn a_line_end_next_to_cjk_text_is_not_a_blank() {
 #[test]
 fn a_wide_space_is_text() {
     assert_typst_unchanged("だろうか？\u{3000}何のために！\u{3000}私は、\n");
-    assert_typst_unchanged("One sentence.\u{a0} Another one.\n");
+    // A no-break space stays on the sentence it belongs to. The blank behind
+    // it is an ordinary space, so the next sentence starts on the next line.
+    assert_typst(
+        "One sentence.\u{a0} Another one.\n",
+        "One sentence.\u{a0}\nAnother one.\n",
+    );
     assert_typst_unchanged("\u{3000}\u{3000}Text one.\n+ \u{3000}item\n");
 }
 

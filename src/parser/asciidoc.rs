@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use crate::parser::plaintext::{has_edge_blank, sentence_ends_in_wide_blank};
+use crate::parser::plaintext::space_only;
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap,
@@ -497,7 +497,7 @@ impl FormatParser for AsciiDocParser {
                     let body = &text[marker..];
                     // `* +` breaks the line behind the marker.
                     let broken = hard_break_at(text).is_some_and(|at| at < marker);
-                    if has_edge_blank(body) || broken {
+                    if space_only(body) || broken {
                         out.keep(line);
                         // Text below an empty item belongs to the item.
                         out.hang = body.trim().is_empty();
@@ -607,8 +607,7 @@ fn keeps_line(text: &str) -> bool {
         || text.starts_with("\\if")
         || text.starts_with("\\endif::")
         || text.starts_with("\\include::")
-        || has_edge_blank(text)
-        || sentence_ends_in_wide_blank(text)
+        || space_only(text)
 }
 
 /// The first line of a paragraph lets a line below it open a block once the

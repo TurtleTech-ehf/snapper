@@ -13,7 +13,7 @@
 //! markup, and it joins two lines only where Typst reads their newline as a
 //! space.
 
-use crate::parser::plaintext::{has_edge_blank, sentence_ends_in_wide_blank};
+use crate::parser::plaintext::space_only;
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap, span::trim_line_text,
@@ -894,14 +894,6 @@ pub(crate) fn typst_line_opens_block(line: &str) -> bool {
 pub(crate) fn typst_protected_span_end(text: &str, start: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let first = *bytes.get(start)?;
-    // A no-break or wide space is a character of the text.
-    if !first.is_ascii()
-        && let Some(blank) = text.get(start..)?.chars().next()
-        && blank.is_whitespace()
-        && !is_newline(blank)
-    {
-        return Some(start + blank.len_utf8());
-    }
     let stop = |c| "!?.\u{3002}\u{ff01}\u{ff0e}\u{ff1f}\u{ff61}".contains(c);
     if text.get(start..)?.starts_with(stop) {
         return cjk_boundary_end(text, start);
@@ -1078,7 +1070,7 @@ impl LineMap {
     fn math_tail(&self, lines: &[Line<'_>], i: usize, base: usize) -> Option<Tail> {
         for (at, line) in lines.iter().enumerate().skip(i) {
             let owns = |(_, e): &(usize, Event)| matches!(e, Event::LineComment | Event::MathHash);
-            if at > i && has_edge_blank(line.text) {
+            if at > i && space_only(line.text) {
                 return None;
             }
             if self.end_mode(at) != Some(Mode::Math(base)) {
@@ -1295,7 +1287,7 @@ fn take_markup_line(
         let item = &line.text[marker..];
         // An item can open with a block of its own (`- = Title`, `- - a`).
         if item.is_empty()
-            || has_edge_blank(item)
+            || space_only(item)
             || typst_line_opens_block(item)
             || !crate::reflow::is_hanging_marker(marker_text)
             || tail == Tail::Close(marker)
@@ -1335,9 +1327,8 @@ fn keeps_whole_line(text: &str, body: &str, indent: usize, tail: Tail, out: &Bui
         || tail == Tail::Close(indent)
         // The hang below a tab would be made of spaces.
         || text[..indent].contains('\t')
-        || has_edge_blank(body)
+        || space_only(body)
         || text.contains(is_newline)
-        || sentence_ends_in_wide_blank(text)
         || body.starts_with("//")
         || body.starts_with("/*")
         || body.starts_with("#!")

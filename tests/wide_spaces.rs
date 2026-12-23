@@ -40,11 +40,20 @@ fn a_wide_space_stays_with_its_words() {
             "Bonjour\u{a0}! Ça va\u{202f}? Oui.\n",
             "Bonjour\u{a0}!\nÇa va\u{202f}?\nOui.\n",
         ),
-        ("一。\u{3000}二。 Three.\n", "一。\u{3000}二。\nThree.\n"),
         ("One\u{2003}a. Two.\n", "One\u{2003}a.\nTwo.\n"),
     ] {
         for format in FORMATS {
             assert_format(format, input, want);
+        }
+    }
+    // The ordinary space in front of "Three" is the break. Typst leaves the
+    // line whole: a break there meets CJK text, and Typst does not treat
+    // that break as the space. The ideographic space stays either way.
+    let cjk = "一。\u{3000}二。 Three.\n";
+    assert_format(Format::Typst, cjk, cjk);
+    for format in FORMATS {
+        if format != Format::Typst {
+            assert_format(format, cjk, "一。\u{3000}二。\nThree.\n");
         }
     }
 }

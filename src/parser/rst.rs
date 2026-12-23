@@ -1,4 +1,4 @@
-use crate::parser::plaintext::{has_edge_blank, sentence_ends_in_wide_blank};
+use crate::parser::plaintext::space_only;
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap, span::trim_line_text,
@@ -993,11 +993,10 @@ impl<'a> BlockParser<'a> {
                 || overlong
                 || !hangs
                 || (literal && at + 1 == end)
-                || has_edge_blank(text)
+                || space_only(text)
                 // How wide a tab is depends on where it stands, and the
                 // backslash takes one blank of it.
                 || text.contains("\\\t")
-                || sentence_ends_in_wide_blank(text)
                 || (at > i && stays_on_its_line(text));
             if kept {
                 if at > i && rst_docutils_bullet_interrupts_paragraph(text) {

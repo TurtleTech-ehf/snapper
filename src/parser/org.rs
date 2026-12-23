@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::parser::plaintext::{has_edge_blank, sentence_ends_in_wide_blank};
+use crate::parser::plaintext::space_only;
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap,
@@ -772,11 +772,9 @@ fn latex_end_name(line: &str) -> Option<&str> {
         .then_some(name)
 }
 
-/// The blanks at an edge or at a sentence end of `text` are more than layout,
-/// or there is no text at all.
+/// A line of only spaces, or an Org `\_` entity whose blanks belong to it.
 fn keeps_blanks(text: &str) -> bool {
-    has_edge_blank(text)
-        || sentence_ends_in_wide_blank(text)
+    space_only(text)
         // `\_ ` is an entity, and the blanks behind it are part of it.
         || text.trim_end_matches([' ', '\t']).ends_with("\\_")
 }

@@ -3,40 +3,10 @@ use crate::parser::{
     push_prose_line,
 };
 
-/// A wide space at the edge of a line is text, not layout. True for a line
-/// that has one, and for a line without any text.
-pub(crate) fn has_edge_blank(line: &str) -> bool {
-    let text = line.trim_matches([' ', '\t']);
-    text.is_empty() || text.len() != text.trim().len()
-}
-
-/// A sentence of `text` ends in front of a blank that is not a space or a
-/// tab: a no-break space, U+3000, or another wide space.
-///
-/// Those are characters of the text. The line break that ends a sentence
-/// takes the place of the blanks around it, so a line with such a sentence
-/// end has to stay as it is.
-pub(crate) fn sentence_ends_in_wide_blank(text: &str) -> bool {
-    if text.is_ascii() {
-        return false;
-    }
-    let mut ended = false;
-    for c in text.chars() {
-        match c {
-            '.' | '!' | '?' | '\u{2026}' | '\u{3002}' | '\u{ff01}' | '\u{ff0e}' | '\u{ff1f}'
-            | '\u{ff61}' => ended = true,
-            '"' | '\\' | '\'' | ')' | ']' | '}' | '*' | '_' | '`' | '~' | '/' | '=' | '+'
-            | '\u{bb}' | '\u{2019}' | '\u{201d}' | '\u{300d}' | '\u{300f}' | '\u{ff09}' | ' '
-            | '\t' => {}
-            _ if c.is_whitespace() => {
-                if ended {
-                    return true;
-                }
-            }
-            _ => ended = false,
-        }
-    }
-    false
+/// True when `text` has no word in it. A line of only wide spaces is text
+/// and stays as it was written; trimming it would drop those spaces.
+pub(crate) fn space_only(text: &str) -> bool {
+    text.chars().all(char::is_whitespace)
 }
 
 /// Trivial parser: everything is prose, blank lines are preserved.
