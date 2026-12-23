@@ -588,15 +588,17 @@ fn reflow_prose(
             _ => false,
         };
         // The splitter drops a trailing space. Put it back when the next
-        // bytes are a LaTeX comment on this line (`word %`). A following
-        // newline would make the space a line ending, and the next parse
-        // would drop it (`- Alpha. Beta `).
-        let restore_tex_space = matches!(
+        // bytes keep that space: a LaTeX comment on this line (`word %`),
+        // or a Markdown `\` break (`word \`). A following newline would
+        // make the space a line ending, and the next parse would drop it.
+        let restore_kept_space = matches!(
             regions.get(idx + 1),
             Some(Region::Structure(s))
-                if s.trim_start().starts_with('%') && text.ends_with([' ', '\t'])
+                if text.ends_with([' ', '\t'])
+                    && (s.trim_start().starts_with('%')
+                        || (config.format == Format::Markdown && markdown_backslash_break(s)))
         );
-        if restore_tex_space && !output.ends_with(is_break_space) {
+        if restore_kept_space && !output.ends_with(is_break_space) {
             let trail: String = text
                 .chars()
                 .rev()
@@ -2440,6 +2442,15 @@ fn is_latex_item_core(core: &str) -> bool {
         return true;
     }
     rest.starts_with('[') && rest.ends_with(']') && !rest[1..rest.len() - 1].contains(['[', ']'])
+}
+
+/// A Markdown hard break whose mark is one backslash.
+///
+/// Spaces in front of that mark are text. Two spaces that are themselves
+/// the break are a different structure and do not match here.
+fn markdown_backslash_break(s: &str) -> bool {
+    let body = s.strip_suffix('\n').unwrap_or(s);
+    body == "\\"
 }
 
 /// Markdown hard break that ends the file, with no `\n` or `\r\n` yet.
