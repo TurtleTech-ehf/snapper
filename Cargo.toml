@@ -57,11 +57,7 @@ required-features = ["cli"]
 [features]
 default = ["cli", "neural", "lsp", "watch", "pandoc", "treesitter", "mcp"]
 cli = ["dep:clap", "dep:rayon", "dep:ec4rs", "dep:glob"]
-neural = [
-    "dep:nnsplit",
-    "nnsplit?/model-loader",
-    "dep:tract-onnx",
-]
+neural = ["dep:tract-onnx", "dep:sha2", "dep:minreq"]
 # Browser neural mode. Same tract runtime as `neural`, without the
 # filesystem model downloader (wasm32 has nowhere to cache it).
 wasm-neural = ["dep:tract-onnx"]
@@ -111,7 +107,6 @@ ec4rs = { version = "1", optional = true }
 glob = { version = "0.3", optional = true }
 
 # Feature-gated
-nnsplit = { version = "0.5", default-features = false, optional = true }
 tract-onnx = { version = "0.15.8", optional = true }
 tower-lsp = { version = "0.20", optional = true }
 tower = { version = "0.4.13", optional = true }
@@ -141,6 +136,8 @@ tree-sitter-html = { version = "0.23", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tempfile = "3"
+# Downloads the neural models.
+minreq = { version = "3", features = ["https-rustls"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "=1.1.4", features = ["fs"] }

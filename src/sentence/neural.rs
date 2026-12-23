@@ -1,6 +1,6 @@
 use std::ops::Range;
 use std::sync::Arc;
-#[cfg(any(feature = "wasm-neural", not(target_arch = "wasm32")))]
+#[cfg(feature = "wasm-neural")]
 use std::sync::Mutex;
 
 use serde::Deserialize;
@@ -9,12 +9,6 @@ use tract_onnx::prelude::*;
 use super::unicode::{UnicodeSentenceSplitter, restore_inline_tokens};
 use super::{SentenceSplitter, keep_wide_spaces};
 use crate::format::Format;
-
-/// nnsplit downloads models to `~/.cache/nnsplit/` on first use; concurrent
-/// loads race the download and can observe a partially written model
-/// ("model proto does not contain a graph"). Serialize loads process-wide.
-#[cfg(all(feature = "neural", not(target_arch = "wasm32")))]
-static MODEL_LOAD_LOCK: Mutex<()> = Mutex::new(());
 
 type TractModel = TypedSimplePlan<TypedModel>;
 
@@ -274,16 +268,219 @@ fn type_model(model: InferenceModel, length_divisor: usize) -> TractResult<Tract
         .into_runnable()
 }
 
-/// Bytes of the model for `language`, from the cache or the network.
+/// The models nnsplit published: read from the cache, or downloaded once.
 #[cfg(all(feature = "neural", not(target_arch = "wasm32")))]
-fn model_bytes(language: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    use std::io::Read;
+mod published {
+    use std::io::{Read, Write};
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
 
-    let _guard = MODEL_LOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (mut file, _) = nnsplit::model_loader::get_resource(language, "model.onnx")?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    Ok(bytes)
+    use sha2::{Digest, Sha256};
+
+    /// The commit that the tag 0.5.9 of nnsplit names. A tag can be moved.
+    const BASE_URL: &str = "https://raw.githubusercontent.com/bminixhofer/nnsplit/12d648ff9d48224c42b9e62400b934f042f77160/models";
+
+    /// Language and SHA-256 of `<language>/model.onnx` below [`BASE_URL`].
+    const MODELS: [(&str, &str); 9] = [
+        (
+            "de",
+            "7343badf2b14e295af702c766aba9c35e20254773ab0246ddcec71a63c8f2cfc",
+        ),
+        (
+            "en",
+            "af3b2f98a5964501e270d6ef34caec17da6b112fe24a20d0d09b155de822d73e",
+        ),
+        (
+            "fr",
+            "39ee404f120d9a6f4bf9886b33297d7e4e86f94fb7722432f8ce901b387293d2",
+        ),
+        (
+            "no",
+            "0261e2ca8fe0ca6853703745522274437f4eaf5e17613097fa37289aa962cb05",
+        ),
+        (
+            "ru",
+            "5765682e886caf63c17ac31be11a9adf201fc66bc1cecd74e8f1fc520eafc3c9",
+        ),
+        (
+            "sv",
+            "afeb926d4fed098745dce22d3424f5fdf59480e0a442018bc74ca65b3507fd6a",
+        ),
+        (
+            "tr",
+            "3c1f73f513f77fb71bc19020f8a023ee82c041ca77cbe759fd9b2b26317ecf31",
+        ),
+        (
+            "uk",
+            "95d12bee9eb215b5da07e76d0c2903d9dee20219b21f94e3159d0d78278fa068",
+        ),
+        (
+            "zh",
+            "6cfdf98b039e38e84f7efea279b87666de12b3928576a1b331a0c8260eb34894",
+        ),
+    ];
+
+    /// The models have about 4 MB.
+    pub(super) const MAX_BYTES: u64 = 8 * 1024 * 1024;
+    /// Seconds for the whole download. 4 MB arrive in this time at 0.3 Mbit/s.
+    const TIMEOUT: u64 = 120;
+
+    /// Threads that need the same model wait for one download. Other
+    /// processes are not held up: each stores a complete file.
+    static DOWNLOAD: Mutex<()> = Mutex::new(());
+
+    /// A file on the network whose content is known beforehand.
+    pub(super) struct Source<'a> {
+        pub(super) url: String,
+        pub(super) sha256: &'a str,
+        /// In seconds.
+        pub(super) timeout: u64,
+    }
+
+    /// Bytes of the model for `language`.
+    pub(super) fn model_bytes(language: &str) -> Result<Vec<u8>, String> {
+        model_bytes_from(BASE_URL, cache_dir().as_deref(), language)
+    }
+
+    pub(super) fn model_bytes_from(
+        base_url: &str,
+        cache: Option<&Path>,
+        language: &str,
+    ) -> Result<Vec<u8>, String> {
+        let Some((_, sha256)) = MODELS.iter().find(|(name, _)| *name == language) else {
+            let known: Vec<&str> = MODELS.iter().map(|(name, _)| *name).collect();
+            return Err(format!(
+                "there is no neural model for the language {language:?}, only for {}",
+                known.join(", ")
+            ));
+        };
+        let source = Source {
+            url: format!("{base_url}/{language}/model.onnx"),
+            sha256,
+            timeout: TIMEOUT,
+        };
+        let cached = cache.map(|dir| dir.join(language).join("model.onnx"));
+        let _guard = DOWNLOAD.lock().unwrap_or_else(|e| e.into_inner());
+        load(&source, cached.as_deref()).map_err(|e| {
+            format!(
+                "cannot download the neural model {}: {e}. No text was formatted. \
+                 Leave out --neural to split with the built-in rules, \
+                 or name a model file with --model-path",
+                source.url
+            )
+        })
+    }
+
+    /// The directory nnsplit used, so that a model is not downloaded again.
+    fn cache_dir() -> Option<PathBuf> {
+        let absolute = |path: PathBuf| path.is_absolute().then_some(path);
+        let variable = |name| std::env::var_os(name).map(PathBuf::from).and_then(absolute);
+        let home = || std::env::home_dir().and_then(absolute);
+        if cfg!(target_os = "windows") {
+            let local = variable("LOCALAPPDATA").or_else(|| Some(home()?.join("AppData/Local")))?;
+            Some(local.join("nnsplit").join("cache"))
+        } else if cfg!(target_os = "macos") {
+            Some(home()?.join("Library/Caches/nnsplit"))
+        } else {
+            let cache = variable("XDG_CACHE_HOME").or_else(|| Some(home()?.join(".cache")))?;
+            Some(cache.join("nnsplit"))
+        }
+    }
+
+    /// Read `source` from the file `cached`, or download it and keep it there.
+    ///
+    /// A cached file with other content is replaced: it is what an interrupted
+    /// download of an earlier version left.
+    pub(super) fn load(source: &Source, cached: Option<&Path>) -> Result<Vec<u8>, String> {
+        if let Some(bytes) = cached.and_then(|path| std::fs::read(path).ok())
+            && sha256(&bytes) == source.sha256
+        {
+            return Ok(bytes);
+        }
+        let bytes = download(source)?;
+        if let Some(path) = cached
+            && let Err(e) = store(path, &bytes)
+        {
+            // On Windows a file that another process reads cannot be replaced.
+            let kept = std::fs::read(path).is_ok_and(|other| other == bytes);
+            if !kept {
+                eprintln!(
+                    "note: cannot keep the neural model in {}: {e}. \
+                     It is used now and downloaded again next time",
+                    path.display()
+                );
+            }
+        }
+        Ok(bytes)
+    }
+
+    fn download(source: &Source) -> Result<Vec<u8>, String> {
+        let response = minreq::get(&source.url)
+            .with_timeout(source.timeout)
+            // The files are where the address says. A redirect could also lead
+            // from https to http.
+            .with_follow_redirects(false)
+            .send_lazy()
+            .map_err(|e| e.to_string())?;
+        if response.status_code != 200 {
+            return Err(format!(
+                "the server answered {} {}",
+                response.status_code, response.reason_phrase
+            ));
+        }
+        let mut bytes = Vec::new();
+        response
+            .take(MAX_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(format!("the file is larger than {MAX_BYTES} bytes"));
+        }
+        let found = sha256(&bytes);
+        if found != source.sha256 {
+            return Err(format!(
+                "{} bytes with the SHA-256 {found} arrived, not the file with {}",
+                bytes.len(),
+                source.sha256
+            ));
+        }
+        Ok(bytes)
+    }
+
+    /// Put a complete file at `path`, or leave what is there.
+    fn store(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        std::fs::create_dir_all(dir)?;
+        let mut file = temporary_file(dir)?;
+        file.write_all(bytes)?;
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
+    }
+
+    /// As for any new file, the umask decides who can read it.
+    #[cfg(unix)]
+    fn temporary_file(dir: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+        use std::os::unix::fs::PermissionsExt;
+        tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o666))
+            .tempfile_in(dir)
+    }
+
+    #[cfg(not(unix))]
+    fn temporary_file(dir: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+        tempfile::NamedTempFile::new_in(dir)
+    }
+
+    pub(super) fn sha256(bytes: &[u8]) -> String {
+        use std::fmt::Write;
+        let mut hex = String::new();
+        for byte in Sha256::digest(bytes) {
+            // Writing to a string does not fail.
+            let _ = write!(hex, "{byte:02x}");
+        }
+        hex
+    }
 }
 
 /// Sentence splitter using nnsplit's neural network (byte-level LSTM via tract).
@@ -310,7 +507,7 @@ impl NeuralSentenceSplitter {
         language: &str,
         extras: &[String],
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::from_onnx_bytes(&model_bytes(language)?, language, extras)
+        Self::from_onnx_bytes(&published::model_bytes(language)?, language, extras)
     }
 
     /// Select the document format for the shared token protection pipeline.
@@ -659,11 +856,249 @@ mod tests {
         assert_eq!(cut_at_scores("aébc", &[0.0; 5], 0.8), ["aébc"]);
     }
 
+    /// Runs `neural_english_basic` in a process that has its own cache.
+    fn split_with_cache_in(home: &std::path::Path) -> std::process::Output {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "sentence::neural::tests::neural_english_basic"])
+            .env("HOME", home)
+            .env("LOCALAPPDATA", home)
+            .env_remove("XDG_CACHE_HOME")
+            .output()
+            .unwrap()
+    }
+
+    /// The cache below the home directory on Linux, macOS and Windows.
+    const CACHES: [&str; 3] = [".cache/nnsplit", "Library/Caches/nnsplit", "nnsplit/cache"];
+
+    #[test]
+    fn half_a_model_in_the_cache_is_replaced() {
+        NeuralSentenceSplitter::new("en").unwrap();
+        let model = std::fs::read(cached_model("en")).unwrap();
+        let home = tempfile::tempdir().unwrap();
+        for cache in CACHES {
+            let dir = home.path().join(cache).join("en");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("model.onnx"), &model[..model.len() / 2]).unwrap();
+        }
+        let output = split_with_cache_in(home.path());
+        assert!(output.status.success(), "{output:?}");
+        let whole = CACHES.iter().any(|cache| {
+            std::fs::read(home.path().join(cache).join("en/model.onnx")).unwrap() == model
+        });
+        assert!(whole);
+    }
+
+    #[test]
+    fn without_the_network_the_program_says_what_happens() {
+        let cache = tempfile::tempdir().unwrap();
+        let message = published::model_bytes_from(&unreachable_address(), Some(cache.path()), "en")
+            .unwrap_err();
+        for part in ["en/model.onnx", "No text was formatted", "--model-path"] {
+            assert!(message.contains(part), "{part}: {message}");
+        }
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
+    /// An address on this machine where nothing listens any more.
+    fn unreachable_address() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    }
+
+    #[test]
+    fn unknown_language_names_the_known_ones() {
+        let message = NeuralSentenceSplitter::new("is")
+            .map(|_| ())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            message.contains("\"is\"") && message.contains("de, en, fr"),
+            "{message}"
+        );
+    }
+
+    fn files_below(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                found.extend(files_below(&path));
+            } else {
+                found.push(path);
+            }
+        }
+        found
+    }
+
+    /// Answers every request with `response` and closes the connection after
+    /// `delay`. Returns the address.
+    fn serve(response: Vec<u8>, delay: std::time::Duration) -> String {
+        use std::io::{BufRead, BufReader, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let response = Arc::new(response);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let response = Arc::clone(&response);
+                std::thread::spawn(move || {
+                    let mut stream = stream.unwrap();
+                    let request = BufReader::new(stream.try_clone().unwrap());
+                    for line in request.lines() {
+                        if line.unwrap_or_default().is_empty() {
+                            break;
+                        }
+                    }
+                    // A client that gave up has closed its side.
+                    let _ = stream.write_all(&response);
+                    std::thread::sleep(delay);
+                });
+            }
+        });
+        format!("http://{address}/model.onnx")
+    }
+
+    fn ok_response(length: u64, body: &[u8]) -> Vec<u8> {
+        let mut response =
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n").into_bytes();
+        response.extend_from_slice(body);
+        response
+    }
+
+    #[test]
+    fn download_is_kept_and_read_from_the_cache() {
+        let body = b"a model".to_vec();
+        let sha256 = published::sha256(&body);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("en/model.onnx");
+        let mut source = published::Source {
+            url: serve(
+                ok_response(body.len() as u64, &body),
+                std::time::Duration::ZERO,
+            ),
+            sha256: &sha256,
+            timeout: 20,
+        };
+        assert_eq!(
+            published::load(&source, Some(path.as_path())).unwrap(),
+            body
+        );
+        assert_eq!(files_below(dir.path()), [path.clone()]);
+
+        source.url = unreachable_address();
+        assert_eq!(
+            published::load(&source, Some(path.as_path())).unwrap(),
+            body
+        );
+    }
+
+    #[test]
+    fn failed_download_leaves_nothing_behind() {
+        use std::time::Duration;
+
+        let body = b"a model".to_vec();
+        let sha256 = published::sha256(&body);
+        let length = body.len() as u64;
+        let too_much = vec![0; published::MAX_BYTES as usize + 1];
+        let mut endless = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
+        endless.extend_from_slice(&too_much);
+        let missing = b"HTTP/1.1 404 Not Found\r\nContent-Length: 7\r\n\r\na model".to_vec();
+        let elsewhere = b"HTTP/1.1 302 Found\r\nLocation: /model.onnx\r\nContent-Length: 0\r\n\r\n";
+        let cases = [
+            ("not found", missing, Duration::ZERO),
+            ("other content", ok_response(7, b"a mudel"), Duration::ZERO),
+            ("cut off", ok_response(length, b"a mo"), Duration::ZERO),
+            (
+                "too long",
+                ok_response(published::MAX_BYTES + 1, &too_much),
+                Duration::ZERO,
+            ),
+            ("too long without a length", endless, Duration::ZERO),
+            ("redirected", elsewhere.to_vec(), Duration::ZERO),
+            (
+                "stalled",
+                ok_response(length, b"a mo"),
+                Duration::from_secs(60),
+            ),
+        ];
+        for (case, response, delay) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let source = published::Source {
+                url: serve(response, delay),
+                sha256: &sha256,
+                timeout: if case == "stalled" { 1 } else { 20 },
+            };
+            let path = dir.path().join("en/model.onnx");
+            let started = std::time::Instant::now();
+            let result = published::load(&source, Some(path.as_path()));
+            assert!(result.is_err(), "{case}: {result:?}");
+            assert!(started.elapsed() < Duration::from_secs(20), "{case}");
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "{case}");
+        }
+    }
+
+    #[test]
+    fn downloads_at_the_same_time_do_not_disturb_each_other() {
+        let body: Vec<u8> = (0..4_000_000u32).map(|i| (i % 251) as u8).collect();
+        let sha256 = published::sha256(&body);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("en/model.onnx");
+        let source = published::Source {
+            url: serve(
+                ok_response(body.len() as u64, &body),
+                std::time::Duration::ZERO,
+            ),
+            sha256: &sha256,
+            timeout: 60,
+        };
+        let start = std::sync::Barrier::new(9);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    start.wait();
+                    assert!(published::load(&source, Some(path.as_path())).unwrap() == body);
+                });
+            }
+            start.wait();
+            // What can be seen under the final name is always the whole file.
+            for _ in 0..200 {
+                if let Ok(seen) = std::fs::read(&path) {
+                    assert!(seen == body, "{} bytes", seen.len());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        });
+        assert_eq!(files_below(dir.path()), [path]);
+    }
+
+    #[test]
+    fn model_is_used_when_the_cache_cannot_be_written() {
+        let body = b"a model".to_vec();
+        let sha256 = published::sha256(&body);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let source = published::Source {
+            url: serve(
+                ok_response(body.len() as u64, &body),
+                std::time::Duration::ZERO,
+            ),
+            sha256: &sha256,
+            timeout: 20,
+        };
+        let inside_a_file = file.join("model.onnx");
+        assert_eq!(
+            published::load(&source, Some(inside_a_file.as_path())).unwrap(),
+            body
+        );
+        assert_eq!(published::load(&source, None).unwrap(), body);
+    }
+
     /// `|` marks where nnsplit 0.5.9 with tract 0.15.8 cut these texts.
     #[test]
     fn cuts_are_those_of_nnsplit_in_every_language() {
         for (lang, texts) in NNSPLIT_CUTS {
-            let model = ParsedModel::from_bytes(&model_bytes(lang).unwrap()).unwrap();
+            let model = ParsedModel::from_bytes(&published::model_bytes(lang).unwrap()).unwrap();
             for marked in *texts {
                 let text = marked.replace('|', "");
                 let cuts = model.split(&text).unwrap().join("|");
