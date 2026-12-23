@@ -399,16 +399,21 @@ The default path does not call pandoc.
 :PROPERTIES:
 :CUSTOM_ID: asciidoc-structure
 :END:
-- Column-0 headings (one or more equals signs, then a space and a title)
-- A two-line heading (a title, then a line of equals signs or hyphens)
-- Attribute lines (=:author: Name=) and block titles (=.Title=)
+- Column-0 headings (one or more equals signs or hash signs, then a space and a title)
+- A two-line heading: a title, then a line of equals signs, hyphens, =~=, =^=, or =+= that is as long as the title, give or take one character.
+  A longer or shorter line of hyphens opens a listing
+- The document header: every line below the title up to the first blank one
+- Attribute lines (=:author: Name=), with the lines a value goes on over, and block titles (=.Title=)
 - Comments (=//=), anchors (=[[id]]=), and attribute lists (=[source,rust]=)
-- Block macros (=include::=, =image::=) and the page break (=<<<=)
-- Delimited listings (=----=), literals (=....=), passthrough (=++++=), comments (=////=), and tables (=|===)
-- A closer has to be the same length as its opener
+- Block macros (=include::=, =image::=), the page break (=<<<=), and thematic breaks (three single quotes, or =---=)
+- Delimited listings (=----=), literals (=....=), passthrough (=++++=), comments (=////=), and tables (=|===, also with =:=, =,=, or =!= in front)
+- A closer has to repeat its opener, and both start at column 0
 - A line whose only text is =+= (a list continuation)
 - A hard break (a space and a plus sign at the end of a line)
-- The paragraph after =[listing]=, =[literal]=, =[source]=, or =[verse]=
+- The paragraph after =[listing]=, =[literal]=, =[source]=, =[verse]=, =[stem]=, or a style that only an extension knows (=[plantuml]=)
+- A literal paragraph: an indented line and all lines below it up to a blank one
+- Paragraphs under =[%hardbreaks]= or =:hardbreaks:=
+- Markdown quotes (=> text=) and the attribution of a quotation (=-- Author=)
 - =// snapper:off= and =// snapper:on=
 
 *** Code regions
@@ -425,10 +430,11 @@ The default path does not call pandoc.
 :CUSTOM_ID: asciidoc-prose
 :END:
 - Paragraphs
-- List, callout, checklist, numbered (=1.=, =12.=), and definition bodies, hung at the marker
+- List, callout, checklist, numbered (=1.=, =12.=, =a.=, =iv)=), and definition bodies (=term::=, =term;;=), hung at the marker.
+  A line below an item belongs to it at any indent.
+  A sentence that starts at column 0 there stays at column 0
 - Admonition bodies (=NOTE:=, =TIP:=, =IMPORTANT:=, =WARNING:=, =CAUTION:=)
 - Interiors of example (=====), sidebar (=****=), quote (=____=), and open (=--=) blocks
-- An indented line that does not continue a list stays a literal paragraph
 - Admonition labels such as NOTE stay inside the paragraph above them.
 - AsciiDoc splits a marker off when the joined line would open a block and the marker alone does not.
 

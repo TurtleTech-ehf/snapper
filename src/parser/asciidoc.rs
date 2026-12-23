@@ -6,41 +6,39 @@
 //! fence is a code region so `[code.<lang>]` can reflow its comments.
 //! Example, sidebar, quote, and open blocks reflow their interiors.
 //!
-//! An indented line that does not continue a list is a literal paragraph
-//! and stays structure. List and admonition continuations hang at the
-//! marker, with the marker in its own structure slice, so the oracle can
-//! join the indented line back into the item.
+//! An indented line that does not continue a paragraph or a list is a
+//! literal paragraph and stays structure, with every line below it up to the
+//! next blank one. List and admonition continuations hang at the marker, with
+//! the marker in its own structure slice, so the oracle can join the indented
+//! line back into the item.
+//!
+//! The line rules are those of Asciidoctor 2.0: a delimiter starts at column
+//! 0, a block ends at the line that repeats its opener, and the attribute
+//! list in front of a block says how the block is read.
 
+use std::collections::HashMap;
+
+use crate::parser::plaintext::{has_edge_blank, sentence_ends_in_wide_blank};
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
-    join_prose_gap, push_prose_line, span::trim_line_text,
+    join_prose_gap,
+    span::{is_break_space, trim_line_text},
 };
 
 pub struct AsciiDocParser;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Delim {
-    Listing,
-    Literal,
-    Example,
-    Sidebar,
-    Quote,
-    Passthrough,
-    Comment,
-    Open,
-    Table,
+    /// Listing or literal block.
+    Verbatim,
+    /// Example, sidebar, quote, or open block.
+    Compound,
+    /// Passthrough, comment, or table.
+    Opaque,
     Fence,
 }
 
-#[derive(Clone, Debug)]
-enum Style {
-    Run { ch: char, min: usize },
-    Backtick { min: usize },
-    Exact(&'static str),
-    Table,
-}
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum OpenKind {
     /// Delimited block whose interior is not prose.
     Frozen,
@@ -50,690 +48,650 @@ enum OpenKind {
     Code { lang: Option<String> },
 }
 
-struct OpenBlock {
-    style: Style,
+struct OpenBlock<'a> {
+    /// The line that ends the block.
+    closer: &'a str,
     kind: OpenKind,
-    /// Opener line, including its terminator. Set for every block.
+    /// Opener line, including its terminator.
     header: ByteSpan,
     /// Index of the opener in the line list. Code lines are emitted from here
     /// when the block never closes.
     start_index: usize,
 }
 
-#[derive(Clone, Copy)]
-struct Hang {
-    width: usize,
-    empty_body: bool,
+/// What the attribute lists in front of a block say about it.
+#[derive(Default)]
+struct Pending {
+    style: String,
+    lang: Option<String>,
+    hardbreaks: bool,
+}
+
+impl Pending {
+    /// Styles whose text is an ordinary paragraph. Any other style is raw
+    /// text, or belongs to an extension that reads the lines itself.
+    fn is_prose(&self) -> bool {
+        const PROSE: &[&str] = &[
+            "",
+            "normal",
+            "example",
+            "open",
+            "quote",
+            "sidebar",
+            "abstract",
+            "partintro",
+            "NOTE",
+            "TIP",
+            "IMPORTANT",
+            "WARNING",
+            "CAUTION",
+            "discrete",
+            "float",
+            "appendix",
+            "glossary",
+            "bibliography",
+            "colophon",
+            "dedication",
+            "preface",
+            "index",
+            "acknowledgments",
+            "part",
+            "chapter",
+            "horizontal",
+            "qanda",
+            "arabic",
+            "decimal",
+            "loweralpha",
+            "upperalpha",
+            "lowerroman",
+            "upperroman",
+            "lowergreek",
+            "disc",
+            "circle",
+            "square",
+            "none",
+            "unstyled",
+            "no-bullet",
+            "sect1",
+            "sect2",
+            "sect3",
+            "sect4",
+            "sect5",
+        ];
+        PROSE.contains(&self.style.as_str())
+    }
+
+    /// Styles that Asciidoctor obeys before it looks for a list or a break.
+    fn is_raw(&self) -> bool {
+        matches!(
+            self.style.as_str(),
+            "listing" | "literal" | "source" | "verse"
+        )
+    }
+
+    fn read(&mut self, line: &str) {
+        let Some(inner) = line
+            .trim_end()
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        else {
+            return;
+        };
+        if inner.starts_with('[') {
+            return;
+        }
+        let mut parts = inner.split(',').map(str::trim);
+        let first = parts.next().unwrap_or("");
+        if !first.contains('=') {
+            let style = first.split(['.', '#', '%']).next().unwrap_or("");
+            if !style.is_empty() {
+                self.style = style.to_string();
+            }
+            let second = parts.clone().next().unwrap_or("");
+            if !second.is_empty() && !second.contains('=') {
+                self.lang = Some(second.trim_matches('"').to_string());
+            }
+        }
+        self.hardbreaks |= inner
+            .split([',', '%', '"', '\'', '=', ' ', '.', '#'])
+            .any(|word| matches!(word, "hardbreaks" | "hardbreaks-option"));
+    }
+}
+
+/// Where the document header is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Header {
+    /// No title yet. Comments and attributes may come first.
+    Before,
+    /// Right below the title. The next text line is the author.
+    Author,
+    /// Below the author: revision and attributes, one per line.
+    Inside,
+    Done,
+}
+
+struct Builder<'a> {
+    input: &'a str,
+    regions: Vec<SpannedRegion>,
+    prose: ProseBuf,
+    span: Option<ByteSpan>,
+    /// Terminator of the last held line.
+    term: Option<ByteSpan>,
+    /// The prose hangs below a marker.
+    hang: bool,
+    /// The marker is that of a definition (`term::`).
+    definition: bool,
+}
+
+impl Builder<'_> {
+    fn flush(&mut self) {
+        flush_prose_spanned(&mut self.prose, &mut self.span, &mut self.regions);
+        if let Some(term) = self.term.take() {
+            self.slice(term.start, term.end);
+        }
+    }
+
+    /// Flush above a delimiter of `len` characters.
+    ///
+    /// Lines that are joined into one about as long as the delimiter below
+    /// them would turn into a heading with its underline.
+    fn flush_above_delimiter(&mut self, len: usize) {
+        if self.prose.chars().count().abs_diff(len) < 2 {
+            self.keep_held();
+        }
+        self.flush();
+    }
+
+    /// Emit the held lines as they stand.
+    fn keep_held(&mut self) {
+        if let Some(span) = self.span.take() {
+            self.prose.clear();
+            self.slice(span.start, span.end);
+        }
+    }
+
+    fn slice(&mut self, start: usize, end: usize) {
+        if start < end {
+            self.regions.push(SpannedRegion::structure(
+                self.input,
+                ByteSpan::new(start, end),
+            ));
+        }
+    }
+
+    /// Emit a whole line as it stands.
+    fn keep(&mut self, line: &Line<'_>) {
+        self.flush();
+        self.hang = false;
+        self.slice(line.start, line.end);
+    }
+
+    /// Hold `line.text[from..]`. A hard break at its end stays structure.
+    fn push(&mut self, line: &Line<'_>, from: usize) {
+        let to = hard_break_at(line.text)
+            .filter(|at| *at >= from)
+            .unwrap_or(line.text.len());
+        let piece = &line.text[from..to];
+        // A no-break space or a wide space at either end is part of the text.
+        let text = trim_line_text(piece);
+        if !text.is_empty() {
+            if !self.prose.is_empty() {
+                join_prose_gap(&mut self.prose);
+            }
+            self.prose.push_str(text);
+            let lead = piece.len() - piece.trim_start_matches(is_break_space).len();
+            let start = line.start + from + lead;
+            // Extra blanks in front of a hard break stay where they are.
+            let end = if to < line.text.len() {
+                start + text.len()
+            } else {
+                line.start + to
+            };
+            match &mut self.span {
+                Some(span) => span.end = end,
+                None => {
+                    self.slice(line.start + from, start);
+                    self.span = Some(ByteSpan::new(start, end));
+                }
+            }
+        }
+        if to < line.text.len() {
+            self.term = None;
+            self.flush();
+            self.slice(line.start + to, line.end);
+        } else {
+            self.term = Some(line.terminator_span());
+        }
+    }
 }
 
 impl FormatParser for AsciiDocParser {
     fn parse_full(&self, input: &str) -> Vec<SpannedRegion> {
         let lines = iter_lines(input);
-        let mut regions = Vec::new();
-        let mut prose = ProseBuf::default();
-        let mut prose_span: Option<ByteSpan> = None;
-        let mut term: Option<ByteSpan> = None;
-        let mut hang: Option<Hang> = None;
-        let mut stack: Vec<OpenBlock> = Vec::new();
-        let mut pending_source: Option<Option<String>> = None;
-        let mut pending_para = false;
+        let mut out = Builder {
+            input,
+            regions: Vec::new(),
+            prose: ProseBuf::default(),
+            span: None,
+            term: None,
+            hang: false,
+            definition: false,
+        };
+        // Last line on which each delimiter stands.
+        let last_seen: HashMap<&str, usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.text.starts_with(['=', '-']) && delimiter(line.text).is_some())
+            .map(|(at, line)| (line.text.trim_end(), at))
+            .collect();
+        let mut stack: Vec<OpenBlock<'_>> = Vec::new();
+        let mut pending = Pending::default();
+        let mut header = Header::Before;
         let mut pragma_off = false;
-        let mut literal = false;
+        // Lines that stay as they are up to the next blank line.
+        let mut frozen_para = false;
+        // The same, but no delimiter and no attribute list ends it.
+        let mut raw_para = false;
+        // The line above is text of the paragraph this line may go on with.
+        let mut in_para = false;
+        // First line of the paragraph, when a later line may make it a block.
+        let mut risky: Option<&str> = None;
+        // `:hardbreaks:` makes every line end of the document a break.
+        let mut hardbreaks = false;
         let mut i = 0;
 
         while i < lines.len() {
-            let line = lines[i];
+            let line = &lines[i];
+            let text = line.text;
+            i += 1;
 
-            if let Some(top) = stack.last() {
-                if matches!(top.kind, OpenKind::Frozen | OpenKind::Code { .. }) {
-                    if closes(line.text, &top.style) {
-                        close_block(input, &lines, &mut stack, i, &mut regions);
-                    } else if matches!(top.kind, OpenKind::Frozen) {
-                        regions.push(SpannedRegion::structure(input, line.span()));
-                    }
-                    i += 1;
-                    continue;
-                }
-                if closes(line.text, &top.style) {
-                    flush_item(
-                        input,
-                        &mut prose,
-                        &mut prose_span,
-                        &mut term,
-                        &mut hang,
-                        &mut regions,
-                    );
-                    regions.push(SpannedRegion::structure(input, line.span()));
-                    stack.pop();
-                    literal = false;
-                    i += 1;
-                    continue;
-                }
-            }
-
-            if line.text.trim().is_empty() {
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
-                pending_para = false;
-                regions.push(SpannedRegion::blank(input, line.span()));
-                literal = false;
-                i += 1;
+            if let Some(at) = stack.iter().position(|open| open.closer == text.trim_end()) {
+                close_blocks(&lines, &mut stack, at, i - 1, &mut out);
+                (frozen_para, raw_para, in_para) = (false, false, false);
+                pending = Pending::default();
                 continue;
             }
+            match stack.last().map(|open| &open.kind) {
+                Some(OpenKind::Frozen) => {
+                    out.keep(line);
+                    continue;
+                }
+                Some(OpenKind::Code { .. }) => continue,
+                _ => {}
+            }
 
-            if let Some(on) = adoc_pragma(line.text) {
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
+            if is_blank(text) {
+                out.flush();
+                out.hang = false;
+                out.regions.push(SpannedRegion::blank(input, line.span()));
+                (frozen_para, raw_para, in_para) = (false, false, false);
+                if header != Header::Before {
+                    header = Header::Done;
+                }
+                continue;
+            }
+            if let Some(on) = adoc_pragma(text) {
                 pragma_off = !on;
-                regions.push(SpannedRegion::structure(input, line.span()));
-                literal = false;
-                i += 1;
+                out.keep(line);
                 continue;
             }
-            if pragma_off {
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
+            let in_header = match header {
+                Header::Author => true,
+                Header::Inside => delimiter(text).is_none(),
+                Header::Before | Header::Done => false,
+            };
+            if pragma_off || in_header {
+                if in_header {
+                    hardbreaks = hardbreaks_entry(text).unwrap_or(hardbreaks);
+                }
+                if header == Header::Author && !is_metadata_line(text) {
+                    header = Header::Inside;
+                }
+                out.keep(line);
                 continue;
             }
 
-            if literal {
-                if leading_ws(line.text) > 0 {
-                    regions.push(SpannedRegion::structure(input, line.span()));
+            if raw_para && !plus_continuation(text) {
+                out.keep(line);
+                continue;
+            }
+
+            if !in_para && stack.is_empty() && !frozen_para {
+                let underline = lines.get(i).map_or("", |next| next.text);
+                // A run of `-` or `=` above a blank line, which no later line
+                // closes, is an underline too, however long it is.
+                let alone = lines.get(i + 1).is_none_or(|l| is_blank(l.text))
+                    && last_seen
+                        .get(underline.trim_end())
+                        .is_none_or(|at| *at <= i);
+                if is_setext_heading(text, underline, alone) {
+                    out.keep(line);
+                    out.keep(&lines[i]);
                     i += 1;
+                    pending = Pending::default();
+                    let title = header == Header::Before && underline.starts_with('=');
+                    header = if title { Header::Author } else { Header::Done };
                     continue;
                 }
-                literal = false;
             }
 
-            if prose.is_empty()
-                && !pending_para
-                && i + 1 < lines.len()
-                && is_setext_title(line.text)
-                && is_setext_underline(lines[i + 1].text)
-                && !closes_open(lines[i + 1].text, &stack)
-            {
-                regions.push(SpannedRegion::structure(input, line.span()));
-                regions.push(SpannedRegion::structure(input, lines[i + 1].span()));
-                pending_source = None;
-                i += 2;
-                continue;
-            }
-
-            if let Some(delim) = delimiter(line.text) {
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
-                pending_para = false;
-                open_block(
-                    input,
-                    &line,
-                    i,
-                    delim,
-                    &mut pending_source,
-                    &mut stack,
-                    &mut regions,
-                );
-                literal = false;
-                i += 1;
-                continue;
-            }
-
-            if plus_continuation(line.text) {
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
-                regions.push(SpannedRegion::structure(input, line.span()));
-                i += 1;
-                continue;
-            }
-
-            if pending_para && !is_structure_line(line.text) {
-                pending_para = false;
-                pending_source = None;
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
-                while i < lines.len() {
-                    let body = lines[i];
-                    if body.text.trim().is_empty()
-                        || delimiter(body.text).is_some()
-                        || plus_continuation(body.text)
-                    {
-                        break;
-                    }
-                    regions.push(SpannedRegion::structure(input, body.span()));
-                    i += 1;
+            if let Some((delim, closer)) = delimiter(text) {
+                out.flush_above_delimiter(text.trim_end().len());
+                out.hang = false;
+                let kind = kind_of(text, delim, std::mem::take(&mut pending));
+                if !matches!(kind, OpenKind::Code { .. }) {
+                    out.slice(line.start, line.end);
+                }
+                stack.push(OpenBlock {
+                    closer,
+                    kind,
+                    header: line.span(),
+                    start_index: i - 1,
+                });
+                (frozen_para, raw_para, in_para) = (false, false, false);
+                if !text.starts_with("//") {
+                    header = Header::Done;
                 }
                 continue;
             }
 
-            if is_structure_line(line.text) {
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
-                if source_lang(line.text).is_some() {
-                    pending_source = source_lang(line.text);
-                } else if !line.text.trim().is_empty() {
-                    pending_source = None;
-                }
-                pending_para = paragraph_style(line.text) || hardbreaks_attr(line.text);
-                regions.push(SpannedRegion::structure(input, line.span()));
-                literal = false;
-                i += 1;
+            if plus_continuation(text) {
+                out.keep(line);
+                (frozen_para, raw_para, in_para) = (false, false, false);
                 continue;
             }
-            pending_source = None;
-            pending_para = false;
 
-            if let Some(marker_len) = item_marker_len(line.text) {
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
-                let marker = ByteSpan::new(line.start, line.start + marker_len);
-                regions.push(SpannedRegion::structure(input, marker));
-                if let Some(at) = hard_break_at(line.text)
-                    && at >= marker_len
+            // `[verse]` and the like take the next lines whatever they hold.
+            if !in_para && pending.is_raw() && !is_metadata_line(text) {
+                (frozen_para, raw_para) = (true, true);
+            }
+            if frozen_para && !attribute_list_line(text) {
+                in_para = true;
+                pending = Pending::default();
+                header = Header::Done;
+                out.keep(line);
+                continue;
+            }
+            if is_structure_line(text) {
+                // These lines are gone before the paragraph is read.
+                let was_definition = out.hang && out.definition;
+                let skipped = comment_line(text) || conditional_line(text);
+                // Below the text of an item such a line ends the item or
+                // starts a block in it, and which one depends on whether text
+                // lines stand between the two. None may come or go.
+                if out.hang
+                    && (!skipped
+                        || (out.definition && comment_line(text))
+                        || block_follows(&lines[i..]))
                 {
-                    push_prose_until(&mut prose, &mut prose_span, &line, marker_len, at, false);
-                    flush_prose_spanned(&mut prose, &mut prose_span, &mut regions);
-                    regions.push(SpannedRegion::structure(
-                        input,
-                        ByteSpan::new(line.start + at, line.end),
-                    ));
-                    hang = Some(Hang {
-                        width: marker_len,
-                        empty_body: line.text[marker_len..at].trim().is_empty(),
-                    });
-                    term = None;
-                    literal = false;
-                    i += 1;
+                    out.keep_held();
+                }
+                out.keep(line);
+                if skipped {
                     continue;
                 }
-                let body = line.text[marker_len..].trim();
-                if body.is_empty() {
-                    if !line.terminator_span().is_empty() {
-                        regions.push(SpannedRegion::structure(input, line.terminator_span()));
+                // In the text of a paragraph an attribute entry is text. Below
+                // the text of a definition it is not.
+                let was_para = std::mem::take(&mut in_para) && !was_definition;
+                if attribute_list_line(text) {
+                    frozen_para = false;
+                    pending.read(text);
+                } else if attribute_line(text) && !was_para {
+                    hardbreaks = hardbreaks_entry(text).unwrap_or(hardbreaks);
+                    while let Some(next) = lines.get(i)
+                        && value_goes_on(lines[i - 1].text)
+                        && !is_blank(next.text)
+                    {
+                        out.keep(next);
+                        i += 1;
                     }
-                    hang = Some(Hang {
-                        width: marker_len,
-                        empty_body: true,
-                    });
-                } else {
-                    hang = Some(Hang {
-                        width: marker_len,
-                        empty_body: false,
-                    });
-                    push_hang_body(
-                        &mut prose,
-                        &mut prose_span,
-                        &mut term,
-                        &line,
-                        marker_len,
-                        false,
-                    );
+                    // The value has no end. Leave what follows alone.
+                    frozen_para = value_goes_on(lines[i - 1].text);
+                } else if !block_title(text) && !was_para {
+                    pending = Pending::default();
+                    let title = header == Header::Before
+                        && text.starts_with(['=', '#'])
+                        && text[1..].starts_with([' ', '\t']);
+                    header = if title { Header::Author } else { Header::Done };
                 }
-                literal = false;
-                i += 1;
+                continue;
+            }
+            header = Header::Done;
+
+            let marker = item_marker_len(text);
+            let starts_block = !in_para;
+            in_para = true;
+            if starts_block {
+                let block = std::mem::take(&mut pending);
+                frozen_para = block.hardbreaks
+                    || (marker.is_none() && (!block.is_prose() || leading_ws(text) > 0));
+            }
+            // ` +` alone breaks the line above it, if that is one of several.
+            if text.trim() == "+" {
+                out.keep_held();
+                frozen_para = true;
+            }
+            // A definition reads the line below its text as a new block, but
+            // not when more text stands between the two.
+            let admonition = marker.is_some()
+                && dlist_len(text).is_none()
+                && adoc_admonition_marker_len(text).is_some();
+            if out.hang && (admonition || text.starts_with(['>', '"'])) {
+                out.keep_held();
+            }
+            if starts_block {
+                risky = (marker.is_none() && may_open_block_when_joined(text)).then_some(text);
+            } else if continues_term(text)
+                || risky.is_some_and(|first| completes_block(first, text))
+            {
+                out.keep_held();
+                frozen_para = true;
+            }
+            if frozen_para || hardbreaks || keeps_line(text) {
+                out.keep(line);
                 continue;
             }
 
-            if let Some(active) = hang {
-                let indent = leading_ws(line.text);
-                if indent >= active.width && indent < line.text.len() {
-                    if let Some(at) = hard_break_at(line.text)
-                        && at >= indent
-                    {
-                        if active.empty_body {
-                            let marker = ByteSpan::new(line.start, line.start + indent);
-                            regions.push(SpannedRegion::structure(input, marker));
-                            hang = Some(Hang {
-                                width: indent,
-                                empty_body: false,
-                            });
-                            push_prose_until(&mut prose, &mut prose_span, &line, indent, at, false);
-                        } else {
-                            push_prose_until(&mut prose, &mut prose_span, &line, 0, at, true);
-                        }
-                        flush_prose_spanned(&mut prose, &mut prose_span, &mut regions);
-                        regions.push(SpannedRegion::structure(
-                            input,
-                            ByteSpan::new(line.start + at, line.end),
-                        ));
-                        term = None;
-                        i += 1;
+            let from = match marker {
+                Some(marker) => {
+                    let body = &text[marker..];
+                    // `* +` breaks the line behind the marker.
+                    let broken = hard_break_at(text).is_some_and(|at| at < marker);
+                    if has_edge_blank(body) || broken {
+                        out.keep(line);
+                        // Text below an empty item belongs to the item.
+                        out.hang = body.trim().is_empty();
                         continue;
                     }
-                    if active.empty_body {
-                        let marker = ByteSpan::new(line.start, line.start + indent);
-                        regions.push(SpannedRegion::structure(input, marker));
-                        hang = Some(Hang {
-                            width: indent,
-                            empty_body: false,
-                        });
-                        push_hang_body(
-                            &mut prose,
-                            &mut prose_span,
-                            &mut term,
-                            &line,
-                            indent,
-                            false,
-                        );
-                    } else {
-                        push_hang_body(&mut prose, &mut prose_span, &mut term, &line, 0, true);
+                    out.flush();
+                    out.slice(line.start, line.start + marker);
+                    out.hang = true;
+                    out.definition = dlist_len(&text[leading_ws(text)..]).is_some();
+                    marker
+                }
+                None if out.hang && out.prose.is_empty() => {
+                    // The first text line behind a marker or a hard break.
+                    let indent = leading_ws(text);
+                    out.flush();
+                    if text[..indent].contains('\t') {
+                        out.keep(line);
+                        continue;
                     }
-                    i += 1;
+                    out.slice(line.start, line.start + indent);
+                    out.hang = indent > 0;
+                    indent
+                }
+                // `* One.` above `Two.` at column 0 is one item. The author
+                // chose that layout, so the sentences below stay there.
+                None if out.hang && leading_ws(text) == 0 && out.prose.ends_with_sentence() => {
+                    out.flush();
+                    out.hang = false;
+                    0
+                }
+                None if leading_ws(text) > 0 && !out.hang => {
+                    out.keep(line);
                     continue;
                 }
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
+                None => 0,
+            };
+            // A hard break ends the held text before its next line is known.
+            if out.hang && hard_break_at(text).is_some() && block_follows(&lines[i..]) {
+                out.keep_held();
+                out.keep(line);
                 continue;
             }
-
-            if leading_ws(line.text) > 0 {
-                flush_item(
-                    input,
-                    &mut prose,
-                    &mut prose_span,
-                    &mut term,
-                    &mut hang,
-                    &mut regions,
-                );
-                regions.push(SpannedRegion::structure(input, line.span()));
-                literal = true;
-                i += 1;
-                continue;
-            }
-
-            if let Some(at) = hard_break_at(line.text) {
-                let join = !prose.is_empty();
-                push_prose_until(&mut prose, &mut prose_span, &line, 0, at, join);
-                flush_prose_spanned(&mut prose, &mut prose_span, &mut regions);
-                regions.push(SpannedRegion::structure(
-                    input,
-                    ByteSpan::new(line.start + at, line.end),
-                ));
-                term = None;
-                i += 1;
-                continue;
-            }
-
-            let join = !crate::line_start::space_join_opens_block(
-                crate::format::Format::AsciiDoc,
-                prose.as_str(),
-                line.text,
-            );
-            if !join {
-                prose.push('\n');
-            }
-            push_prose_line(&mut prose, &mut prose_span, &line, join, true);
-            term = None;
-            i += 1;
+            out.push(line, from);
         }
 
-        flush_item(
-            input,
-            &mut prose,
-            &mut prose_span,
-            &mut term,
-            &mut hang,
-            &mut regions,
-        );
-        emit_unclosed_code(input, &lines, &stack, &mut regions);
-        regions
-    }
-}
-
-fn flush_item(
-    input: &str,
-    prose: &mut ProseBuf,
-    prose_span: &mut Option<ByteSpan>,
-    term: &mut Option<ByteSpan>,
-    hang: &mut Option<Hang>,
-    regions: &mut Vec<SpannedRegion>,
-) {
-    flush_prose_spanned(prose, prose_span, regions);
-    if let Some(span) = term.take()
-        && !span.is_empty()
-    {
-        regions.push(SpannedRegion::structure(input, span));
-    }
-    *hang = None;
-}
-
-fn push_hang_body(
-    prose: &mut ProseBuf,
-    prose_span: &mut Option<ByteSpan>,
-    term: &mut Option<ByteSpan>,
-    line: &Line<'_>,
-    from: usize,
-    join: bool,
-) {
-    let piece = line.text.get(from..).unwrap_or("");
-    let trimmed = trim_line_text(piece);
-    if !trimmed.is_empty() {
-        if !prose.is_empty() && join {
-            join_prose_gap(prose);
-        }
-        prose.push_str(trimmed);
-        let end = line.start + line.text.len();
-        match prose_span {
-            None => {
-                let start = if from == 0 {
-                    line.start
-                } else {
-                    line.start + from
-                };
-                *prose_span = Some(ByteSpan::new(start, end));
-            }
-            Some(span) => span.end = end,
-        }
-    }
-    *term = Some(line.terminator_span());
-}
-
-/// Prose covering `line.text[from..until]`, without the hard-break suffix.
-fn push_prose_until(
-    prose: &mut ProseBuf,
-    prose_span: &mut Option<ByteSpan>,
-    line: &Line<'_>,
-    from: usize,
-    until: usize,
-    join: bool,
-) {
-    let piece = line.text.get(from..until).unwrap_or("");
-    let trimmed = trim_line_text(piece);
-    if trimmed.is_empty() {
-        return;
-    }
-    if !prose.is_empty() && join {
-        join_prose_gap(prose);
-    }
-    prose.push_str(trimmed);
-    let local = piece.find(trimmed).unwrap_or(0);
-    let start = line.start + from + local;
-    let end = start + trimmed.len();
-    match prose_span {
-        None => *prose_span = Some(ByteSpan::new(start, end)),
-        Some(span) => span.end = end,
-    }
-}
-
-fn open_block(
-    input: &str,
-    line: &Line<'_>,
-    index: usize,
-    delim: Delim,
-    pending_source: &mut Option<Option<String>>,
-    stack: &mut Vec<OpenBlock>,
-    regions: &mut Vec<SpannedRegion>,
-) {
-    let style = style_of(line.text, delim);
-    let kind = kind_of(line.text, delim, pending_source);
-    let hold = matches!(kind, OpenKind::Code { .. });
-    let block = OpenBlock {
-        style,
-        kind,
-        header: line.span(),
-        start_index: index,
-    };
-    if !hold {
-        regions.push(SpannedRegion::structure(input, line.span()));
-    }
-    stack.push(block);
-}
-
-fn kind_of(line: &str, delim: Delim, pending_source: &mut Option<Option<String>>) -> OpenKind {
-    match delim {
-        Delim::Example | Delim::Sidebar | Delim::Quote => OpenKind::Prose,
-        Delim::Open => {
-            if pending_source.take().is_some() {
-                OpenKind::Frozen
-            } else {
-                OpenKind::Prose
+        out.flush();
+        if let Some(open) = stack.last()
+            && matches!(open.kind, OpenKind::Code { .. })
+        {
+            for line in &lines[open.start_index..] {
+                out.slice(line.start, line.end);
             }
         }
-        Delim::Passthrough | Delim::Comment | Delim::Table => OpenKind::Frozen,
-        Delim::Listing | Delim::Literal | Delim::Fence => {
-            if let Some(lang) = pending_source.take() {
-                OpenKind::Code { lang }
-            } else if matches!(delim, Delim::Fence) {
-                OpenKind::Code {
-                    lang: fence_lang(line),
-                }
-            } else {
-                OpenKind::Frozen
-            }
-        }
+        out.regions
     }
 }
 
-fn close_block(
-    input: &str,
+/// Close the block at `at`, and with it every block that is still open inside.
+fn close_blocks(
     lines: &[Line<'_>],
-    stack: &mut Vec<OpenBlock>,
+    stack: &mut Vec<OpenBlock<'_>>,
+    at: usize,
     closer_index: usize,
-    regions: &mut Vec<SpannedRegion>,
+    out: &mut Builder<'_>,
 ) {
-    let Some(block) = stack.pop() else {
-        return;
-    };
-    let closer = lines[closer_index];
-    match block.kind {
-        OpenKind::Code { lang } => {
-            let body = ByteSpan::new(block.header.end, closer.start);
-            regions.push(SpannedRegion::code(
-                input,
-                lang,
-                block.header,
-                body,
+    let closer = &lines[closer_index];
+    let innermost = stack.len() - 1;
+    if let Some(open) = stack.last_mut()
+        && let OpenKind::Code { lang } = &mut open.kind
+    {
+        if at == innermost {
+            out.regions.push(SpannedRegion::code(
+                out.input,
+                lang.take(),
+                open.header,
+                ByteSpan::new(open.header.end, closer.start),
                 closer.span(),
             ));
+            stack.truncate(at);
+            return;
         }
-        OpenKind::Frozen | OpenKind::Prose => {
-            regions.push(SpannedRegion::structure(input, closer.span()));
+        // The outer block ends first. Its lines were never a listing.
+        for line in &lines[open.start_index..closer_index] {
+            out.slice(line.start, line.end);
         }
     }
+    out.keep(closer);
+    stack.truncate(at);
 }
 
-fn emit_unclosed_code(
-    input: &str,
-    lines: &[Line<'_>],
-    stack: &[OpenBlock],
-    regions: &mut Vec<SpannedRegion>,
-) {
-    let Some(block) = stack
+/// The next line that is not a comment or a conditional is not text.
+fn block_follows(lines: &[Line<'_>]) -> bool {
+    lines
         .iter()
-        .find(|block| matches!(block.kind, OpenKind::Code { .. }))
-    else {
-        return;
-    };
-    for line in &lines[block.start_index..] {
-        regions.push(SpannedRegion::structure(input, line.span()));
+        .map(|line| line.text)
+        .find(|text| !comment_line(text) && !conditional_line(text))
+        .is_some_and(is_structure_line)
+}
+
+/// Lines that are text but must not be joined or split.
+fn keeps_line(text: &str) -> bool {
+    // A Markdown quote marks each of its lines.
+    text.starts_with('>')
+        // `-- Author` is the last line of a quotation.
+        || text.starts_with("-- ")
+        // The backslash of `\\ifdef::a[]` is dropped only on a line of its own.
+        || text.starts_with("\\if")
+        || text.starts_with("\\endif::")
+        || text.starts_with("\\include::")
+        || has_edge_blank(text)
+        || sentence_ends_in_wide_blank(text)
+}
+
+/// The first line of a paragraph lets a line below it open a block once the
+/// two are joined: `[quote,` above `Author]`, `-` above `text`.
+fn may_open_block_when_joined(first: &str) -> bool {
+    let first = first.trim();
+    let word = first.split([' ', '\t', '[']).next().unwrap_or("");
+    first.starts_with(['[', ':'])
+        || word.contains("::")
+        || (word.len() == first.len() && adoc_line_opens_block(&format!("{first} x")))
+}
+
+/// `:: text` below a word would turn the word into the term of a definition.
+fn continues_term(line: &str) -> bool {
+    line.starts_with("::") || line.starts_with(";;")
+}
+
+/// `line` finishes such a block.
+fn completes_block(first: &str, line: &str) -> bool {
+    let line = line.trim();
+    match first.trim_start().chars().next() {
+        Some('[') => line.ends_with(']'),
+        Some(':') => line.contains(':'),
+        _ => !first.contains("::") || line.ends_with(']'),
     }
 }
 
-fn closes(line: &str, style: &Style) -> bool {
-    let t = line.trim();
-    match style {
-        Style::Exact(expected) => t == *expected,
-        Style::Run { ch, min } => t.chars().count() == *min && t.chars().all(|c| c == *ch),
-        Style::Backtick { min } => t.chars().count() >= *min && t.chars().all(|c| c == '`'),
-        Style::Table => is_table_delim(t),
-    }
-}
-
-fn style_of(line: &str, delim: Delim) -> Style {
-    let t = line.trim();
+fn kind_of(line: &str, delim: Delim, pending: Pending) -> OpenKind {
     match delim {
-        Delim::Open => Style::Exact("--"),
-        Delim::Table => Style::Table,
-        Delim::Fence => Style::Backtick {
-            min: t.chars().take_while(|c| *c == '`').count(),
+        Delim::Compound if pending.is_prose() => OpenKind::Prose,
+        Delim::Compound | Delim::Opaque => OpenKind::Frozen,
+        Delim::Fence => OpenKind::Code {
+            lang: fence_lang(line).or(pending.lang),
         },
-        Delim::Listing => Style::Run {
-            ch: '-',
-            min: t.chars().count(),
-        },
-        Delim::Literal => Style::Run {
-            ch: '.',
-            min: t.chars().count(),
-        },
-        Delim::Example => Style::Run {
-            ch: '=',
-            min: t.chars().count(),
-        },
-        Delim::Sidebar => Style::Run {
-            ch: '*',
-            min: t.chars().count(),
-        },
-        Delim::Quote => Style::Run {
-            ch: '_',
-            min: t.chars().count(),
-        },
-        Delim::Passthrough => Style::Run {
-            ch: '+',
-            min: t.chars().count(),
-        },
-        Delim::Comment => Style::Run {
-            ch: '/',
-            min: t.chars().count(),
-        },
+        Delim::Verbatim => {
+            let listing = matches!(pending.style.as_str(), "" | "listing");
+            if pending.style == "source" || (listing && pending.lang.is_some()) {
+                OpenKind::Code { lang: pending.lang }
+            } else {
+                OpenKind::Frozen
+            }
+        }
     }
 }
 
-fn delimiter(line: &str) -> Option<Delim> {
-    let t = line.trim();
-    if t.is_empty() {
+/// Block that `line` opens, and the line that closes it.
+fn delimiter(line: &str) -> Option<(Delim, &str)> {
+    let t = line.trim_end();
+    if t == "--" {
+        return Some((Delim::Compound, t));
+    }
+    if let Some(info) = t.strip_prefix("```") {
+        // Four backticks open nothing in Asciidoctor. Markdown closes them
+        // with four, and the text between them is code either way.
+        let ticks = 3 + info.bytes().take_while(|&b| b == b'`').count();
+        return (ticks == 3 || ticks == t.len()).then(|| (Delim::Fence, &t[..ticks]));
+    }
+    if t.len() < 4 {
         return None;
     }
-    if t == "--" {
-        return Some(Delim::Open);
-    }
-    if is_table_delim(t) {
-        return Some(Delim::Table);
-    }
-    if t.chars().all(|c| c == '`') && t.chars().count() >= 3 {
-        return Some(Delim::Fence);
-    }
-    if let Some(lang) = t.strip_prefix("```")
-        && !lang.is_empty()
-        && !lang.starts_with('`')
-        && lang
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '_' | '.'))
+    if let Some(rest) = t.strip_prefix(['|', '!', ',', ':'])
+        && rest.bytes().all(|b| b == b'=')
     {
-        return Some(Delim::Fence);
+        return Some((Delim::Opaque, t));
     }
-    let (ch, min, kind) = match t.chars().next() {
-        Some('-') => ('-', 4, Delim::Listing),
-        Some('.') => ('.', 4, Delim::Literal),
-        Some('=') => ('=', 4, Delim::Example),
-        Some('*') => ('*', 4, Delim::Sidebar),
-        Some('_') => ('_', 4, Delim::Quote),
-        Some('+') => ('+', 4, Delim::Passthrough),
-        Some('/') => ('/', 4, Delim::Comment),
+    let first = t.bytes().next()?;
+    let kind = match first {
+        b'-' | b'.' => Delim::Verbatim,
+        b'=' | b'*' | b'_' => Delim::Compound,
+        b'+' | b'/' => Delim::Opaque,
         _ => return None,
     };
-    if t.chars().all(|c| c == ch) && t.chars().count() >= min {
-        Some(kind)
-    } else {
-        None
-    }
-}
-
-fn is_table_delim(t: &str) -> bool {
-    let rest = t
-        .strip_prefix('|')
-        .or_else(|| t.strip_prefix('!'))
-        .or_else(|| t.strip_prefix(','));
-    let Some(rest) = rest else {
-        return false;
-    };
-    !rest.is_empty() && rest.chars().all(|c| c == '=') && rest.chars().count() >= 3
+    t.bytes().all(|b| b == first).then_some((kind, t))
 }
 
 fn fence_lang(line: &str) -> Option<String> {
-    let t = line.trim();
-    let ticks = t.chars().take_while(|c| *c == '`').count();
-    let lang = t[ticks..].trim();
-    if lang.is_empty() {
-        None
-    } else {
-        Some(lang.to_string())
-    }
-}
-
-fn source_lang(line: &str) -> Option<Option<String>> {
-    let t = line.trim();
-    let inner = t.strip_prefix('[')?.strip_suffix(']')?;
-    if inner.contains('[') || inner.contains(']') {
-        return None;
-    }
-    let mut parts = inner.split(',');
-    if parts.next()?.trim() != "source" {
-        return None;
-    }
-    let lang = parts
-        .next()
-        .map(str::trim)
-        .filter(|part| !part.is_empty() && !part.contains('='))
-        .map(str::to_string);
-    Some(lang)
+    let info = line.trim_end().trim_start_matches('`');
+    let lang = info.split(',').next().unwrap_or("").trim();
+    (!lang.is_empty()).then(|| lang.to_string())
 }
 
 fn plus_continuation(line: &str) -> bool {
-    line.trim() == "+"
+    line.trim_end() == "+"
 }
 
 /// Byte index of the ` +` hard break, when the line has text before it.
@@ -747,159 +705,162 @@ fn hard_break_at(text: &str) -> Option<usize> {
     }
 }
 
-fn closes_open(line: &str, stack: &[OpenBlock]) -> bool {
-    stack.last().is_some_and(|top| closes(line, &top.style))
-}
-
-fn is_setext_underline(text: &str) -> bool {
-    let t = text.trim();
-    if t.chars().count() < 2 {
-        return false;
-    }
-    let mut chars = t.chars();
-    let Some(ch) = chars.next() else {
+/// A title with a line of `=`, `-`, `~`, `^`, or `+` below it.
+///
+/// The two may differ in length by one character. `Text` above `----` is a
+/// heading, `See the listing` above `----` is a paragraph and a listing.
+fn is_setext_heading(title: &str, underline: &str, any_length: bool) -> bool {
+    let (title, underline) = (title.trim_end(), underline.trim_end());
+    let Some(first) = underline.chars().next() else {
         return false;
     };
-    (ch == '=' || ch == '-') && chars.all(|c| c == ch)
-}
-
-fn is_setext_title(text: &str) -> bool {
-    let t = text.trim();
-    if t.is_empty() || text.starts_with([' ', '\t']) {
-        return false;
-    }
-    if delimiter(text).is_some() || is_structure_line(text) || item_marker_len(text).is_some() {
-        return false;
-    }
-    !plus_continuation(text)
-}
-
-/// `[listing]`, `[literal]`, `[source]`, and `[verse]` freeze the next paragraph.
-fn paragraph_style(line: &str) -> bool {
-    let t = line.trim();
-    let Some(inner) = t.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) else {
-        return false;
-    };
-    if t.starts_with("[[") || inner.contains('[') {
-        return false;
-    }
-    let name = inner.split(',').next().unwrap_or("").trim();
-    matches!(name, "listing" | "literal" | "source" | "verse")
+    let near = title.chars().count().abs_diff(underline.len()) < 2;
+    let free =
+        any_length && leading_ws(title) == 0 && matches!(first, '=' | '-') && underline.len() > 3;
+    matches!(first, '=' | '-' | '~' | '^' | '+')
+        && underline.chars().all(|c| c == first)
+        && (near || free)
+        && title.contains(char::is_alphanumeric)
+        && !title.starts_with('.')
+        && !is_structure_line(title)
 }
 
 fn is_structure_line(line: &str) -> bool {
-    adoc_heading_line(line)
+    title_line(line)
         || attribute_line(line)
         || block_title(line)
         || comment_line(line)
-        || horizontal_rule(line)
-        || line.trim() == "<<<"
-        || anchor_line(line)
-        || attr_list(line)
+        || layout_break(line)
+        || attribute_list_line(line)
         || block_macro(line)
+}
+
+/// Lines that may stand between an attribute list and its block.
+fn is_metadata_line(line: &str) -> bool {
+    attribute_line(line)
+        || block_title(line)
+        || comment_line(line)
+        || attribute_list_line(line)
+        || conditional_line(line)
 }
 
 /// Column-0 heading: one or more `=` then a space and a title.
 pub(crate) fn adoc_heading_line(line: &str) -> bool {
-    if line.starts_with([' ', '\t']) {
-        return false;
-    }
-    let t = line.trim_end();
-    let n = t.bytes().take_while(|&b| b == b'=').count();
-    if n == 0 {
-        return false;
-    }
-    let rest = &t[n..];
-    rest.starts_with(' ') && !rest.trim().is_empty()
+    let rest = line.trim_start_matches('=');
+    rest.len() < line.len() && rest.starts_with([' ', '\t']) && !rest.trim().is_empty()
 }
 
+/// A heading, also with the `#` marks of Markdown.
+fn title_line(line: &str) -> bool {
+    let rest = line.trim_start_matches('#');
+    let marks = line.len() - rest.len();
+    adoc_heading_line(line)
+        || ((1..=6).contains(&marks) && rest.starts_with([' ', '\t']) && !rest.trim().is_empty())
+}
+
+/// `:name: value` or `:!name:`.
 fn attribute_line(line: &str) -> bool {
-    let t = line.trim();
-    let Some(rest) = t.strip_prefix(':') else {
+    let Some(rest) = line.strip_prefix(':') else {
         return false;
     };
-    if rest.starts_with(':') {
-        return false;
-    }
-    let Some(end) = rest.find(':') else {
+    let name = rest.strip_prefix('!').unwrap_or(rest);
+    let Some(end) = name.find(':') else {
         return false;
     };
-    if end == 0 {
-        return false;
-    }
-    rest[..end]
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '!' | '@'))
+    let value = &name[end + 1..];
+    name.starts_with(|c: char| c == '_' || c.is_alphanumeric())
+        && (value.is_empty() || value.starts_with([' ', '\t']))
 }
 
+/// The value of an attribute goes on below a line that ends in ` \` or ` +`.
+fn value_goes_on(line: &str) -> bool {
+    let line = line.trim_end();
+    line.ends_with(" \\") || line.ends_with(" +")
+}
+
+/// `:hardbreaks:` and `:hardbreaks-option:` set or unset, else `None`.
+fn hardbreaks_entry(line: &str) -> Option<bool> {
+    let name = line.strip_prefix(':')?.split(':').next()?;
+    let plain = name.trim_matches('!');
+    matches!(plain, "hardbreaks" | "hardbreaks-option").then_some(plain == name)
+}
+
+/// `.Title`, and `..gitignore` for a title that starts with a dot.
 fn block_title(line: &str) -> bool {
-    let t = line.trim();
-    let Some(rest) = t.strip_prefix('.') else {
+    let Some(rest) = line.strip_prefix('.') else {
         return false;
     };
-    if rest.starts_with(['.', ' ', '\t']) {
-        return false;
-    }
-    !rest.is_empty()
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    !rest.is_empty() && !rest.starts_with(['.', ' ', '\t'])
 }
 
 fn comment_line(line: &str) -> bool {
-    let t = line.trim_start();
-    t.starts_with("//") && delimiter(line).is_none()
+    line.starts_with("//") && !line.starts_with("///")
 }
 
-fn horizontal_rule(line: &str) -> bool {
-    let t = line.trim();
-    t.len() >= 3 && t.chars().all(|c| c == '\'')
+/// `'''`, `<<<`, and the thematic breaks of Markdown (`---`, `* * *`).
+fn layout_break(line: &str) -> bool {
+    let t = line.trim_end();
+    if t.len() < 3 {
+        return false;
+    }
+    if t.bytes().all(|b| b == b'\'') || t.bytes().all(|b| b == b'<') {
+        return true;
+    }
+    let t = t.trim_start_matches(' ');
+    if line.starts_with("    ") {
+        return false;
+    }
+    let Some(mark) = t.chars().next().filter(|c| matches!(c, '-' | '*' | '_')) else {
+        return false;
+    };
+    let gap = t[1..].len() - t[1..].trim_start_matches(' ').len();
+    let part = |i: usize, c: char| {
+        if i.is_multiple_of(gap + 1) {
+            c == mark
+        } else {
+            c == ' '
+        }
+    };
+    t.len() == 3 + 2 * gap && t.chars().enumerate().all(|(i, c)| part(i, c))
 }
 
-fn anchor_line(line: &str) -> bool {
-    let t = line.trim();
-    let Some(inner) = t
-        .strip_prefix("[[")
-        .and_then(|rest| rest.strip_suffix("]]"))
+/// `[quote, Author]`, `[%header]`, or `[[id]]` alone on a line.
+fn attribute_list_line(line: &str) -> bool {
+    let Some(inner) = line
+        .trim_end()
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
     else {
         return false;
     };
-    !inner.is_empty() && !inner.contains('[')
-}
-
-/// `[%hardbreaks]` and `[hardbreaks]` keep the following paragraph's lines.
-fn hardbreaks_attr(line: &str) -> bool {
-    let t = line.trim();
-    let Some(inner) = t.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) else {
-        return false;
-    };
-    if t.starts_with("[[") || inner.contains('[') {
+    let first = inner.trim_start_matches('[').chars().next();
+    let anchor = inner.starts_with('[');
+    if anchor && !inner.ends_with(']') {
         return false;
     }
-    inner.split(',').any(|part| {
-        let name = part.trim().trim_start_matches('%');
-        name == "hardbreaks"
+    first.is_none_or(|c| {
+        c == '_' || c.is_alphanumeric() || ".#%{,\"\'".contains(c) || (anchor && c == ']')
     })
 }
 
-fn attr_list(line: &str) -> bool {
-    let t = line.trim();
-    let Some(inner) = t.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) else {
-        return false;
-    };
-    !t.starts_with("[[") && !inner.contains('[')
+fn conditional_line(line: &str) -> bool {
+    ["ifdef::", "ifndef::", "ifeval::", "endif::"]
+        .iter()
+        .any(|name| line.starts_with(name))
 }
 
 fn block_macro(line: &str) -> bool {
-    let t = line.trim();
-    let Some(idx) = t.find("::") else {
+    let t = line.trim_end();
+    let Some((name, rest)) = t.split_once("::") else {
         return false;
     };
-    if idx == 0 {
-        return false;
-    }
-    let name = &t[..idx];
-    name.chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
         && t.ends_with(']')
-        && t[idx + 2..].contains('[')
+        && rest.contains('[')
 }
 
 fn adoc_pragma(line: &str) -> Option<bool> {
@@ -912,13 +873,26 @@ fn adoc_pragma(line: &str) -> Option<bool> {
     }
 }
 
+/// Marker of an item that has text on its line. Asciidoctor reads `1.` alone
+/// as text. Only a term may stand alone.
 fn item_marker_len(line: &str) -> Option<usize> {
-    adoc_list_marker_len(line).or_else(|| adoc_admonition_marker_len(line))
+    let item = &line[leading_ws(line)..];
+    let has_text = |len: &usize| {
+        !line[*len..].trim().is_empty()
+            || dlist_len(item).is_some()
+            || checklist_len(item).is_some()
+    };
+    marker_len(line).filter(has_text)
+}
+
+fn marker_len(line: &str) -> Option<usize> {
+    adoc_list_marker_len(line)
+        .or_else(|| adoc_admonition_marker_len(line).filter(|_| leading_ws(line) == 0))
 }
 
 /// Byte length of a list, callout, checklist, or definition marker,
-/// including the trailing space when the item has one. `None` when `line`
-/// is not a marker. The length covers a leading indent.
+/// including the blanks behind it. `None` when `line` is not a marker. The
+/// length covers a leading indent.
 pub(crate) fn adoc_list_marker_len(line: &str) -> Option<usize> {
     if line.contains('\n') {
         return None;
@@ -926,134 +900,113 @@ pub(crate) fn adoc_list_marker_len(line: &str) -> Option<usize> {
     let indent = leading_ws(line);
     let rest = &line[indent..];
     let body = checklist_len(rest)
-        .or_else(|| numbered_len(rest))
+        .or_else(|| ordered_len(rest))
         .or_else(|| bullet_len(rest))
-        .or_else(|| callout_len(rest))
+        .or_else(|| callout_len(rest).filter(|_| indent == 0))
         .or_else(|| dlist_len(rest))?;
     Some(indent + body)
 }
 
 /// Byte length of `NOTE:` / `TIP:` / `IMPORTANT:` / `WARNING:` / `CAUTION:`,
-/// including one trailing space when the body follows on the same line.
+/// including the blanks when the body follows on the same line.
 pub(crate) fn adoc_admonition_marker_len(line: &str) -> Option<usize> {
     if line.contains('\n') {
         return None;
     }
     let indent = leading_ws(line);
     let rest = &line[indent..];
-    const NAMES: [&str; 5] = ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"];
-    for name in NAMES {
-        let Some(after) = rest
-            .strip_prefix(name)
-            .and_then(|rest| rest.strip_prefix(':'))
-        else {
-            continue;
-        };
-        if after.starts_with(' ') {
-            return Some(indent + name.len() + 2);
-        }
-        if after.is_empty() {
-            return Some(indent + name.len() + 1);
-        }
-    }
-    None
+    ["NOTE:", "TIP:", "IMPORTANT:", "WARNING:", "CAUTION:"]
+        .iter()
+        .filter(|name| rest.starts_with(**name))
+        .find_map(|name| marker_with_blanks(rest, name.len(), true))
+        .map(|len| indent + len)
+}
+
+/// `len` plus the blanks behind it. Without one the marker is only text,
+/// unless it stands alone on its line and `alone` allows that.
+fn marker_with_blanks(rest: &str, len: usize, alone: bool) -> Option<usize> {
+    let blanks = leading_ws(&rest[len..]);
+    (blanks > 0 || (alone && rest.len() == len)).then_some(len + blanks)
 }
 
 fn checklist_len(rest: &str) -> Option<usize> {
-    let bullet = repeated(rest, '*')
-        .or_else(|| repeated(rest, '-'))
-        .or_else(|| repeated(rest, '.'))?;
-    let after_bullet = rest[bullet..].strip_prefix(' ')?;
-    let inner = after_bullet.strip_prefix('[')?;
-    let (box_body, after_box) = inner.split_once(']')?;
-    if !matches!(box_body, " " | "x" | "X" | "*") {
-        return None;
-    }
-    let box_len = 1 + box_body.len() + 1;
-    if after_box.starts_with(' ') {
-        Some(bullet + 1 + box_len + 1)
-    } else if after_box.is_empty() {
-        Some(bullet + 1 + box_len)
-    } else {
-        None
-    }
+    let bullet = bullet_len(rest)?;
+    let boxed = &rest[bullet..];
+    ["[ ]", "[x]", "[X]", "[*]"]
+        .iter()
+        .find(|mark| boxed.starts_with(**mark))?;
+    marker_with_blanks(boxed, 3, true).map(|len| bullet + len)
 }
 
-fn numbered_len(rest: &str) -> Option<usize> {
-    let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
-    if digits == 0 {
-        return None;
+/// `1.`, `a.`, `iv)`, and `..`.
+fn ordered_len(rest: &str) -> Option<usize> {
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits > 0 {
+        return rest[digits..]
+            .starts_with('.')
+            .then(|| marker_with_blanks(rest, digits + 1, true))?;
     }
-    let after = rest[digits..].strip_prefix('.')?;
-    if after.starts_with([' ', '\t']) {
-        Some(digits + 2)
-    } else if after.is_empty() {
-        Some(digits + 1)
-    } else {
-        None
+    let bytes = rest.as_bytes();
+    if bytes.first()?.is_ascii_alphabetic() && bytes.get(1) == Some(&b'.') {
+        return marker_with_blanks(rest, 2, false);
     }
-}
-
-fn bullet_len(rest: &str) -> Option<usize> {
-    for ch in ['*', '-', '.'] {
-        let Some(n) = repeated(rest, ch) else {
-            continue;
-        };
-        let after = &rest[n..];
-        if after.starts_with([' ', '\t']) {
-            return Some(n + 1);
-        }
+    let roman = rest
+        .bytes()
+        .take_while(|b| matches!(b, b'i' | b'v' | b'x' | b'I' | b'V' | b'X'))
+        .count();
+    if roman > 0 && bytes.get(roman) == Some(&b')') {
+        return marker_with_blanks(rest, roman + 1, false);
     }
     None
 }
 
+fn bullet_len(rest: &str) -> Option<usize> {
+    let mark = rest.chars().next()?;
+    let len = match mark {
+        '-' | '\u{2022}' => mark.len_utf8(),
+        '*' | '.' => rest.len() - rest.trim_start_matches(mark).len(),
+        _ => return None,
+    };
+    marker_with_blanks(rest, len, false)
+}
+
 fn callout_len(rest: &str) -> Option<usize> {
-    let inner = rest.strip_prefix('<')?;
-    let (digits, after) = inner.split_once('>')?;
-    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+    let (number, _) = rest.strip_prefix('<')?.split_once('>')?;
+    let valid = number == "." || (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()));
+    if !valid {
         return None;
     }
-    let marker = 1 + digits.len() + 1;
-    if after.starts_with(' ') {
-        Some(marker + 1)
-    } else if after.is_empty() {
-        Some(marker)
-    } else {
-        None
-    }
+    marker_with_blanks(rest, number.len() + 2, true)
 }
 
+/// `term::`, `term:::`, `term::::`, or `term;;` in front of a blank or the
+/// end of the line. The first one that fits ends the term.
 fn dlist_len(rest: &str) -> Option<usize> {
-    let idx = rest.find("::")?;
-    if idx == 0 {
+    if rest.starts_with("//") && !rest.starts_with("///") {
         return None;
     }
-    let term = &rest[..idx];
-    if !term.chars().any(|c| c.is_ascii_alphanumeric()) || term.contains('[') {
-        return None;
+    let bytes = rest.as_bytes();
+    let mut from = rest.chars().next()?.len_utf8();
+    while let Some(at) = rest[from..].find([':', ';']).map(|at| from + at) {
+        let mark = bytes[at];
+        let run = bytes[at..].iter().take_while(|&&b| b == mark).count();
+        let fits = if mark == b':' { run >= 2 } else { run == 2 };
+        let end = at + run;
+        if fits && let Some(len) = marker_with_blanks(rest, end, true) {
+            return Some(len);
+        }
+        from = end;
     }
-    let after = &rest[idx + 2..];
-    if after.contains('[') && rest.trim_end().ends_with(']') {
-        return None;
-    }
-    if after.starts_with(' ') {
-        Some(idx + 3)
-    } else if after.is_empty() {
-        Some(idx + 2)
-    } else {
-        None
-    }
+    None
 }
 
-fn repeated(rest: &str, ch: char) -> Option<usize> {
-    let n = rest.chars().take_while(|&c| c == ch).count();
-    if n == 0 { None } else { Some(n) }
+/// A line of wide spaces holds text.
+fn is_blank(line: &str) -> bool {
+    line.trim_matches([' ', '\t']).is_empty()
 }
 
 fn leading_ws(line: &str) -> usize {
-    line.bytes()
-        .take_while(|&b| b == b' ' || b == b'\t')
-        .count()
+    line.len() - line.trim_start_matches([' ', '\t']).len()
 }
 
 /// Tag for an AsciiDoc line that would open a block at column 0.
@@ -1067,7 +1020,7 @@ pub(crate) fn adoc_line_start_tag(line: &str) -> Option<&'static str> {
     if delimiter(line).is_some() {
         return Some("delim");
     }
-    if is_structure_line(line) {
+    if is_structure_line(line) || plus_continuation(line) || keeps_line(line) {
         return Some("structure");
     }
     if adoc_list_marker_len(line).is_some() {

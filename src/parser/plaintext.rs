@@ -3,6 +3,13 @@ use crate::parser::{
     push_prose_line,
 };
 
+/// A wide space at the edge of a line is text, not layout. True for a line
+/// that has one, and for a line without any text.
+pub(crate) fn has_edge_blank(line: &str) -> bool {
+    let text = line.trim_matches([' ', '\t']);
+    text.is_empty() || text.len() != text.trim().len()
+}
+
 /// A sentence of `text` ends in front of a blank that is not a space or a
 /// tab: a no-break space, U+3000, or another wide space.
 ///

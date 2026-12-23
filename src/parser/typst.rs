@@ -13,7 +13,7 @@
 //! markup, and it joins two lines only where Typst reads their newline as a
 //! space.
 
-use crate::parser::plaintext::sentence_ends_in_wide_blank;
+use crate::parser::plaintext::{has_edge_blank, sentence_ends_in_wide_blank};
 use crate::parser::{
     ByteSpan, FormatParser, Line, ProseBuf, SpannedRegion, flush_prose_spanned, iter_lines,
     join_prose_gap, span::trim_line_text,
@@ -1304,13 +1304,6 @@ fn take_markup_line(
         }
     }
     push_with_tail(lines, map, i, base, from, tail, out)
-}
-
-/// A wide space at the edge of a line is text, not layout. True for a line
-/// that has one, and for a line without any text.
-fn has_edge_blank(line: &str) -> bool {
-    let text = line.trim_matches([' ', '\t']);
-    text.is_empty() || text.len() != text.trim().len()
 }
 
 /// Lines that hold no prose, or whose blanks a rewrite would change.
