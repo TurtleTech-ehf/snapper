@@ -1138,7 +1138,13 @@ struct Builder<'a> {
     hang: Option<Hang>,
     /// The next line may be joined onto the held prose.
     open: bool,
+    /// Lines of the source in the held prose.
+    lines: usize,
 }
+
+/// A list item is not joined over more lines than this. The reflow stage
+/// walks a hung paragraph once for each of its lines.
+const MAX_HUNG_LINES: usize = 1000;
 
 impl<'a> Builder<'a> {
     fn flush(&mut self) {
@@ -1147,6 +1153,7 @@ impl<'a> Builder<'a> {
             self.slice(term);
         }
         self.open = false;
+        self.lines = 0;
     }
 
     fn slice(&mut self, span: ByteSpan) {
@@ -1154,6 +1161,15 @@ impl<'a> Builder<'a> {
             self.regions
                 .push(SpannedRegion::structure(self.input, span));
         }
+    }
+
+    /// Emit the held lines as they stand.
+    fn keep_held(&mut self) {
+        if let Some(span) = self.span.take() {
+            self.prose.clear();
+            self.slice(span);
+        }
+        self.flush();
     }
 
     /// Emit a whole line as it stands.
@@ -1175,6 +1191,7 @@ impl<'a> Builder<'a> {
         if !self.prose.is_empty() {
             join_prose_gap(&mut self.prose);
         }
+        self.lines += 1;
         // A no-break space or a wide space at either end is part of the text.
         self.prose.push_str(trim_line_text(&line.text[from..to]));
         let end = line.start + to;
@@ -1198,6 +1215,7 @@ impl FormatParser for TypstParser {
             term: None,
             hang: None,
             open: false,
+            lines: 0,
         };
         let mut pragma_off = false;
         let mut i = 0;
@@ -1294,6 +1312,11 @@ fn take_markup_line(
         let same_block = in_hang || (out.hang.is_none() && indent == 0);
         let joins = !out.prose.ends_with(is_cjk) && !body.starts_with(is_cjk);
         if out.open && same_block && joins && !is_lone_expression(body) {
+            if out.hang.is_some() && out.lines >= MAX_HUNG_LINES {
+                out.keep_held();
+                out.keep(line);
+                return i + 1;
+            }
             from = 0;
         } else {
             out.flush();

@@ -235,3 +235,12 @@ fn a_full_stop_in_front_of_a_tie_or_an_operator_does_not_break() {
         "See prof.~dr.~Smith and a != b here.\nNext.\n",
     );
 }
+
+#[test]
+fn a_list_item_of_very_many_lines_ends_in_time() {
+    // Each line end of a hung paragraph costs a walk over the paragraph.
+    let input = format!("- a\n{}", "  etc.\n".repeat(60_000));
+    let started = std::time::Instant::now();
+    assert_typst_unchanged(&input);
+    assert!(started.elapsed() < std::time::Duration::from_secs(60));
+}
