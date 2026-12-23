@@ -1373,6 +1373,7 @@ struct Blocks<'a> {
     // from which the same search has to run again. Without them a long
     // paragraph is searched to its end for every one of its lines.
     no_title: HashMap<usize, usize>,
+    no_underline: HashMap<usize, usize>,
     no_bracket: HashMap<usize, usize>,
     /// Keyed by containers and "opened with tildes". Holds the length of the
     /// shortest fence that was looked for, too.
@@ -1400,6 +1401,7 @@ impl<'a> Blocks<'a> {
             kept_text: false,
             pragma_off: false,
             no_title: HashMap::new(),
+            no_underline: HashMap::new(),
             no_bracket: HashMap::new(),
             no_fence: HashMap::new(),
             tags: HashMap::new(),
@@ -1654,6 +1656,19 @@ impl<'a> Blocks<'a> {
             }
         }
         self.leave(depth, false);
+        if let Some((
+            Container::Item {
+                kind: ItemKind::Definition,
+                ..
+            },
+            _,
+        )) = container_at(view, stands, defines)
+            && let Some(end) = self.underline_below(i, depth)
+        {
+            self.keep_rows(i..end + 1);
+            self.above = None;
+            return end + 1;
+        }
         self.start(i, view, stands, defines)
     }
 
@@ -2387,6 +2402,30 @@ impl<'a> Blocks<'a> {
             end += 1;
             rest = self.text_row(end, depth)?.text;
         }
+    }
+
+    /// The row that underlines the text which goes on in line `i`. A renderer
+    /// without definition lists shows a heading then, also when a line of it
+    /// starts with `:`.
+    fn underline_below(&mut self, i: usize, depth: usize) -> Option<usize> {
+        if self.no_underline.get(&depth).is_some_and(|&end| i < end) {
+            return None;
+        }
+        let mut end = i + 1;
+        loop {
+            if self
+                .inner(end, depth)
+                .is_some_and(|row| row.indent() < 4 && is_setext_underline(row.leaf()))
+            {
+                return Some(end);
+            }
+            if self.text_row(end, depth).is_none() {
+                break;
+            }
+            end += 1;
+        }
+        self.no_underline.insert(depth, end);
+        None
     }
 
     /// Below a definition, whether another one follows the text that goes on

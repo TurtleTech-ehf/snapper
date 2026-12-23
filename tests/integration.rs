@@ -82,6 +82,8 @@ mod md_four_space_nested_list;
 mod md_gfm_alerts;
 #[path = "md_gfm_table_lazy_rows.rs"]
 mod md_gfm_table_lazy_rows;
+#[path = "md_heading_with_colon.rs"]
+mod md_heading_with_colon;
 #[path = "md_html_comment_indent.rs"]
 mod md_html_comment_indent;
 #[path = "md_html_type6_close.rs"]
