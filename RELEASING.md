@@ -84,11 +84,13 @@ gh workflow run crates.yml --ref main -f dry_run=true
    is pending.
 
    Without a pull request, the release commit itself has to carry the required
-   checks before `main` takes it. Start the workflows on the release branch,
-   and push the very same commit to `main` when they are green:
+   checks before `main` takes it. A push to a `release/` branch runs them; a
+   run started by hand does not count there. Start the other workflows by hand,
+   and push the very same commit to `main` when all of them are green:
 
    ```sh
-   for w in ci ci_prek ci_docs wasm web; do
+   git push origin release/vX.Y.Z
+   for w in ci_docs wasm web; do
      gh workflow run "$w.yml" --ref release/vX.Y.Z
    done
    git push origin release/vX.Y.Z:main

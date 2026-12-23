@@ -1,11 +1,11 @@
 name: Pre-checks
 
 on:
-  # `main` requires two of these checks. By hand they run on the commit
-  # that is about to go there.
   workflow_dispatch:
   push:
-    branches: [main]
+    # `main` takes a release commit only with two of these checks, and a run
+    # that was started by hand does not count.
+    branches: [main, "release/**"]
   pull_request:
     branches: [main]
   schedule:
@@ -27,7 +27,7 @@ jobs:
 
   release-ready:
     name: Release readiness gate
-    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')
+    if: startsWith(github.head_ref || github.ref_name, 'release/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
