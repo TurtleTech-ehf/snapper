@@ -311,17 +311,17 @@ fn asciidoc_titles_need_a_matching_underline() {
     );
 
     for mark in ['~', '^', '+'] {
-        let title = format!("Title\n{0}{0}{0}{0}{0}\n\nAfter title. Next one.\n", mark);
+        let title = format!("Title\n{mark}{mark}{mark}{mark}{mark}\n\nAfter title. Next one.\n");
         let out = formatted(Format::AsciiDoc, &title);
         assert!(
-            out.starts_with(&format!("Title\n{0}{0}{0}{0}{0}\n", mark)),
+            out.starts_with(&format!("Title\n{mark}{mark}{mark}{mark}{mark}\n")),
             "{mark} is a title underline:\n{out}"
         );
         assert!(
             out.contains("After title.\nNext one.\n"),
             "the paragraph under a {mark} title splits:\n{out}"
         );
-        let prose = format!("Not a title. Really not.\n{0}{0}{0}{0}{0}\n", mark);
+        let prose = format!("Not a title. Really not.\n{mark}{mark}{mark}{mark}{mark}\n");
         let out = formatted(Format::AsciiDoc, &prose);
         assert!(
             out.contains("Not a title.\nReally not.\n"),
