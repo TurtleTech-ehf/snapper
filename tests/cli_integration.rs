@@ -1162,3 +1162,232 @@ fn output_file_gets_every_input_like_stdout() {
     assert_eq!(written, String::from_utf8(stdout.stdout).unwrap());
     assert_eq!(written, "A one.\nA two.\nB one.\nB two.\n");
 }
+
+/// Some editors save while snapper runs. The formatter of a code block stands
+/// in for one here, because it runs between the read and the write.
+#[cfg(unix)]
+#[test]
+fn in_place_keeps_what_was_saved_while_it_formatted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join(".snapperrc.toml"),
+        "[code.rust]\nformatter = [\"sh\", \"-c\", \"echo 'Saved. Meanwhile.' > a.md; cat\"]\n",
+    )
+    .unwrap();
+    fs::write(root.join("a.md"), "One. Two.\n\n```rust\nfn a() {}\n```\n").unwrap();
+    fs::write(root.join("b.md"), "One. Two.\n").unwrap();
+    let out = snapper_binary()
+        .args(["--in-place", "--format-code", "a.md", "b.md"])
+        .current_dir(root)
+        .output()
+        .expect("run snapper");
+    assert_eq!(
+        fs::read_to_string(root.join("a.md")).unwrap(),
+        "Saved. Meanwhile.\n"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("a.md was changed"),
+        "{stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("b.md")).unwrap(),
+        "One.\nTwo.\n",
+        "the other file is still formatted"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn in_place_leaves_a_link_alone_and_writes_through_a_linked_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("real")).unwrap();
+    for name in ["real/a.md", "target.md"] {
+        fs::write(root.join(name), "One. Two.\n").unwrap();
+    }
+    std::os::unix::fs::symlink("real", root.join("linked")).unwrap();
+    std::os::unix::fs::symlink("target.md", root.join("link.md")).unwrap();
+    let out = snapper_binary()
+        .args(["--in-place", "link.md", "linked/a.md"])
+        .current_dir(root)
+        .output()
+        .expect("run snapper");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        fs::read_link(root.join("link.md")).ok().as_deref(),
+        Some(Path::new("target.md")),
+        "the link must not become a copy of its target: {stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("target.md")).unwrap(),
+        "One. Two.\n"
+    );
+    assert!(
+        !out.status.success() && stderr.contains("link.md is a symbolic link"),
+        "{stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("real/a.md")).unwrap(),
+        "One.\nTwo.\n",
+        "{stderr}"
+    );
+}
+
+/// The size limit stands in for a full disk. It stops the write in the middle.
+#[cfg(unix)]
+#[test]
+fn a_failed_output_write_keeps_the_old_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let old = "Old text.\n";
+    fs::write(root.join("out.md"), old).unwrap();
+    fs::write(root.join("in.md"), "One. Two.\n\n".repeat(2000)).unwrap();
+    let out = Command::new("sh")
+        .args(["-c", "ulimit -f 1; exec \"$0\" in.md -o out.md"])
+        .arg(env!("CARGO_BIN_EXE_snapper"))
+        .current_dir(root)
+        .output()
+        .expect("run snapper");
+    assert!(!out.status.success());
+    assert_eq!(fs::read_to_string(root.join("out.md")).unwrap(), old);
+}
+
+/// There is nothing to replace in a pipe or a device.
+#[cfg(unix)]
+#[test]
+fn output_to_a_device_goes_to_the_device() {
+    let out = pipe_stdin(
+        "One. Two.\n",
+        &["--format", "markdown", "-o", "/dev/stdout"],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"One.\nTwo.\n");
+}
+
+/// `snapper watch` in `dir`. Stopped when dropped.
+#[cfg(unix)]
+struct Watch(std::process::Child);
+
+#[cfg(unix)]
+impl Watch {
+    fn start(dir: &Path, args: &[&str], path: Option<&std::ffi::OsStr>) -> Self {
+        use std::io::BufRead;
+        let mut cmd = snapper_binary();
+        cmd.args(args)
+            .current_dir(dir)
+            .env("SNAPPER_PANDOC_CACHE", "0")
+            .stderr(std::process::Stdio::piped());
+        if let Some(path) = path {
+            cmd.env("PATH", path);
+        }
+        let mut child = cmd.spawn().expect("run snapper watch");
+        let mut lines = std::io::BufReader::new(child.stderr.take().unwrap()).lines();
+        lines
+            .by_ref()
+            .map_while(Result::ok)
+            .find(|line| line.contains("Watching"))
+            .expect("the watcher must start");
+        std::thread::spawn(move || lines.for_each(drop));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Self(child)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Wait until `path` holds `expected`, and return what it holds at the end.
+#[cfg(unix)]
+fn settle(path: &Path, expected: &str) -> String {
+    let start = std::time::Instant::now();
+    loop {
+        let text = fs::read_to_string(path).unwrap_or_default();
+        if text == expected || start.elapsed().as_secs() >= 10 {
+            return text;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn watch_formats_a_save_right_after_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let note = dir.path().join("a.md");
+    fs::write(&note, "").unwrap();
+    let _watch = Watch::start(dir.path(), &["watch", "a.md"], None);
+    fs::write(&note, "One. Two.\n").unwrap();
+    assert_eq!(settle(&note, "One.\nTwo.\n"), "One.\nTwo.\n");
+    fs::write(&note, "Three. Four.\n").unwrap();
+    assert_eq!(settle(&note, "Three.\nFour.\n"), "Three.\nFour.\n");
+}
+
+/// The stand-in for pandoc saves the file when it is asked for the text, which
+/// is after snapper read the file and before it writes it.
+#[cfg(all(unix, feature = "pandoc"))]
+#[test]
+fn watch_keeps_what_was_saved_while_it_formatted() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let note = dir.path().join("a.rst");
+    let pandoc = dir.path().join("pandoc");
+    fs::write(
+        &pandoc,
+        r#"#!/bin/sh
+case "$*" in
+--version) echo 'pandoc 3.8'; exit ;;
+*'-f json'*) ;;
+*) cat >/dev/null
+   echo '{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[]}'; exit ;;
+esac
+cat >/dev/null
+if [ -e saved ]; then printf 'Saved.\nMeanwhile.\n'; exit; fi
+touch saved
+echo 'Saved. Meanwhile.' > a.rst
+echo 'Old text.'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&pandoc, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&note, "").unwrap();
+    let old = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        std::iter::once(dir.path().to_path_buf()).chain(std::env::split_paths(&old)),
+    )
+    .unwrap();
+    let args = ["--use-pandoc", "--pandoc-backend", "cli", "watch", "a.rst"];
+    let _watch = Watch::start(dir.path(), &args, Some(&path));
+    fs::write(&note, "Old text. Here.\n").unwrap();
+    let expected = "Saved.\nMeanwhile.\n";
+    assert_eq!(settle(&note, expected), expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn watch_does_not_write_to_a_link_beside_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let alias = dir.path().join("alias.md");
+    let other = dir.path().join("b.md");
+    fs::write(dir.path().join("a.md"), "One. Two.\n").unwrap();
+    fs::write(&other, "").unwrap();
+    let _watch = Watch::start(dir.path(), &["watch", "a.md", "b.md"], None);
+    std::os::unix::fs::symlink("a.md", &alias).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    fs::write(&other, "Three. Four.\n").unwrap();
+    assert_eq!(settle(&other, "Three.\nFour.\n"), "Three.\nFour.\n");
+    assert_eq!(
+        fs::read_link(&alias).ok().as_deref(),
+        Some(Path::new("a.md"))
+    );
+}

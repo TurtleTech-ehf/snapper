@@ -254,7 +254,8 @@ fn same_directory(left: &Path, right: &Path) -> bool {
 pub fn ensure_inside_workdir_repo(path: &Path) -> Result<()> {
     let cwd = std::env::current_dir().context("failed to read the current directory")?;
     let top = toplevel(&cwd)?;
-    ensure_resolved_inside(path, &top)
+    ensure_resolved_inside(path, &top)?;
+    Ok(())
 }
 
 /// Write `contents` to the file `path` resolves to, inside the work tree.
@@ -264,20 +265,32 @@ pub fn ensure_inside_workdir_repo(path: &Path) -> Result<()> {
 /// file outside the repository. A hard-linked file is left untouched unless
 /// `hardlinks` is [`HardlinkPolicy::Break`], which replaces this path only.
 pub fn write_inside_repo(path: &Path, contents: &str, hardlinks: HardlinkPolicy) -> Result<()> {
+    write_resolved_inside(path, None, contents, hardlinks)
+}
+
+/// Like [`write_inside_repo`] for `contents` made from `read`. A file that is
+/// not `read` any more is left alone.
+pub fn write_read_file_inside_repo(
+    path: &Path,
+    read: &str,
+    contents: &str,
+    hardlinks: HardlinkPolicy,
+) -> Result<()> {
+    write_resolved_inside(path, Some(read), contents, hardlinks)
+}
+
+fn write_resolved_inside(
+    path: &Path,
+    read: Option<&str>,
+    contents: &str,
+    hardlinks: HardlinkPolicy,
+) -> Result<()> {
     let cwd = std::env::current_dir().context("failed to read the current directory")?;
     let top = toplevel(&cwd)?;
-    ensure_resolved_inside(path, &top)?;
-    let resolved = match path.canonicalize() {
-        Ok(resolved) => resolved,
-        Err(source) => {
-            return Err(RepoPathError::Unresolved {
-                path: path.to_path_buf(),
-                source,
-            }
-            .into());
-        }
-    };
-    write_with_policy(&resolved, contents, hardlinks)
+    // The checked path is the one that is written. Resolving the link again
+    // could end at another file.
+    let resolved = ensure_resolved_inside(path, &top)?;
+    write_with_policy(&resolved, contents, hardlinks, read)
 }
 
 /// Why a `--changed` path was not accepted.
@@ -357,10 +370,26 @@ pub struct FileChanged {
     pub path: PathBuf,
 }
 
+/// The file is not the text that was formatted any more.
+#[derive(Debug, thiserror::Error)]
+#[error("{path} was changed while it was being formatted; it is left as it is now")]
+pub struct ChangedSinceRead {
+    /// The path that was left unwritten.
+    pub path: PathBuf,
+}
+
+/// `path` is a symbolic link, and the write was refused.
+#[derive(Debug, thiserror::Error)]
+#[error("{path} is a symbolic link; it is left as it is, name the file it points to instead")]
+pub struct SymbolicLink {
+    /// The link that was left untouched.
+    pub path: PathBuf,
+}
+
 /// Replace `dest` with `contents`, refusing a hard link.
 #[cfg(test)]
 fn write_replacing(dest: &Path, contents: &str) -> Result<()> {
-    write_with_policy(dest, contents, HardlinkPolicy::Refuse)
+    write_with_policy(dest, contents, HardlinkPolicy::Refuse, None)
 }
 
 /// Replace `dest` with `contents`.
@@ -394,12 +423,22 @@ fn write_replacing(dest: &Path, contents: &str) -> Result<()> {
 /// A symlink at `dest` is not followed: `renameat` replaces the directory
 /// entry. Its replacement mode is the resolved target's permission bits.
 ///
+/// With `read`, the text `contents` was made from, the file is compared with
+/// it right before `renameat`. A file someone saved in the meantime is left
+/// alone ([`ChangedSinceRead`]). Between the comparison and the rename there is
+/// no more work, but no system call does both.
+///
 /// The new bytes are synced before `renameat`, and the parent descriptor is
 /// synced after it. Windows cannot open a directory without
 /// `FILE_FLAG_BACKUP_SEMANTICS` and has no directory descriptor here, so
 /// that path is best-effort: a private temporary file is renamed by path,
 /// and a successful rename is not reported as a failure.
-fn write_with_policy(dest: &Path, contents: &str, policy: HardlinkPolicy) -> Result<()> {
+fn write_with_policy(
+    dest: &Path,
+    contents: &str,
+    policy: HardlinkPolicy,
+    read: Option<&str>,
+) -> Result<()> {
     let meta = match std::fs::symlink_metadata(dest) {
         Ok(meta) => Some(meta),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
@@ -407,16 +446,23 @@ fn write_with_policy(dest: &Path, contents: &str, policy: HardlinkPolicy) -> Res
             return Err(err).with_context(|| format!("failed to stat {}", dest.display()));
         }
     };
-    if let Some(meta) = meta.as_ref() {
-        ensure_hard_links(dest, meta, policy)?;
+    match meta.as_ref() {
+        Some(meta) => ensure_hard_links(dest, meta, policy)?,
+        None if read.is_some() => {
+            return Err(ChangedSinceRead {
+                path: dest.to_path_buf(),
+            }
+            .into());
+        }
+        None => {}
     }
     #[cfg(unix)]
     {
-        write_unix(dest, contents, meta.as_ref())
+        write_unix(dest, contents, meta.as_ref(), read)
     }
     #[cfg(not(unix))]
     {
-        write_best_effort(dest, contents, meta.as_ref())
+        write_best_effort(dest, contents, meta.as_ref(), read)
     }
 }
 
@@ -426,7 +472,49 @@ fn write_with_policy(dest: &Path, contents: &str, policy: HardlinkPolicy) -> Res
 /// replaced, not followed. A hard link is refused unless `hardlinks` is
 /// [`HardlinkPolicy::Break`].
 pub fn replace_file(path: &Path, contents: &str, hardlinks: HardlinkPolicy) -> Result<()> {
-    write_with_policy(path, contents, hardlinks)
+    write_with_policy(path, contents, hardlinks, None)
+}
+
+/// Replace `path` with `contents`, which was made from `read`.
+///
+/// Like [`replace_file`], but a file that is not `read` any more is left alone
+/// ([`ChangedSinceRead`]), and so is a symbolic link ([`SymbolicLink`]). In the
+/// place of a link there would be a copy of the text it points to.
+pub fn replace_read_file(
+    path: &Path,
+    read: &str,
+    contents: &str,
+    hardlinks: HardlinkPolicy,
+) -> Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Err(SymbolicLink {
+            path: path.to_path_buf(),
+        }
+        .into());
+    }
+    write_with_policy(path, contents, hardlinks, Some(read))
+}
+
+/// Write `contents` to the file the user named with `--output`.
+///
+/// The file is replaced as a whole, so a full disk does not cost the old text.
+/// A link is followed to the file it names. A pipe or a device is no file to
+/// replace and is written to as it is.
+pub fn write_output(path: &Path, contents: &str, hardlinks: HardlinkPolicy) -> Result<()> {
+    let is_stream = ["/dev", "/proc"].iter().any(|dir| path.starts_with(dir))
+        || std::fs::metadata(path).is_ok_and(|meta| !meta.is_file());
+    let is_link = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink());
+    let resolved = if is_link {
+        path.canonicalize().ok()
+    } else {
+        Some(path.to_path_buf())
+    };
+    match resolved {
+        Some(file) if !is_stream => write_with_policy(&file, contents, hardlinks, None),
+        // A link to a file that does not exist yet has no old text to lose.
+        _ => std::fs::write(path, contents)
+            .with_context(|| format!("failed to write {}", path.display())),
+    }
 }
 
 /// Permission bits to put on a replacement. Special bits are not copied.
@@ -459,7 +547,12 @@ fn kept_mode(meta: &std::fs::Metadata) -> u32 {
 /// operations. This does not close the races the Unix directory descriptor
 /// closes. A successful rename is not reported as a failure.
 #[cfg(not(unix))]
-fn write_best_effort(dest: &Path, contents: &str, meta: Option<&std::fs::Metadata>) -> Result<()> {
+fn write_best_effort(
+    dest: &Path,
+    contents: &str,
+    meta: Option<&std::fs::Metadata>,
+    read: Option<&str>,
+) -> Result<()> {
     let parent = dest
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty());
@@ -475,6 +568,18 @@ fn write_best_effort(dest: &Path, contents: &str, meta: Option<&std::fs::Metadat
         }
     }
     sync_file(tmp.as_file()).with_context(|| format!("failed to sync {}", tmp.path().display()))?;
+    if let Some(read) = read {
+        let now = std::fs::read(dest).ok();
+        if now.as_deref() == Some(contents.as_bytes()) {
+            return Ok(());
+        }
+        if now.as_deref() != Some(read.as_bytes()) {
+            return Err(ChangedSinceRead {
+                path: dest.to_path_buf(),
+            }
+            .into());
+        }
+    }
     tmp.persist(dest).map_err(|err| {
         anyhow::Error::from(err.error).context(format!("failed to replace {}", dest.display()))
     })?;
@@ -620,11 +725,21 @@ fn write_all_checked(file: &mut impl Write, bytes: &[u8]) -> std::io::Result<()>
 /// ancestor directories above the parent. `O_NOFOLLOW` applies only to the
 /// last component of the parent path.
 #[cfg(unix)]
-fn write_unix(dest: &Path, contents: &str, meta: Option<&std::fs::Metadata>) -> Result<()> {
+fn write_unix(
+    dest: &Path,
+    contents: &str,
+    meta: Option<&std::fs::Metadata>,
+    read: Option<&str>,
+) -> Result<()> {
     let parent = dest
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    // A directory the user reaches through a link is fine. From here on its
+    // real name must not turn into one.
+    let parent = &parent
+        .canonicalize()
+        .with_context(|| format!("failed to resolve {}", parent.display()))?;
     let name = dest
         .file_name()
         .with_context(|| format!("failed to replace {}", dest.display()))?;
@@ -677,21 +792,51 @@ fn write_unix(dest: &Path, contents: &str, meta: Option<&std::fs::Metadata>) -> 
             .into());
         }
     }
-    let mode = meta
-        .map(|meta| replacement_mode(dest, meta))
-        .unwrap_or(0o600);
+    let mode = meta.map(|meta| replacement_mode(dest, meta));
     let tmp_name = temp_file_name()?;
-    let tmp_fd = rustix::fs::openat(&dir, &tmp_name, temp_open_flags(), open_mode(mode & 0o600))
+    // A new file gets what the umask leaves, like any file a program creates.
+    let create_mode = open_mode(mode.map_or(0o666, |mode| mode & 0o600));
+    let tmp_fd = rustix::fs::openat(&dir, &tmp_name, temp_open_flags(), create_mode)
         .with_context(|| format!("failed to create a temporary file in {}", parent.display()))?;
-    if let Err(err) = write_temp(tmp_fd, dest, contents, mode, meta) {
+    let replaced = write_temp(tmp_fd, dest, contents, mode, meta).and_then(|()| {
+        if let Some(read) = read {
+            let now = read_entry(&dir, name).ok();
+            if now.as_deref() == Some(contents.as_bytes()) {
+                return Ok(false);
+            }
+            if now.as_deref() != Some(read.as_bytes()) {
+                return Err(ChangedSinceRead {
+                    path: dest.to_path_buf(),
+                }
+                .into());
+            }
+        }
+        rustix::fs::renameat(&dir, &tmp_name, &dir, name)
+            .with_context(|| format!("failed to replace {}", dest.display()))?;
+        Ok(true)
+    });
+    if !matches!(replaced, Ok(true)) {
         let _ = rustix::fs::unlinkat(&dir, &tmp_name, rustix::fs::AtFlags::empty());
-        return Err(err);
+        return replaced.map(|_| ());
     }
-    rustix::fs::renameat(&dir, &tmp_name, &dir, name)
-        .with_context(|| format!("failed to replace {}", dest.display()))?;
     let dir_file = std::fs::File::from(dir);
     sync_file(&dir_file).with_context(|| format!("failed to sync {}", parent.display()))?;
     Ok(())
+}
+
+/// The bytes of the regular file `name` in `dir`. A symlink is not followed.
+#[cfg(unix)]
+fn read_entry(dir: &std::os::fd::OwnedFd, name: &std::ffi::OsStr) -> std::io::Result<Vec<u8>> {
+    // `O_NONBLOCK`: a pipe in the place of the file must not hold us up.
+    let flags = target_open_flags() | rustix::fs::OFlags::NONBLOCK;
+    let fd = rustix::fs::openat(dir, name, flags, rustix::fs::Mode::empty())?;
+    let mut file = std::fs::File::from(fd);
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut bytes)?;
+    Ok(bytes)
 }
 
 /// `O_DIRECTORY|O_NOFOLLOW` on the last component of the parent path.
@@ -788,15 +933,17 @@ fn write_temp(
     tmp_fd: std::os::fd::OwnedFd,
     dest: &Path,
     contents: &str,
-    mode: u32,
+    mode: Option<u32>,
     meta: Option<&std::fs::Metadata>,
 ) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mut file = std::fs::File::from(tmp_fd);
     write_all_checked(&mut file, contents.as_bytes())
         .with_context(|| format!("failed to write {}", dest.display()))?;
-    file.set_permissions(std::fs::Permissions::from_mode(mode))
-        .with_context(|| format!("failed to keep mode {mode:o} on {}", dest.display()))?;
+    if let Some(mode) = mode {
+        file.set_permissions(std::fs::Permissions::from_mode(mode))
+            .with_context(|| format!("failed to keep mode {mode:o} on {}", dest.display()))?;
+    }
     if let Some(meta) = meta
         && !meta.file_type().is_symlink()
     {
@@ -1049,7 +1196,8 @@ fn current_euid() -> u32 {
     unsafe { geteuid() }
 }
 
-fn ensure_resolved_inside(path: &Path, top: &Path) -> Result<()> {
+/// The canonical form of `path`, which has to be under `top`.
+fn ensure_resolved_inside(path: &Path, top: &Path) -> Result<PathBuf> {
     let top_c = top.canonicalize().unwrap_or_else(|_| top.to_path_buf());
     let resolved = match path.canonicalize() {
         Ok(resolved) => resolved,
@@ -1062,7 +1210,7 @@ fn ensure_resolved_inside(path: &Path, top: &Path) -> Result<()> {
         }
     };
     if resolved.starts_with(&top_c) {
-        return Ok(());
+        return Ok(resolved);
     }
     Err(RepoPathError::OutsideResolved {
         path: path.to_path_buf(),
@@ -1523,7 +1671,7 @@ index 111..222 100644
         let replaced = "REPLACED-BYTES-now\n";
         std::fs::write(&first, original).unwrap();
         std::fs::hard_link(&first, &second).unwrap();
-        write_with_policy(&first, replaced, HardlinkPolicy::Break).unwrap();
+        write_with_policy(&first, replaced, HardlinkPolicy::Break, None).unwrap();
         assert_eq!(std::fs::read_to_string(&first).unwrap(), replaced);
         assert_eq!(
             std::fs::read_to_string(&second).unwrap(),
@@ -1946,6 +2094,58 @@ index 111..222 100644
 
     #[cfg(unix)]
     #[test]
+    fn a_file_saved_after_it_was_read_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("notes.md");
+        let read = "One. Two.\n";
+        for (now, formatted_twice) in [("One. Two. Three.\n", false), ("One.\nTwo.\n", true)] {
+            std::fs::write(&dest, read).unwrap();
+            let hook_path = dest.clone();
+            arm_before_target_open(move || std::fs::write(&hook_path, now).unwrap());
+            let result = replace_read_file(&dest, read, "One.\nTwo.\n", HardlinkPolicy::Refuse);
+            assert_eq!(std::fs::read_to_string(&dest).unwrap(), now);
+            assert_eq!(result.is_ok(), formatted_twice, "{result:?}");
+            assert!(snapper_temps(dir.path()).is_empty());
+        }
+        std::fs::remove_file(&dest).unwrap();
+        let err = replace_read_file(&dest, read, "x\n", HardlinkPolicy::Refuse).unwrap_err();
+        assert!(err.is::<ChangedSinceRead>(), "{err}");
+        assert!(!dest.exists(), "a deleted file must not come back");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_not_replaced_by_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.md");
+        let link = dir.path().join("link.md");
+        std::fs::write(&real, "One. Two.\n").unwrap();
+        std::os::unix::fs::symlink("real.md", &link).unwrap();
+        let err =
+            replace_read_file(&link, "One. Two.\n", "x\n", HardlinkPolicy::Refuse).unwrap_err();
+        assert!(err.is::<SymbolicLink>(), "{err}");
+        assert_eq!(
+            std::fs::read_link(&link).unwrap(),
+            Path::new("real.md"),
+            "the link must stay"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_is_readable_like_any_other() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let plain = dir.path().join("plain.md");
+        std::fs::write(&plain, "").unwrap();
+        let new = dir.path().join("new.md");
+        write_output(&new, "One.\n", HardlinkPolicy::Refuse).unwrap();
+        assert_eq!(mode(&new), mode(&plain));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn an_unverifiable_link_count_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("notes.md");
@@ -1982,7 +2182,7 @@ index 111..222 100644
         let dest = dir.path().join("notes.md");
         std::fs::write(&dest, "ORIGINAL-BYTES-stay\n").unwrap();
         arm_link_query_failure();
-        write_with_policy(&dest, "REPLACED-BYTES-now\n", HardlinkPolicy::Break).unwrap();
+        write_with_policy(&dest, "REPLACED-BYTES-now\n", HardlinkPolicy::Break, None).unwrap();
         assert_eq!(
             std::fs::read_to_string(&dest).unwrap(),
             "REPLACED-BYTES-now\n"
