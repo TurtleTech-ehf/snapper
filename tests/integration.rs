@@ -240,6 +240,8 @@ mod org_wrap_created_link;
 mod org_wrap_file_token;
 #[path = "pandoc_ast_backend.rs"]
 mod pandoc_ast_backend;
+#[path = "pandoc_region_markdown.rs"]
+mod pandoc_region_markdown;
 #[path = "path_rules.rs"]
 mod path_rules;
 #[path = "range_context.rs"]
