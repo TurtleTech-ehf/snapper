@@ -346,12 +346,32 @@ fn ends_sentence_punct_tracked(s: &str, links: Option<&[usize]>) -> bool {
     let mut core = s.trim_end();
     loop {
         let next = strip_trailing_md_link_dest(core, links).trim_end_matches(SENTENCE_CLOSERS);
+        let next = strip_closer_escape(core, next);
         if next.len() == core.len() {
             break;
         }
         core = next;
     }
     core.ends_with('.') || core.ends_with('!') || core.ends_with('?')
+}
+
+/// `core` is `whole` without its trailing closers. Drop the backslash that
+/// escapes the first of them, so `One.\*` is seen to end in a full stop.
+///
+/// An even run of backslashes escapes itself (`One.\\*`). `\)`, `\]` and
+/// `\}` are TeX and keep theirs. A later backtick closes a code span, where
+/// a backslash is only a backslash (`` `a.\*` ``).
+pub(crate) fn strip_closer_escape<'a>(whole: &str, core: &'a str) -> &'a str {
+    let closers = &whole[core.len()..];
+    if !closers.starts_with(['*', '_', '`', '~', '"', '\'']) || closers[1..].contains('`') {
+        return core;
+    }
+    let slashes = core.bytes().rev().take_while(|&b| b == b'\\').count();
+    if slashes % 2 == 1 {
+        &core[..core.len() - 1]
+    } else {
+        core
+    }
 }
 
 /// If `s` ends with CommonMark `](dest)` or `](dest "title")`, keep the `]`
@@ -482,6 +502,31 @@ fn md_title_then_close(s: &str) -> bool {
     false
 }
 
+/// White space that a line break can stand for: blanks, tabs and the line
+/// ends of [`iter_lines`]. Any other space, such as a no-break space or an
+/// ideographic space, is text.
+pub(crate) fn is_break_space(c: char) -> bool {
+    matches!(
+        c,
+        ' ' | '\t' | '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// Cut the blanks at both ends of a piece of a line. A piece without words
+/// is empty, whatever kind of space it holds.
+pub(crate) fn trim_line_text(piece: &str) -> &str {
+    if piece.trim().is_empty() {
+        ""
+    } else {
+        piece.trim_matches(is_break_space)
+    }
+}
+
+/// Length of the indentation of `line`. A no-break space is not a part of it.
+pub(crate) fn indent_len(line: &str) -> usize {
+    line.len() - line.trim_start_matches(is_break_space).len()
+}
+
 /// Insert the join between accumulated prose lines.
 ///
 /// A source newline after sentence punctuation is a break. Replacing it
@@ -528,7 +573,7 @@ pub fn push_prose_line(
     if !prose.is_empty() && join_space {
         join_prose_gap(prose);
     }
-    prose.push_str(line.text.trim());
+    prose.push_str(trim_line_text(line.text));
     let end = if include_terminator {
         line.end
     } else {
@@ -656,6 +701,29 @@ mod tests {
         assert!(!ends_sentence_punct(
             "Visit [Example Inc.](http://x.com) now"
         ));
+    }
+
+    #[test]
+    fn ends_sentence_punct_sees_period_before_an_escaped_closer() {
+        for ends in [
+            r"One.\*",
+            r"One.\*\*",
+            r"One.\**",
+            r"**One.\***",
+            r"One.*\*",
+            r"One?\_",
+            r"One!\`",
+            r"One.\~",
+            r#"One.\""#,
+            r"One.\')",
+        ] {
+            assert!(ends_sentence_punct(ends), "{ends}");
+        }
+        for open in [
+            r"One\*", r"One.\\*", r"One.\)", r"One.\]", r"One.\}", r"One.\", r"`a.\*`",
+        ] {
+            assert!(!ends_sentence_punct(open), "{open}");
+        }
     }
 
     #[test]

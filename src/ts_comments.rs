@@ -17,7 +17,9 @@ use std::collections::HashSet;
 
 use tree_sitter::Parser;
 
+use crate::code_block::strip_line_comment;
 use crate::config::CodeLang;
+use crate::parser::span::trim_line_text;
 use crate::sentence::SentenceSplitter;
 
 /// Resolve a fence language name to a grammar. Names follow the strings
@@ -39,7 +41,8 @@ fn language_for(lang: &str) -> Option<tree_sitter::Language> {
 }
 
 /// Rewrite line comments in `body`, returning `None` when no grammar covers
-/// the language or the source does not parse well enough to trust.
+/// the language, the source does not parse well enough to trust, or the
+/// config names no `line_comment` marker for it.
 ///
 /// `frozen` carries zero-based line numbers the caller has ruled out, which
 /// is how `snapper:off` regions and the pragma lines themselves survive.
@@ -51,6 +54,7 @@ pub(crate) fn reflow_grammar_comments(
     frozen: &HashSet<usize>,
 ) -> Option<String> {
     let language = language_for(lang)?;
+    let marker = cfg.line_comment.as_deref()?;
     let mut parser = Parser::new();
     parser.set_language(&language).ok()?;
     let tree = parser.parse(body, None)?;
@@ -90,7 +94,7 @@ pub(crate) fn reflow_grammar_comments(
         if text.contains('\n') {
             continue;
         }
-        let Some(replacement) = rewrite_one(body, start, text, splitter) else {
+        let Some(replacement) = rewrite_one(body, start, text, marker, splitter) else {
             continue;
         };
         out.replace_range(start..end, &replacement);
@@ -99,22 +103,19 @@ pub(crate) fn reflow_grammar_comments(
 }
 
 /// Build the replacement text for a single-line comment at `start`.
+///
+/// The marker rule is the scanner's, so both passes and the render check read
+/// one comment the same way. A comment that opens with anything else, such as
+/// a one-line `/* ... */` without a configured `block_comment`, stands.
 fn rewrite_one(
     body: &str,
     start: usize,
     text: &str,
+    marker: &str,
     splitter: &dyn SentenceSplitter,
 ) -> Option<String> {
-    // The marker is the leading run of punctuation, so `///` and `//!` keep
-    // their own shape instead of being cut back to `//`.
-    let marker_len = text
-        .find(|c: char| c.is_whitespace() || c.is_alphanumeric())
-        .unwrap_or(text.len());
-    if marker_len == 0 {
-        return None;
-    }
-    let marker = &text[..marker_len];
-    let prose = text[marker_len..].trim();
+    let (_, marker, prose) = strip_line_comment(text, marker)?;
+    let prose = trim_line_text(prose);
     if prose.is_empty() {
         return None;
     }

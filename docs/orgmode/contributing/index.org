@@ -128,6 +128,13 @@ sphinx-intl update -p docs/locale/pot -l is -l pl -d docs/locale
 sphinx-build docs/source docs/build -b html
 #+end_src
 
+The command-line reference comes from the =clap= definitions.
+Write it again when a flag or a subcommand changes:
+
+#+begin_src bash
+cargo run --example gen-docs > docs/source/cli-reference.md
+#+end_src
+
 * Adding a new format parser
 :PROPERTIES:
 :CUSTOM_ID: new-parser

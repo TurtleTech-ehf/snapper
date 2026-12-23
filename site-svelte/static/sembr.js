@@ -18,6 +18,17 @@
   var ABBREV = /^(?:dr|prof|mr|mrs|ms|st|fig|figs|eq|eqs|sec|ch|no|vol|rev|gen|col|lt|sr|jr|vs|etc|al|e\.g|i\.e|cf|ca|ehf|inc|ltd|co|corp|dept|univ|jan|feb|mar|apr|aug|sept|oct|nov|dec|pp|ed|eds|ref|refs|est|approx|viz)$/i;
   var SKIP_TAGS = { CODE: 1, PRE: 1, KBD: 1, SAMP: 1, SCRIPT: 1, STYLE: 1, SVG: 1, MATH: 1, BUTTON: 1 };
   var observer = null;
+  // The page keeps its own text node in front of the sentences, emptied, because
+  // the script that made it may still write to it, move it or take it out. Scripts
+  // that go through the text of a page, such as translators, find the sentences.
+  // Some of them touch every text node, and normalize() removes the empty ones.
+  // That happens to the twin too, so a change to the node alone is the page's own.
+  var splits = new WeakMap();
+  // The emptied node answers with this in place of its text. `node.data += more`
+  // then says where the old text belongs. trim() drops it, so that a script which
+  // looks for text passes over the node.
+  var OLD_TEXT = "\ufeff\ufeff";
+  var ANSWERS = ["data", "nodeValue", "textContent", "length", "appendData", "insertData", "deleteData", "replaceData"];
 
   function injectStyle() {
     if (document.getElementById(STYLE_ID)) return;
@@ -97,9 +108,106 @@
     return simpleBreaks(text);
   }
 
+  function ownText(node) {
+    return Object.getOwnPropertyDescriptor(CharacterData.prototype, "data").get.call(node);
+  }
+
+  // Until the page writes to the node, reads and edits count from its old text.
+  function answerForText(node, text) {
+    ANSWERS.slice(0, 3).forEach(function (name) {
+      Object.defineProperty(node, name, {
+        configurable: true,
+        get: function () { return OLD_TEXT; },
+        set: function (value) {
+          if (value === OLD_TEXT) return;
+          release(node);
+          node[name] = typeof value === "string" ? value.split(OLD_TEXT).join(text) : value;
+        }
+      });
+    });
+    Object.defineProperty(node, "length", { configurable: true, get: function () { return text.length; } });
+    ANSWERS.slice(4).forEach(function (name) {
+      Object.defineProperty(node, name, {
+        configurable: true,
+        value: function () {
+          release(node);
+          node.data = text;
+          return node[name].apply(node, arguments);
+        }
+      });
+    });
+  }
+
+  function release(node) {
+    ANSWERS.forEach(function (name) { delete node[name]; });
+  }
+
+  function showSentences(node, sentences) {
+    var split = {
+      text: node.data,
+      twin: document.createTextNode(""),
+      start: document.createComment("sembr"),
+      end: document.createComment("/sembr")
+    };
+    splits.set(node, split);
+    node.data = "";
+    node.after(split.twin, split.start, sentences, split.end);
+    answerForText(node, split.text);
+    if (!observer) return;
+    // Observed one by one, they are followed outside the document as well.
+    observer.observe(node, { characterData: true });
+    observer.observe(split.twin, { characterData: true });
+  }
+
+  function removeSentences(split) {
+    split.twin.remove();
+    if (!split.start.parentNode || !split.end.parentNode) return;
+    var range = document.createRange();
+    range.setStartBefore(split.start);
+    range.setEndAfter(split.end);
+    range.deleteContents();
+  }
+
+  function splitAgain(node) {
+    var p = node.parentElement && node.parentElement.closest("p");
+    if (!p) return;
+    delete p.dataset.snapperDone;
+    delete p.dataset.snapperPreline;
+  }
+
+  // Old sentences go when the page updates, moves or removes their text node.
+  function followPage(records) {
+    var changed = new Set();
+    var written = new Set();
+    records.forEach(function (record) {
+      record.addedNodes.forEach(changed.add, changed);
+      record.removedNodes.forEach(changed.add, changed);
+      // Nodes that the page puts behind its text belong behind the sentences.
+      changed.add(record.previousSibling);
+      if (record.type === "characterData") {
+        changed.add(record.target);
+        written.add(record.target);
+      }
+    });
+    changed.forEach(function (node) {
+      var split = splits.get(node);
+      if (!split) return;
+      var twin = split.twin;
+      if (changed.has(twin) && ownText(node) === ownText(twin) && !node.parentNode === !twin.parentNode) {
+        if (!node.parentNode && split.start.parentNode) split.start.before(node, twin);
+        return;
+      }
+      splits.delete(node);
+      release(node);
+      if (!written.has(node)) node.data = split.text;
+      splitAgain(node);
+      splitAgain(split.end);
+      removeSentences(split);
+    });
+  }
+
   function splitParagraph(p) {
     if (p.dataset.snapperDone === "1") return;
-    p.dataset.snapperDone = "1";
     var walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
     var nodes = [];
     var text = "";
@@ -113,6 +221,7 @@
       }
     }
     if (!text.trim()) return;
+    p.dataset.snapperDone = "1";
     var lines = text.trim().split("\n");
     var preline = lines.length > 1 && lines.slice(0, -1).every(function (line) {
       return !line.trim() || /[.!?:。！？؟]["')\]}»›”’]*\s*$/.test(line);
@@ -142,7 +251,7 @@
       }
       if (last) {
         fragment.appendChild(document.createTextNode(value.slice(last)));
-        part.node.parentNode.replaceChild(fragment, part.node);
+        showSentences(part.node, fragment);
       }
     }
   }
@@ -174,6 +283,7 @@
   }
 
   function update() {
+    if (observer) followPage(observer.takeRecords());
     var on = root.dataset.sembr === "on";
     syncButtons(on);
     if (!on) return;
@@ -190,6 +300,8 @@
     if (!useWasm) {
       root.dataset.sembrActiveEngine = formatter ? "wasm" : "js";
       applyParagraphs();
+      // The records so far are the splits made here, not changes by the page.
+      if (observer) observer.takeRecords();
     }
   }
 
@@ -207,17 +319,20 @@
 
   function init() {
     injectStyle();
+    // Client-side routing can replace the footer even while the setting is off.
+    if (typeof MutationObserver !== "undefined") {
+      observer = new MutationObserver(function (records) {
+        followPage(records);
+        update();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
     var saved;
     try { saved = window.localStorage.getItem(STORAGE_KEY); } catch (_) {}
     setSembr(saved === "on" || (saved !== "off" && defaultOn), false);
     document.addEventListener("click", function (event) {
       if (event.target.closest(".sembr-toggle")) window.toggleSembr();
     });
-    // Client-side routing can replace the footer even while the setting is off.
-    if (typeof MutationObserver !== "undefined") {
-      observer = new MutationObserver(update);
-      observer.observe(document.body, { childList: true, subtree: true });
-    }
   }
 
   if (document.readyState === "loading") {

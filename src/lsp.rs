@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tower::Service;
 use tower_lsp::jsonrpc::Result;
@@ -19,6 +19,12 @@ pub struct SnapperLsp {
     root_path: Mutex<Option<PathBuf>>,
 }
 
+/// A panic elsewhere does not spoil what a lock holds here: every value is
+/// replaced as a whole.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl SnapperLsp {
     fn new(client: Client) -> Self {
         Self {
@@ -31,13 +37,13 @@ impl SnapperLsp {
 
     /// Returns the load error, if any. Defaults apply in that case.
     fn reload_config(&self) -> Option<String> {
-        let root = self.root_path.lock().expect("root_path lock poisoned");
+        let root = lock(&self.root_path);
         let (config, error) = match root.as_deref().map(ProjectConfig::find_and_load) {
             Some(Ok(config)) => (config, None),
             Some(Err(err)) => (ProjectConfig::default(), Some(format!("{err:#}"))),
             None => (ProjectConfig::default(), None),
         };
-        *self.project_config.lock().expect("config lock poisoned") = config;
+        *lock(&self.project_config) = config;
         error
     }
 
@@ -53,7 +59,7 @@ impl SnapperLsp {
     }
 
     fn make_config(&self, format: Format, uri: &Url) -> FormatConfig {
-        let project = self.project_config.lock().expect("config lock poisoned");
+        let project = lock(&self.project_config);
         let path = uri.to_file_path().ok();
         let path_ref = path.as_deref();
         let format_str = format.config_key();
@@ -80,8 +86,7 @@ impl SnapperLsp {
         if self.path_is_ignored(uri) {
             return None;
         }
-        // Returns None if lock is poisoned (graceful degradation)
-        let docs = self.documents.lock().ok()?;
+        let docs = lock(&self.documents);
         let (text, format) = docs.get(uri)?;
         let config = self.make_config(*format, uri);
         let formatted = format_text(text, &config).ok()?;
@@ -92,7 +97,7 @@ impl SnapperLsp {
         if self.path_is_ignored(uri) {
             return vec![];
         }
-        let docs = self.documents.lock().expect("document store poisoned");
+        let docs = lock(&self.documents);
         let Some((text, format)) = docs.get(uri) else {
             return vec![];
         };
@@ -101,7 +106,7 @@ impl SnapperLsp {
             return vec![];
         };
         let threshold = {
-            let project = self.project_config.lock().expect("config lock poisoned");
+            let project = lock(&self.project_config);
             let path = uri.to_file_path().ok();
             resolve_long_threshold(
                 config.max_width,
@@ -144,7 +149,7 @@ impl SnapperLsp {
         let Ok(path) = uri.to_file_path() else {
             return false;
         };
-        let project = self.project_config.lock().expect("config lock poisoned");
+        let project = lock(&self.project_config);
         project.file_skipped(&path)
     }
 }
@@ -163,7 +168,7 @@ impl LanguageServer for SnapperLsp {
             });
 
         if let Some(ref root) = root {
-            *self.root_path.lock().expect("root_path lock poisoned") = Some(root.clone());
+            *lock(&self.root_path) = Some(root.clone());
         }
         let config_error = self.reload_config();
         self.report_config_error(config_error).await;
@@ -201,7 +206,7 @@ impl LanguageServer for SnapperLsp {
 
     async fn initialized(&self, _: InitializedParams) {
         let msg = {
-            let config = self.project_config.lock().expect("config lock poisoned");
+            let config = lock(&self.project_config);
             format!(
                 "snapper LSP initialized ({} extra abbreviations, max_width={})",
                 config.extra_abbreviations.len(),
@@ -219,18 +224,12 @@ impl LanguageServer for SnapperLsp {
         let uri = params.text_document.uri.clone();
         let text = params.text_document.text.clone();
         let Some(format) = detect_format_from_uri(&uri, &params.text_document.language_id) else {
-            self.documents
-                .lock()
-                .expect("document store poisoned")
-                .remove(&uri);
+            lock(&self.documents).remove(&uri);
             self.client.publish_diagnostics(uri, vec![], None).await;
             return;
         };
 
-        self.documents
-            .lock()
-            .expect("document store poisoned")
-            .insert(uri.clone(), (text, format));
+        lock(&self.documents).insert(uri.clone(), (text, format));
 
         let diagnostics = self.compute_diagnostics(&uri);
         self.client
@@ -242,16 +241,13 @@ impl LanguageServer for SnapperLsp {
         let uri = params.text_document.uri.clone();
         if let Some(change) = params.content_changes.into_iter().last() {
             let format = {
-                let docs = self.documents.lock().expect("document store poisoned");
+                let docs = lock(&self.documents);
                 let Some((_, format)) = docs.get(&uri) else {
                     return;
                 };
                 *format
             };
-            self.documents
-                .lock()
-                .expect("document store poisoned")
-                .insert(uri.clone(), (change.text, format));
+            lock(&self.documents).insert(uri.clone(), (change.text, format));
 
             let diagnostics = self.compute_diagnostics(&uri);
             self.client
@@ -261,10 +257,7 @@ impl LanguageServer for SnapperLsp {
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        self.documents
-            .lock()
-            .expect("document store poisoned")
-            .remove(&params.text_document.uri);
+        lock(&self.documents).remove(&params.text_document.uri);
     }
 
     async fn did_change_watched_files(&self, _params: DidChangeWatchedFilesParams) {
@@ -275,7 +268,7 @@ impl LanguageServer for SnapperLsp {
             .await;
 
         let uris: Vec<Url> = {
-            let docs = self.documents.lock().expect("document store poisoned");
+            let docs = lock(&self.documents);
             docs.keys().cloned().collect()
         };
         for uri in uris {
@@ -300,7 +293,7 @@ impl LanguageServer for SnapperLsp {
         }
         let range = params.range;
 
-        let docs = self.documents.lock().expect("document store poisoned");
+        let docs = lock(&self.documents);
         let Some((text, format)) = docs.get(uri) else {
             return Ok(None);
         };
@@ -363,7 +356,7 @@ impl LanguageServer for SnapperLsp {
             .filter(|d| d.source.as_deref() == Some("snapper"))
             .collect();
 
-        let docs = self.documents.lock().expect("document store poisoned");
+        let docs = lock(&self.documents);
         let Some((text, format)) = docs.get(uri) else {
             return Ok(if actions.is_empty() {
                 None
@@ -409,7 +402,7 @@ impl LanguageServer for SnapperLsp {
 
     async fn code_lens(&self, params: CodeLensParams) -> Result<Option<Vec<CodeLens>>> {
         let uri = &params.text_document.uri;
-        let docs = self.documents.lock().expect("document store poisoned");
+        let docs = lock(&self.documents);
         let Some((_, format)) = docs.get(uri) else {
             return Ok(None);
         };
@@ -461,7 +454,7 @@ impl LanguageServer for SnapperLsp {
         // Formatting trims trailing blanks, which would eat the space the
         // user just typed.
         let (line, trailing) = {
-            let docs = self.documents.lock().expect("document store poisoned");
+            let docs = lock(&self.documents);
             let line = docs
                 .get(&uri)
                 .and_then(|(text, _)| text.lines().nth(position.line as usize))
@@ -486,7 +479,7 @@ impl LanguageServer for SnapperLsp {
         }
         let pos = params.text_document_position_params.position;
 
-        let docs = self.documents.lock().expect("document store poisoned");
+        let docs = lock(&self.documents);
         let Some((text, format)) = docs.get(uri) else {
             return Ok(None);
         };
@@ -538,17 +531,16 @@ fn document_end(text: &str) -> Position {
     let mut line = 0u32;
     let mut character = 0u32;
     let mut rest = text;
-    while !rest.is_empty() {
+    while let Some(ch) = rest.chars().next() {
         if rest.starts_with("\r\n") {
             rest = &rest[2..];
             line += 1;
             character = 0;
-        } else if rest.starts_with(['\n', '\r']) {
+        } else if matches!(ch, '\n' | '\r') {
             rest = &rest[1..];
             line += 1;
             character = 0;
         } else {
-            let ch = rest.chars().next().expect("non-empty text has a char");
             character += ch.len_utf16() as u32;
             rest = &rest[ch.len_utf8()..];
         }

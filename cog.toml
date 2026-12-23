@@ -4,18 +4,9 @@ disable_changelog = false
 generate_mono_repository_global_tag = true
 tag_prefix = "v"
 
-# Bump version everywhere: Cargo.toml drives pyproject.toml via dynamic = ["version"]
-pre_bump_hooks = [
-    "sed -i '0,/^version = /s/^version = \".*\"/version = \"{{version}}\"/' Cargo.toml",
-    # Only the workspace crates move; generate-lockfile would re-resolve every
-    # dependency and ship upgrades no test ran against.
-    "cargo update --workspace",
-    "sed -i 's/^release = \".*\"/release = \"{{version}}\"/' docs/source/conf.py",
-    # Only the rev under snapper's own repo line; other hooks keep their pins.
-    "sed -i '/repo: https:\\/\\/github.com\\/TurtleTech-ehf\\/snapper/{n;s/rev: v[0-9][0-9.\\-]*/rev: v{{version}}/}' README.md readme_src.org docs/orgmode/tutorials/quickstart.org docs/orgmode/howto/vale-integration.org docs/orgmode/howto/ci-enforcement.org site-svelte/src/routes/+page.svelte",
-    "sed -i 's/\"softwareVersion\": \".*\"/\"softwareVersion\": \"{{version}}\"/' site-svelte/src/app.html",
-    "sed -i 's/\"version\": \".*\"/\"version\": \"{{version}}\"/' editors/vscode/package.json editors/obsidian/package.json editors/obsidian/manifest.json editors/word/package.json packages/snapper-wasm/package.json npm/package.json",
-]
+# Cargo.toml drives pyproject.toml via dynamic = ["version"]. The script writes
+# every other place and leaves the versions of the dependencies alone.
+pre_bump_hooks = ["bash scripts/set-version.sh {{version}}"]
 
 [commit_types]
 enh = { changelog_title = "Enhancements" }

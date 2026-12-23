@@ -239,6 +239,12 @@ impl ProjectConfig {
                 "unknown format {name:?} in top-level `format` (expected org, latex, markdown, rst, typst, asciidoc, or plaintext)"
             );
         }
+        #[cfg(any(feature = "cli", feature = "watch"))]
+        for pattern in &config.ignore_patterns {
+            if let Err(err) = ignore_glob(pattern) {
+                bail!("invalid glob {pattern:?} in `ignore`: {err}");
+            }
+        }
         for (index, rule) in config.paths.iter().enumerate() {
             let has_glob = rule.patterns().any(|pattern| !pattern.trim().is_empty());
             if !has_glob {
@@ -453,26 +459,36 @@ impl ProjectConfig {
             .unwrap_or_default()
     }
 
+    /// True when an entry of the top-level `ignore` list matches `path`.
+    ///
+    /// `parse` rejects an entry that is not a glob. One set in code has not
+    /// been checked, and nobody can tell which files it was meant for, so it
+    /// keeps every file out of reach instead of none.
     #[cfg(any(feature = "cli", feature = "watch"))]
     pub fn is_ignored(&self, path: &Path) -> bool {
         let candidates = self.relative_candidates(path);
         self.ignore_patterns.iter().any(|pattern| {
-            let pattern = normalized_ignore_pattern(pattern);
-            Pattern::new(pattern.as_ref()).ok().is_some_and(|compiled| {
-                compiled.matches_path(path)
-                    || candidates
-                        .iter()
-                        .any(|cand| compiled.matches_path(Path::new(cand)))
-                    || std::env::current_dir()
-                        .ok()
-                        .and_then(|cwd| path.strip_prefix(&cwd).ok())
-                        .is_some_and(|relative| compiled.matches_path(relative))
-                    || path
-                        .file_name()
-                        .is_some_and(|name| compiled.matches_path(Path::new(name)))
-            })
+            let Ok(compiled) = ignore_glob(pattern) else {
+                return true;
+            };
+            compiled.matches_path(path)
+                || candidates
+                    .iter()
+                    .any(|cand| compiled.matches_path(Path::new(cand)))
+                || std::env::current_dir()
+                    .ok()
+                    .and_then(|cwd| path.strip_prefix(&cwd).ok())
+                    .is_some_and(|relative| compiled.matches_path(relative))
+                || path
+                    .file_name()
+                    .is_some_and(|name| compiled.matches_path(Path::new(name)))
         })
     }
+}
+
+#[cfg(any(feature = "cli", feature = "watch"))]
+fn ignore_glob(pattern: &str) -> Result<Pattern, glob::PatternError> {
+    Pattern::new(normalized_ignore_pattern(pattern).as_ref())
 }
 
 /// Drop `.` components so `./docs/a.md` and `docs/a.md` are the same pattern.
@@ -497,23 +513,13 @@ fn normalized_ignore_pattern(pattern: &str) -> std::borrow::Cow<'_, str> {
 
 /// Path of `path` relative to `root`, after joining a relative `path` onto `cwd`.
 ///
-/// `.` and `..` are collapsed without reading the filesystem. `None` means
+/// Both are resolved the way the kernel opens them, so a path through a
+/// symlink still matches the rule for the file it reaches. `None` means
 /// `path` is `root` itself or lives outside it.
 pub(crate) fn path_relative_to_config(root: &Path, cwd: &Path, path: &Path) -> Option<String> {
-    let absolute = if path.is_absolute() {
-        normalize_lex(path)
-    } else {
-        normalize_lex(&cwd.join(path))
-    };
-    let root = if root.is_absolute() {
-        normalize_lex(root)
-    } else {
-        normalize_lex(&cwd.join(root))
-    };
-    // A symlink and its target are the same file. Compare the canonical
-    // paths when they exist so an absolute path through a link still matches.
-    let absolute = canonicalize_existing(&absolute);
-    let root = canonicalize_existing(&root);
+    // `join` keeps an absolute path as it is.
+    let absolute = resolve_existing(&cwd.join(path));
+    let root = resolve_existing(&cwd.join(root));
     let rel = absolute.strip_prefix(&root).ok()?;
     if rel.as_os_str().is_empty() {
         return None;
@@ -523,42 +529,29 @@ pub(crate) fn path_relative_to_config(root: &Path, cwd: &Path, path: &Path) -> O
     if text.is_empty() { None } else { Some(text) }
 }
 
-fn canonicalize_existing(path: &Path) -> PathBuf {
-    if let Ok(canonical) = path.canonicalize() {
-        return canonical;
-    }
-    let mut cur = path.to_path_buf();
-    let mut tail = Vec::new();
-    while !cur.as_os_str().is_empty() && !cur.exists() {
-        let Some(name) = cur.file_name().map(|name| name.to_os_string()) else {
-            break;
-        };
-        tail.push(name);
-        if !cur.pop() {
-            break;
-        }
-    }
-    if let Ok(canonical) = cur.canonicalize() {
-        let mut out = canonical;
-        for name in tail.into_iter().rev() {
-            out.push(name);
-        }
-        return out;
-    }
-    path.to_path_buf()
-}
-
-fn normalize_lex(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
+/// Canonicalize the longest prefix of `path` that exists and append the rest.
+///
+/// `..` after a symlink leaves the directory the link points at, not the one
+/// that holds the link. Only in the part that does not exist, where there is
+/// no link to follow, is `..` taken off by name.
+fn resolve_existing(path: &Path) -> PathBuf {
+    let parts: Vec<Component> = path.components().collect();
+    let (mut out, resolved) = (1..=parts.len())
+        .rev()
+        .find_map(|n| {
+            let prefix: PathBuf = parts[..n].iter().collect();
+            prefix.canonicalize().ok().map(|prefix| (prefix, n))
+        })
+        .unwrap_or_default();
+    for part in &parts[resolved..] {
+        match part {
             Component::CurDir => {}
             Component::ParentDir => {
                 if !out.pop() && !out.has_root() {
                     out.push("..");
                 }
             }
-            other => out.push(other.as_os_str()),
+            other => out.push(other),
         }
     }
     out
@@ -636,41 +629,52 @@ fn path_glob_match(pattern: &str, path: &str) -> bool {
 fn glob_parts(pattern: &str, path: &str) -> bool {
     let pat: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
     let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    match_parts(&pat, &segs)
-}
-
-fn match_parts(pat: &[&str], segs: &[&str]) -> bool {
-    if pat.is_empty() {
-        return segs.is_empty();
-    }
-    if pat[0] == "**" {
-        if match_parts(&pat[1..], segs) {
-            return true;
-        }
-        return !segs.is_empty() && match_parts(pat, &segs[1..]);
-    }
-    !segs.is_empty() && seg_match(pat[0], segs[0]) && match_parts(&pat[1..], &segs[1..])
+    wildcard_match(&pat, &segs, |p| *p == "**", |p, seg| seg_match(p, seg))
 }
 
 fn seg_match(pattern: &str, segment: &str) -> bool {
-    fn rec(pat: &[char], text: &[char]) -> bool {
-        if pat.is_empty() {
-            return text.is_empty();
-        }
-        if pat[0] == '*' {
-            if rec(&pat[1..], text) {
-                return true;
-            }
-            return !text.is_empty() && rec(pat, &text[1..]);
-        }
-        if text.is_empty() {
-            return false;
-        }
-        (pat[0] == '?' || pat[0] == text[0]) && rec(&pat[1..], &text[1..])
-    }
     let pat: Vec<char> = pattern.chars().collect();
     let text: Vec<char> = segment.chars().collect();
-    rec(&pat, &text)
+    wildcard_match(&pat, &text, |p| *p == '*', |p, c| *p == '?' || p == c)
+}
+
+/// Match `items` against `pattern`. A part `is_star` accepts stands for any
+/// run of items, the empty one included. `matches_one` compares every other
+/// part with a single item.
+///
+/// The parts between two stars have a fixed length, so the first place they
+/// fit leaves the most room for the rest. Only the last star ever has to take
+/// one more item, which bounds the work by `pattern.len() * items.len()`.
+fn wildcard_match<P, T>(
+    pattern: &[P],
+    items: &[T],
+    is_star: impl Fn(&P) -> bool,
+    matches_one: impl Fn(&P, &T) -> bool,
+) -> bool {
+    let (mut p, mut i) = (0, 0);
+    // The part after the last star, and the first item that star left over.
+    let mut retry: Option<(usize, usize)> = None;
+    while i < items.len() {
+        match pattern.get(p) {
+            Some(part) if is_star(part) => {
+                p += 1;
+                retry = Some((p, i));
+            }
+            Some(part) if matches_one(part, &items[i]) => {
+                p += 1;
+                i += 1;
+            }
+            _ => {
+                let Some((after_star, first)) = retry else {
+                    return false;
+                };
+                p = after_star;
+                i = first + 1;
+                retry = Some((p, i));
+            }
+        }
+    }
+    pattern[p..].iter().all(is_star)
 }
 
 #[cfg(test)]
@@ -726,6 +730,32 @@ mod tests {
         assert_eq!(via_link.as_deref(), Some("docs/note.md"));
         let via_real = path_relative_to_config(&link, dir.path(), &real.join("docs/note.md"));
         assert_eq!(via_real.as_deref(), Some("docs/note.md"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parent_dir_after_a_symlink_leaves_the_link_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(repo.join("nested/deep")).unwrap();
+        std::fs::write(repo.join("nested/a.md"), "x").unwrap();
+        std::os::unix::fs::symlink(repo.join("nested/deep"), repo.join("sub")).unwrap();
+        for path in [
+            repo.join("sub/../a.md"),
+            PathBuf::from("repo/sub/../a.md"),
+            repo.join("sub/../a.md/"),
+        ] {
+            let rel = path_relative_to_config(&repo, dir.path(), &path);
+            assert_eq!(rel.as_deref(), Some("nested/a.md"), "{}", path.display());
+        }
+        // The file does not exist yet, the directory it goes to does.
+        let rel = path_relative_to_config(&repo, dir.path(), &repo.join("sub/../new/./b.md"));
+        assert_eq!(rel.as_deref(), Some("nested/new/b.md"));
+        let mut config =
+            ProjectConfig::parse("[[path]]\nglob = \"nested/a.md\"\nignore = true\n").unwrap();
+        config.root = Some(repo.clone());
+        assert!(config.path_ignored(&repo.join("sub/../a.md")));
+        assert!(!config.path_ignored(&repo.join("a.md")));
     }
 
     #[test]
@@ -958,6 +988,41 @@ verbatim_commands = ["Verb"]
     }
 
     #[test]
+    fn a_star_gives_back_only_what_the_rest_needs() {
+        for (pattern, path, expected) in [
+            ("docs/*ab*b.md", "docs/aabab.md", true),
+            ("docs/*ab*b.md", "docs/aaba.md", false),
+            ("docs/a*", "docs/a", true),
+            ("docs/a*?", "docs/a", false),
+            ("**/b/c/**/d.md", "a/b/b/c/x/y/d.md", true),
+            ("**/b/c/**/d.md", "b/c/d.md", true),
+            ("**/b/c/**/d.md", "a/b/x/c/d.md", false),
+            ("docs/**", "docs", true),
+            ("docs/*", "docs", false),
+        ] {
+            assert_eq!(
+                path_rule_matches(pattern, path),
+                expected,
+                "{pattern} against {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_of_stars_does_not_hang() {
+        let segment = format!("docs/{}x.md", "*".repeat(64));
+        assert!(!path_rule_matches(
+            &segment,
+            &format!("docs/{}", "a".repeat(64))
+        ));
+        let directories = format!("{}x.md", "**/".repeat(64));
+        assert!(!path_rule_matches(
+            &directories,
+            &format!("{}b.md", "a/".repeat(64))
+        ));
+    }
+
+    #[test]
     fn the_first_matching_path_rule_wins() {
         let config = ProjectConfig::parse(
             r#"
@@ -1083,6 +1148,24 @@ ignore = true
         std::fs::write(&cfg_path, "ignore = [\"./docs/generated/*\"]\n").unwrap();
         let config = ProjectConfig::load(&cfg_path).unwrap();
         assert!(config.is_ignored(&file));
+    }
+
+    #[cfg(any(feature = "cli", feature = "watch"))]
+    #[test]
+    fn an_ignore_entry_that_is_not_a_glob_is_an_error() {
+        for entry in ["docs/[a", "docs/**.md"] {
+            let err = ProjectConfig::parse(&format!("ignore = [{entry:?}]\n")).unwrap_err();
+            let text = err.to_string();
+            assert!(
+                text.contains(entry) && text.contains("`ignore`"),
+                "got {text}"
+            );
+        }
+        let unchecked = ProjectConfig {
+            ignore_patterns: vec!["docs/[a".to_string()],
+            ..Default::default()
+        };
+        assert!(unchecked.is_ignored(Path::new("docs/a.md")));
     }
 
     #[test]

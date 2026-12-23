@@ -9,8 +9,8 @@ cargo-bundle-licenses \
     --format yaml \
     --output THIRDPARTY.yml
 
-# Public CLIs only (skip snapper-gen-docs). snapper-fmt is the alias for
-# hosts that already own openSUSE's /usr/bin/snapper.
+# snapper-fmt is the alias for hosts that already own openSUSE's
+# /usr/bin/snapper.
 cargo install --locked --no-track \
     --bin snapper --bin snapper-fmt \
     --root "${PREFIX}" --path .

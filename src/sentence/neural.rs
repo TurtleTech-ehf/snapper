@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use ndarray::prelude::*;
 use tract_onnx::prelude::*;
 
-use super::SentenceSplitter;
 use super::unicode::{UnicodeSentenceSplitter, restore_inline_tokens};
+use super::{SentenceSplitter, keep_wide_spaces};
 use crate::format::Format;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -253,8 +253,8 @@ impl NeuralSentenceSplitter {
 }
 
 impl SentenceSplitter for NeuralSentenceSplitter {
-    fn split(&self, text: &str) -> Vec<String> {
-        let text = text.trim();
+    fn split(&self, source: &str) -> Vec<String> {
+        let text = source.trim();
         if text.is_empty() {
             return vec![];
         }
@@ -263,7 +263,7 @@ impl SentenceSplitter for NeuralSentenceSplitter {
 
         let Some(splits) = self.inner.split(protected.as_str()) else {
             // The rules splitter still answers when inference fails.
-            return self.post.split(text);
+            return self.post.split(source);
         };
         let raw: Vec<String> = if splits.is_empty() {
             vec![protected.clone()]
@@ -275,12 +275,12 @@ impl SentenceSplitter for NeuralSentenceSplitter {
                 .filter(|s| !s.trim().is_empty())
                 .collect()
         };
-        // Same newline rule as the Unicode path: a line-leading `*` is a bullet.
+        // Same rule as the Unicode path: a `*` after a blank is not a closer.
         let raw = crate::sentence::unicode::reattach_leading_closer_runs(raw);
 
         let restored = restore_inline_tokens(raw, &placeholders);
-        self.post
-            .split_markup_sentences(self.post.refine_segments(restored))
+        let refined = self.post.refine_segments(restored);
+        keep_wide_spaces(source, self.post.split_markup_sentences(refined))
     }
 }
 

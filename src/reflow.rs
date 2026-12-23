@@ -3,9 +3,11 @@ use std::collections::HashMap;
 
 use crate::config::CodeLang;
 use crate::format::Format;
+use crate::parser::markdown::{continuation_prefix, footnote_hang};
+use crate::parser::span::is_break_space;
 use crate::parser::{Region, RegionOrigin, SpannedRegion};
-use crate::sentence::SentenceSplitter;
 use crate::sentence::unicode::atomic_inline_spans_in_format;
+use crate::sentence::{SentenceSplitter, keep_wide_spaces};
 
 /// Configuration for the reflow engine.
 pub struct ReflowConfig<'a> {
@@ -117,22 +119,22 @@ pub(crate) fn region_rewrites(
                 if sr.line_preserving {
                     continue;
                 }
-                let mut replacement = reflow_prose(text, idx, &regions, splitter, config);
-                // A mid-line `%` is a LaTeX comment. The prose span stops
-                // before that byte. A newline here makes the comment a
-                // line-start construct the source did not have.
+                let written = source.get(span.start..span.end);
+                let hang = paragraph_hang(&regions, idx, written, config.format);
+                let mut replacement = reflow_prose(text, idx, &hang, &regions, splitter, config);
+                // The source line goes on after this prose, with a comment,
+                // an `\end{...}` or a display. A newline here would start a
+                // line with it, and TeX reads that newline as a blank.
                 if config.format == Format::Latex
-                    && source.as_bytes().get(span.end) == Some(&b'%')
-                    && (span.end == 0 || !matches!(source.as_bytes()[span.end - 1], b'\n' | b'\r'))
+                    && line_goes_on(source, span.end)
                     && replacement.ends_with('\n')
-                    && !source[span.start..span.end].ends_with(['\n', '\r'])
                 {
                     replacement.pop();
                     if replacement.ends_with('\r') {
                         replacement.pop();
                     }
                 }
-                if source.get(span.start..span.end) != Some(replacement.as_str()) {
+                if written != Some(replacement.as_str()) {
                     rewrites.push((span.start, span.end, replacement));
                 }
             }
@@ -163,6 +165,14 @@ pub(crate) fn region_rewrites(
     }
     rewrites.sort_by_key(|(start, _, _)| *start);
     Ok(rewrites)
+}
+
+/// True when `at` is inside a line of `source`: neither its end nor the
+/// start of the next one.
+fn line_goes_on(source: &str, at: usize) -> bool {
+    let line_ends = ['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'];
+    let (before, after) = source.split_at(at);
+    !before.ends_with(line_ends) && !after.is_empty() && !after.starts_with(line_ends)
 }
 
 pub(crate) fn apply_rewrites(
@@ -258,7 +268,8 @@ fn reflow_one(
             output.push_str(footer);
         }
         Region::Prose(text) => {
-            output.push_str(&reflow_prose(text, idx, regions, splitter, config));
+            let hang = paragraph_hang(regions, idx, None, config.format);
+            output.push_str(&reflow_prose(text, idx, &hang, regions, splitter, config));
         }
     }
     output
@@ -344,18 +355,30 @@ fn append_until_quote(tail: &mut String, piece: &str) -> bool {
     true
 }
 
+/// What the later lines of the paragraph in region `idx` start with.
+/// `written` is the paragraph as it stands in the source, when that is known.
+fn paragraph_hang(regions: &[Region], idx: usize, written: Option<&str>, format: Format) -> String {
+    let Some(Region::Structure(prefix)) = idx.checked_sub(1).and_then(|i| regions.get(i)) else {
+        return String::new();
+    };
+    if format != Format::Markdown {
+        return hanging_prefix(prefix);
+    }
+    written
+        .and_then(|text| footnote_hang(prefix, text))
+        .or_else(|| continuation_prefix(prefix))
+        .unwrap_or_default()
+}
+
 fn reflow_prose(
     text: &str,
     idx: usize,
+    hang: &str,
     regions: &[Region],
     splitter: &dyn SentenceSplitter,
     config: &ReflowConfig,
 ) -> String {
     let mut output = String::new();
-    let hang = match idx.checked_sub(1).and_then(|i| regions.get(i)) {
-        Some(Region::Structure(s)) => hanging_prefix(s),
-        _ => String::new(),
-    };
     let hanging = hang.chars().count();
     let tail = quote_tail_after(text, regions, idx);
     let mut sentences = splitter.split_with_tail(text, &tail);
@@ -387,12 +410,9 @@ fn reflow_prose(
     }
     // A later sentence whose first emitted line would open a block stays
     // on the previous sentence. Width 0 never calls skip-cut.
-    glue_column0_hazard_sentences(&mut sentences, config.format, &hang);
-    if config.format == Format::Rst {
-        // `in. 3)` is one line. A sentence break would put `3)` at
-        // column 0, and that column is an enumerator.
-        glue_inline_rst_enumerator(&mut sentences, text);
-    }
+    glue_column0_hazard_sentences(&mut sentences, config.format, hang);
+    glue_inline_block_openers(&mut sentences, text, config.format);
+    let sentences = keep_wide_spaces(text, sentences);
     let nsent = sentences.len();
     for (i, sentence) in sentences.iter().enumerate() {
         // A space at the end of a sentence becomes a line ending. The next
@@ -406,8 +426,8 @@ fn reflow_prose(
         if !typst_closed && (config.max_width > 0 || config.clause_breaks) {
             let layout = WrapLayout {
                 initial_column: if i == 0 { hanging } else { 0 },
-                first_indent: if i == 0 { "" } else { hang.as_str() },
-                subsequent_indent: hang.as_str(),
+                first_indent: if i == 0 { "" } else { hang },
+                subsequent_indent: hang,
             };
             let wrapped = wrap_prose(
                 &sentence,
@@ -419,10 +439,10 @@ fn reflow_prose(
             output.push_str(&wrapped);
         } else {
             if hanging > 0 && i > 0 {
-                output.push_str(&hang);
+                output.push_str(hang);
             }
             if hanging > 0 {
-                output.push_str(&hang_internal_newlines(&sentence, &hang, config.format));
+                output.push_str(&hang_internal_newlines(&sentence, hang, config.format));
             } else {
                 output.push_str(&sentence);
             }
@@ -460,7 +480,7 @@ fn reflow_prose(
             Some(Region::Structure(s))
                 if s.trim_start().starts_with('%') && text.ends_with([' ', '\t'])
         );
-        if restore_tex_space && !output.ends_with(char::is_whitespace) {
+        if restore_tex_space && !output.ends_with(is_break_space) {
             let trail: String = text
                 .chars()
                 .rev()
@@ -569,12 +589,23 @@ fn newlines_as_spaces(text: &str, format: Format) -> Option<String> {
     (!same).then_some(flat)
 }
 
-/// Whitespace words with links, images, inline code, autolinks, math, and
-/// Org `[[...]]` kept whole (internal spaces do not split). Adjacent
-/// non-space text glues to a token so `foo[a](b)bar` is one word.
+/// Words with links, images, inline code, autolinks, math, and Org
+/// `[[...]]` kept whole (internal spaces do not split). Adjacent non-space
+/// text glues to a token so `foo[a](b)bar` is one word. A no-break space is
+/// text too. Between two blanks it stays with a word next to it, because a
+/// line with nothing else on it reads as a blank line.
 fn split_atomic_words(text: &str, format: Format) -> Vec<&str> {
     let spans = atomic_inline_spans_in_format(text, Some(format));
-    let mut words = Vec::new();
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let wordless = |(from, to): (usize, usize)| text[from..to].trim().is_empty();
+    let mut add = |word: (usize, usize)| match words.last_mut() {
+        Some(last)
+            if wordless(*last) || (wordless(word) && !text[last.1..word.0].contains('\n')) =>
+        {
+            last.1 = word.1;
+        }
+        _ => words.push(word),
+    };
     let mut buf_start: Option<usize> = None;
     let mut buf_end = 0usize;
     let mut pos = 0usize;
@@ -603,9 +634,9 @@ fn split_atomic_words(text: &str, format: Format) -> Vec<&str> {
         if pos < rest_end {
             let gap = &text[pos..rest_end];
             for (i, ch) in gap.char_indices() {
-                if ch.is_whitespace() {
+                if is_break_space(ch) {
                     if let Some(start) = buf_start.take() {
-                        words.push(&text[start..buf_end]);
+                        add((start, buf_end));
                     }
                 } else {
                     let abs = pos + i;
@@ -619,21 +650,15 @@ fn split_atomic_words(text: &str, format: Format) -> Vec<&str> {
         pos = rest_end;
     }
     if let Some(start) = buf_start {
-        words.push(&text[start..buf_end]);
+        add((start, buf_end));
     }
-    words
+    words.iter().map(|&(from, to)| &text[from..to]).collect()
 }
 
 fn is_ordered_list_marker(word: &str) -> bool {
-    let bytes = word.as_bytes();
-    if bytes.len() < 2 {
+    let Some((b'.' | b')', digits)) = word.as_bytes().split_last() else {
         return false;
-    }
-    let delim = *bytes.last().unwrap();
-    if delim != b'.' && delim != b')' {
-        return false;
-    }
-    let digits = &bytes[..bytes.len() - 1];
+    };
     // Markdown-only caller. CommonMark 0.31.2 sec 5.2: 1–9 arabic digits.
     (1..=9).contains(&digits.len()) && digits.iter().all(|b| b.is_ascii_digit())
 }
@@ -1289,52 +1314,44 @@ fn glue_column0_hazard_sentences(sentences: &mut Vec<String>, format: Format, ha
     }
 }
 
-/// Keep an RST enumerator on the previous sentence when the source
-/// kept it on that same line.
+/// Keep a sentence that would open a block on the line before it.
 ///
-/// `in. 3)` is one paragraph. The break puts `3)` at column 0, which
-/// is an enumerator the source line did not open. A newline already
-/// in the gap means the source opened that line, so the break stays.
-fn glue_inline_rst_enumerator(sentences: &mut Vec<String>, text: &str) {
-    let mut from = 0usize;
-    let mut i = 1usize;
-    while i < sentences.len() {
-        let prev = sentences[i - 1].as_str();
-        let next = sentences[i].as_str();
-        if prev.is_empty() || next.is_empty() {
-            i += 1;
-            continue;
+/// A break in front of `| x`, `~~~` or `$$` starts a block that `source`
+/// does not have, and so does one in front of `3)` in RST. A line that
+/// already starts there in `source` opened nothing, so that break stays.
+fn glue_inline_block_openers(sentences: &mut Vec<String>, source: &str, format: Format) {
+    let mut rest = source;
+    let mut lines: Vec<String> = Vec::with_capacity(sentences.len());
+    for sentence in sentences.drain(..) {
+        let start = rest.trim_start();
+        let gap = &rest[..rest.len() - start.len()];
+        rest = skip_words(start, &sentence);
+        let first = sentence.lines().next().unwrap_or("");
+        match lines.last_mut() {
+            Some(line)
+                if !gap.contains('\n')
+                    && crate::line_start::classify_line_start(format, first).is_some() =>
+            {
+                line.push_str(gap);
+                line.push_str(&sentence);
+            }
+            _ => lines.push(sentence),
         }
-        let Some(prev_at) = text[from..].find(prev) else {
-            i += 1;
-            continue;
-        };
-        let prev_abs = from + prev_at;
-        let after_prev = prev_abs + prev.len();
-        let Some(rel_next) = text[after_prev..].find(next) else {
-            from = after_prev.min(text.len());
-            i += 1;
-            continue;
-        };
-        let gap = &text[after_prev..after_prev + rel_next];
-        let first = next.lines().next().unwrap_or("");
-        let opens = crate::line_start::classify_line_start(Format::Rst, first)
-            == Some(crate::line_start::LineStart::RstList);
-        if !opens || !gap_is_same_line_space(gap) {
-            from = after_prev + rel_next;
-            i += 1;
-            continue;
-        }
-        let extra = sentences.remove(i);
-        let prev_owned = sentences[i - 1].clone();
-        sentences[i - 1] = format!("{prev_owned}{gap}{extra}");
-        from = prev_abs;
     }
+    *sentences = lines;
 }
 
-/// True when `gap` is only spaces or tabs.
-fn gap_is_same_line_space(gap: &str) -> bool {
-    !gap.is_empty() && gap.bytes().all(|b| b == b' ' || b == b'\t')
+/// What follows in `text` after as many visible characters as `words` has.
+/// Splitting moves blanks and nothing else, so the count finds the place.
+fn skip_words<'a>(text: &'a str, words: &str) -> &'a str {
+    let visible = |c: &char| !c.is_whitespace();
+    let Some(last) = words.chars().filter(visible).count().checked_sub(1) else {
+        return text;
+    };
+    text.char_indices()
+        .filter(|(_, c)| visible(c))
+        .nth(last)
+        .map_or("", |(at, c)| &text[at + c.len_utf8()..])
 }
 
 /// Join a sentence that is only `[[target]]` or `[[target][desc]]`.
@@ -1784,13 +1801,11 @@ fn is_latex_item_core(core: &str) -> bool {
     rest.starts_with('[') && rest.ends_with(']') && !rest[1..rest.len() - 1].contains(['[', ']'])
 }
 
-/// Hard-break Structure payloads: Markdown two-or-more spaces plus
-/// newline, Markdown `\\\n`, or Org `\\\\[ \t]*$` plus the terminator.
 /// Markdown hard break that ends the file, with no `\n` or `\r\n` yet.
 ///
-/// `hard_break_rel` still classifies two trailing spaces or an odd
-/// trailing backslash, and the span stops at EOF. `"  \n"` and `"\\\n"`
-/// stay on [`is_hard_break_structure`].
+/// Two trailing spaces or an odd trailing backslash are a break there, too,
+/// and its span stops at EOF. `"  \n"` and `"\\\n"` stay on
+/// [`is_hard_break_structure`].
 fn markdown_eof_hard_break(s: &str) -> bool {
     if s.contains('\n') || s.contains('\r') {
         return false;
@@ -1801,6 +1816,8 @@ fn markdown_eof_hard_break(s: &str) -> bool {
     s.len() >= 2 && s.bytes().all(|b| b == b' ')
 }
 
+/// Hard-break Structure payloads: Markdown two-or-more spaces plus
+/// newline, Markdown `\\\n`, or Org `\\\\[ \t]*$` plus the terminator.
 fn is_hard_break_structure(s: &str) -> bool {
     if crate::parser::org::is_org_line_break_structure(s) {
         return true;

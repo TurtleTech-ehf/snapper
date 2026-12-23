@@ -209,19 +209,10 @@ fn has_clause_boundary_hint(line: &str) -> bool {
     if line.contains('\u{2014}') || line.contains("--") {
         return true;
     }
-    let mut i = 0;
-    while i < line.len() {
-        let c = line[i..].chars().next().unwrap();
-        let len = c.len_utf8();
-        if matches!(c, ',' | ';' | ':' | '.' | '!' | '?') {
-            let rest = &line[i + len..];
-            if rest.starts_with(|n: char| n.is_whitespace()) {
-                return true;
-            }
-        }
-        i += len;
-    }
-    false
+    line.char_indices().any(|(at, mark)| {
+        matches!(mark, ',' | ';' | ':' | '.' | '!' | '?')
+            && line[at + 1..].starts_with(char::is_whitespace)
+    })
 }
 
 #[cfg(test)]
@@ -288,6 +279,23 @@ mod tests {
                 .iter()
                 .any(|d| d.kind == DiagnosticKind::Wrap && d.excerpt.contains("weeks")),
             "wrap excerpt should be the continuation line, got {found:?}"
+        );
+    }
+
+    #[test]
+    fn wrapped_line_of_a_quote_is_read_without_its_marker() {
+        let splitter = UnicodeSentenceSplitter::new();
+        let found = collect_diagnostics(
+            "> The experiment ran for several\n> weeks using the usual protocol.\n",
+            Format::Markdown,
+            &splitter,
+            DEFAULT_LONG_THRESHOLD,
+            None,
+        );
+        assert_eq!(
+            kinds_on(&found, 2),
+            vec![DiagnosticKind::Wrap],
+            "got {found:?}"
         );
     }
 

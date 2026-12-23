@@ -122,6 +122,9 @@ Inline links (=<a>=), emphasis (=<em>=, =<strong>=), inline code (=<code>=), and
 - Text inside =<code>=, =<pre>=, =<kbd>=, =<samp>=, =<svg>=, =<math>=, =<button>=, =.katex=, and =.MathJax= is never split.
 - Common abbreviations (=Dr.=, =Prof.=, =Fig.=, =Eq.=, =e.g.=, =i.e.=, =et al.=, =ehf.=, months, titles), single-letter initials, decimal numbers, and ellipses are ignored.
 - On single-page apps, a =MutationObserver= synchronizes newly mounted buttons in both modes and formats new paragraphs while the switch is on.
+- Text that the page updates later, for example after a language switch, replaces its old sentences and is split again.
+  The page's own text node stays in front of the sentences, emptied, so scripts can go on writing to it, moving it or removing it.
+- Browser translators work on the split sentences.
 - The injected stylesheet resets bare =button= layout properties (=display: inline=, =width: auto=, =padding: 0 2px=, =border-radius: 0=, =background: transparent=) on =button.sembr-toggle= so CSS frameworks that style bare =button= elements (such as Pico CSS) do not turn the inline toggle into a block button.
 
 * Framework recipes

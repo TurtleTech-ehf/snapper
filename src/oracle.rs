@@ -12,17 +12,29 @@
 //! trailing terminator from each tree before it compares. A newline
 //! inside another structure token (a heading, a section) is not a
 //! terminator, and neither is a blank line. Code headers and footers
-//! must be identical. Code bodies may change only in comment lines.
-//! Prose may only move inter-word whitespace. A line-start construct on
+//! must be identical. A code body may change only in where the words of a
+//! line comment break, and only for a language whose `[code.<lang>]` entry
+//! names the comment marker.
+//! Prose may only move the blanks, tabs and line ends between words. A
+//! no-break space is part of its word. A line-start construct on
 //! an output token must be the construct that token opened in the source.
 //! Markdown also compares
 //! pulldown-cmark HTML (including `<pre>` contents unless the only
 //! delta is a comment reflow already allowed by the code-byte check).
+//! LaTeX also compares what TeX reads from both texts, so a blank that
+//! comes or goes at a comment or behind a command name is a mismatch.
 
+use crate::config::CodeLang;
 use crate::format::Format;
-use crate::parser::{Region, parser_for_format, parser_for_format_config};
+use crate::parser::span::is_break_space;
+use crate::parser::{
+    Region, SpannedRegion, parser_for_format, parser_for_format_config, tex_reading,
+};
 
 /// True when `output` is a render-safe reflow of `original`.
+///
+/// No configuration means no comment markers, so every code body has to come
+/// back byte for byte.
 pub fn matches(format: Format, original: &str, output: &str) -> bool {
     matches_ex(format, original, output, false, None)
 }
@@ -31,7 +43,8 @@ pub fn matches(format: Format, original: &str, output: &str) -> bool {
 /// replace a code body. Comment-only reflow does not need it.
 ///
 /// `config` supplies `[latex]` extras so the oracle parses with the same
-/// region kinds as `format_once`. `None` keeps the built-in lists.
+/// region kinds as `format_once`, and the `[code.<lang>]` comment markers.
+/// `None` keeps the built-in lists and accepts no change to a code body.
 pub fn matches_ex(
     format: Format,
     original: &str,
@@ -42,30 +55,52 @@ pub fn matches_ex(
     if original == output {
         return true;
     }
-    if !structure_tree_ok(format, original, output, allow_code_body_rewrite, config) {
+    let parser = parser_for_format_config(format, config);
+    let before = parser.parse_full(original);
+    let after = parser.parse_full(output);
+    if format == Format::Latex {
+        let commands = config
+            .map(|c| c.latex_verbatim_commands.as_slice())
+            .unwrap_or_default();
+        if tex_reading(original, &before, commands) != tex_reading(output, &after, commands) {
+            return false;
+        }
+    }
+    let same_code = code_bodies(&before).eq(code_bodies(&after));
+    if !structure_tree_ok(format, before, after, allow_code_body_rewrite, config) {
         return false;
     }
     if !crate::line_start::line_starts_preserved(format, original, output) {
         return false;
     }
     if format == Format::Markdown {
-        return md_html_ok(original, output);
+        return md_html_ok(original, output, same_code);
     }
     true
 }
 
+fn code_bodies(regions: &[SpannedRegion]) -> impl Iterator<Item = &str> {
+    regions.iter().filter_map(|spanned| match &spanned.region {
+        Region::Code { body, .. } => Some(body.as_str()),
+        _ => None,
+    })
+}
+
 fn structure_tree_ok(
     format: Format,
-    original: &str,
-    output: &str,
+    before: Vec<SpannedRegion>,
+    after: Vec<SpannedRegion>,
     allow_code_body_rewrite: bool,
     config: Option<&crate::FormatConfig>,
 ) -> bool {
     // Hang list/quote continuations (`> One.` / `> Two.`) reparse as more
     // regions than the source. Coalesce adjacent same-marker items so the
     // tree compares as one item with the same prose words.
-    let a_all = coalesce_hang_items(&parser_for_format_config(format, config).parse(original));
-    let b_all = coalesce_hang_items(&parser_for_format_config(format, config).parse(output));
+    let regions = |spanned: Vec<SpannedRegion>| -> Vec<Region> {
+        spanned.into_iter().map(|s| s.region).collect()
+    };
+    let a_all = coalesce_hang_items(&regions(before));
+    let b_all = coalesce_hang_items(&regions(after));
     // A list item or blockquote keeps its line terminator as its own
     // structure region. The source may omit that newline at end of file,
     // while a rewrite of the item text still ends with one. Drop that
@@ -106,7 +141,10 @@ fn structure_tree_ok(
                 if la != lb || ha != hb || fa != fb {
                     return false;
                 }
-                if !allow_code_body_rewrite && !code_body_ok(ba, bb) {
+                let markers = la
+                    .as_deref()
+                    .and_then(|lang| config.and_then(|c| c.code.get(lang)));
+                if !allow_code_body_rewrite && !code_body_ok(ba, bb, markers) {
                     return false;
                 }
             }
@@ -129,7 +167,8 @@ fn without_eof_terminator(regions: &[Region]) -> &[Region] {
 }
 
 fn prose_tokens(format: Format, s: &str) -> Vec<String> {
-    s.split_whitespace()
+    s.split(is_break_space)
+        .filter(|w| !w.is_empty())
         .map(|w| {
             if format == Format::Markdown {
                 md_unescape_ascii_punct(w)
@@ -151,7 +190,9 @@ pub fn md_unescape_ascii_punct(word: &str) -> String {
             out.push(bytes[i + 1] as char);
             i += 2;
         } else {
-            let ch = word[i..].chars().next().expect("i is in range");
+            let Some(ch) = word[i..].chars().next() else {
+                break;
+            };
             out.push(ch);
             i += ch.len_utf8();
         }
@@ -220,38 +261,30 @@ fn coalesce_hang_items(regions: &[Region]) -> Vec<Region> {
     out
 }
 
-/// Code bodies stay slices except rewritten comment lines.
-fn code_body_ok(original: &str, output: &str) -> bool {
-    if original == output {
-        return true;
-    }
-    non_comment_lines(original) == non_comment_lines(output)
+/// Code bodies stay slices except for the breaks inside line comments.
+///
+/// `#`, `;`, `--` and `*` open a comment in one language and an attribute, a
+/// statement, an operator or a pointer write in the next, so only the marker
+/// configured for this block's language counts.
+fn code_body_ok(original: &str, output: &str, markers: Option<&CodeLang>) -> bool {
+    original == output
+        || markers
+            .is_some_and(|cfg| crate::code_block::only_comment_breaks_moved(original, output, cfg))
 }
 
-fn non_comment_lines(body: &str) -> Vec<&str> {
-    body.lines().filter(|l| !looks_like_comment(l)).collect()
-}
-
-fn looks_like_comment(line: &str) -> bool {
-    let t = line.trim_start();
-    t.starts_with("//")
-        || t.starts_with('#')
-        || t.starts_with("--")
-        || t.starts_with(';')
-        || t.starts_with("/*")
-        || t.starts_with('*')
-        || t.starts_with("*/")
-}
-
-fn md_html_ok(original: &str, output: &str) -> bool {
+/// `same_code`: every code body the parser found came back as it was. A `<pre>`
+/// that differs all the same is one the parser took for text.
+fn md_html_ok(original: &str, output: &str, same_code: bool) -> bool {
     let ha = md_html(original);
     let hb = md_html(output);
-    if normalize_ws(&ha) == normalize_ws(&hb) {
+    if ha == hb {
         return true;
     }
-    // Full HTML (including `<pre>`) differed. Allow only when the
-    // non-pre document matches and the code-byte check already passed
-    // via the structure tree.
+    if same_code && !pre_inners(&ha).eq(pre_inners(&hb)) {
+        return false;
+    }
+    // The rest of the document has to match. The code-byte check in the
+    // structure tree has judged the code itself.
     normalize_ws(&html_without_pre_inner(&ha)) == normalize_ws(&html_without_pre_inner(&hb))
 }
 
@@ -292,6 +325,18 @@ fn md_html(src: &str) -> String {
     html_output
 }
 
+/// The text of every `<pre>`, with its blanks. An end tag in raw HTML may have
+/// blanks in front of its `>`.
+fn pre_inners(html: &str) -> impl Iterator<Item = &str> {
+    html.split("<pre").skip(1).filter_map(|rest| {
+        let (attributes, inner) = rest.split_once('>')?;
+        if !(attributes.is_empty() || attributes.starts_with(char::is_whitespace)) {
+            return None;
+        }
+        inner.split_once("</pre").map(|(text, _)| text)
+    })
+}
+
 /// Keep `<pre></pre>` tags so a missing/extra fence still fails, but drop
 /// inner text that the code-byte check already judged.
 fn html_without_pre_inner(html: &str) -> String {
@@ -321,7 +366,7 @@ fn normalize_ws(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut prev_space = false;
     for c in s.chars() {
-        if c.is_whitespace() {
+        if is_break_space(c) {
             if !prev_space {
                 out.push(' ');
                 prev_space = true;
@@ -331,7 +376,7 @@ fn normalize_ws(s: &str) -> String {
             prev_space = false;
         }
     }
-    out.trim().to_string()
+    out.trim_matches(is_break_space).to_string()
 }
 
 /// Word sequence of prose regions only.
@@ -340,7 +385,11 @@ pub fn prose_words(format: Format, text: &str) -> Vec<String> {
     let mut words = Vec::new();
     for r in regions {
         if let Region::Prose(p) = r {
-            words.extend(p.split_whitespace().map(str::to_string));
+            words.extend(
+                p.split(is_break_space)
+                    .filter(|w| !w.is_empty())
+                    .map(str::to_string),
+            );
         }
     }
     words
@@ -355,6 +404,26 @@ mod tests {
         let a = "Hello world. Next sentence.";
         let b = "Hello world.\nNext sentence.";
         assert!(matches(Format::Markdown, a, b));
+    }
+
+    #[test]
+    fn md_html_sees_a_break_in_code_that_was_read_as_text() {
+        let input = "Text.\n\n    code one. Two.\n";
+        for output in [
+            "Text.\n\n    code one.\n    Two.\n",
+            "Text.\n\n    code one.  Two.\n",
+            "Text.\n\n    code one. \\Two.\n",
+        ] {
+            assert!(!md_html_ok(input, output, true), "{output}");
+            assert!(md_html_ok(input, output, false), "{output}");
+        }
+        assert!(md_html_ok("One. Two.\n", "One.\nTwo.\n", true));
+        let html = "<table><tr><td><pre\n>a. B</pre\n></td></tr></table>\n\n";
+        assert!(md_html_ok(
+            &format!("{html}One. Two.\n"),
+            &format!("{html}One.\nTwo.\n"),
+            true
+        ));
     }
 
     #[test]
@@ -522,6 +591,39 @@ mod tests {
             !matches(Format::Markdown, "", "\n"),
             "an empty file and a blank line are not the same document"
         );
+    }
+
+    #[test]
+    fn code_body_changes_only_where_a_configured_comment_breaks() {
+        let cfg = crate::FormatConfig {
+            format: Format::Markdown,
+            code: std::collections::HashMap::from([(
+                "c".to_string(),
+                CodeLang {
+                    line_comment: Some("//".to_string()),
+                    ..Default::default()
+                },
+            )]),
+            ..Default::default()
+        };
+        let block = |body: &str| format!("```c\n{body}\n```\n");
+        let source = block("// One. Two.\nint x;");
+        let split = block("// One.\n// Two.\nint x;");
+        let accepts = |a: &str, b: &str| matches_ex(Format::Markdown, a, b, false, Some(&cfg));
+        assert!(accepts(&source, &split));
+        assert!(
+            !matches(Format::Markdown, &source, &split),
+            "no entry names a comment marker, so the body is all code"
+        );
+        for (a, b) in [
+            ("#include <stdio.h>", "#include <stdlib.h>"),
+            ("*ptr = 1;", "*ptr = 2;"),
+            ("--i;", "--j;"),
+            (";stmt();", ";other();"),
+        ] {
+            assert!(!accepts(&block(a), &block(b)), "{a} -> {b}");
+            assert!(!accepts(&block(&format!("{a}\nint x;")), &block("int x;")));
+        }
     }
 
     #[test]

@@ -83,8 +83,8 @@ fn run() -> Result<()> {
             Commands::Lsp => {
                 #[cfg(feature = "lsp")]
                 {
-                    let rt =
-                        tokio::runtime::Runtime::new().expect("failed to create tokio runtime");
+                    let rt = tokio::runtime::Runtime::new()
+                        .context("failed to start the async runtime")?;
                     rt.block_on(crate::lsp::run_lsp());
                     // The stdin reader can outlive `exit`. Dropping the
                     // runtime would wait for that read.
@@ -101,8 +101,8 @@ fn run() -> Result<()> {
             Commands::Mcp => {
                 #[cfg(feature = "mcp")]
                 {
-                    let rt =
-                        tokio::runtime::Runtime::new().expect("failed to create tokio runtime");
+                    let rt = tokio::runtime::Runtime::new()
+                        .context("failed to start the async runtime")?;
                     rt.block_on(crate::mcp::run_mcp())?;
                     return Ok(());
                 }

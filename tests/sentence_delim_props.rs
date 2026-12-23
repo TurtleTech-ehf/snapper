@@ -549,15 +549,15 @@ fn plaintext_quote_backtick_capital_seed_is_span_safe() {
     );
 }
 
-/// GitHub #266. `(. aA. )A` is not idempotent on origin/main: first
-/// pass collapses the space (`(. aA.)A\n`), second pass splits
-/// (`(. aA.)\nA\n`). format_text twice must be identity.
+/// GitHub #266. The first pass over `(. aA. )A` once dropped the space
+/// (`(. aA.)A\n`) and the second one split it (`(. aA.)\nA\n`). The
+/// space stays, and format_text twice must be identity.
 #[test]
 fn plaintext_paren_space_before_closer_then_capital_is_idempotent() {
     let input = "(. aA. )A";
     let out = format_plain(input);
     let again = format_plain(&out);
-    assert_eq!(out, "(. aA.)\nA\n");
+    assert_eq!(out, "(. aA. )\nA\n");
     assert_eq!(
         again, out,
         "idempotence\n in={input:?}\n out={out:?}\n again={again:?}"
@@ -572,7 +572,7 @@ fn plaintext_paren_quote_after_closer_then_capital_is_idempotent() {
     let input = r#"(. aA. )"A"#;
     let out = format_plain(input);
     let again = format_plain(&out);
-    assert_eq!(out, "(. aA.)\n\"A\n");
+    assert_eq!(out, "(. aA. )\n\"A\n");
     assert_eq!(
         again, out,
         "idempotence\n in={input:?}\n out={out:?}\n again={again:?}"

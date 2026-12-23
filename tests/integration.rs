@@ -22,6 +22,8 @@ mod code_block_format;
 mod code_block_reflow;
 #[path = "code_span_nested_backticks.rs"]
 mod code_span_nested_backticks;
+#[path = "free_standing_marker.rs"]
+mod free_standing_marker;
 #[path = "init_hook.rs"]
 mod init_hook;
 #[path = "latex_enumerate_hang.rs"]
@@ -38,6 +40,8 @@ mod latex_more_envs;
 mod latex_nicetabular;
 #[path = "latex_non_prose_envs.rs"]
 mod latex_non_prose_envs;
+#[path = "latex_percent_line_end.rs"]
+mod latex_percent_line_end;
 #[path = "latex_section_short_title.rs"]
 mod latex_section_short_title;
 #[path = "latex_tikz_pgf_envs.rs"]
@@ -56,6 +60,8 @@ mod md_atx_heading_indent;
 mod md_compact_dl_markers;
 #[path = "md_compact_dl_terms.rs"]
 mod md_compact_dl_terms;
+#[path = "md_containers.rs"]
+mod md_containers;
 #[path = "md_definition_lists.rs"]
 mod md_definition_lists;
 #[path = "md_dollar_period.rs"]
@@ -66,6 +72,8 @@ mod md_empty_atx_heading;
 mod md_empty_list_item;
 #[path = "md_eof_list_quote.rs"]
 mod md_eof_list_quote;
+#[path = "md_escaped_closer.rs"]
+mod md_escaped_closer;
 #[path = "md_example_list.rs"]
 mod md_example_list;
 #[path = "md_four_space_nested_list.rs"]
@@ -74,14 +82,20 @@ mod md_four_space_nested_list;
 mod md_gfm_alerts;
 #[path = "md_gfm_table_lazy_rows.rs"]
 mod md_gfm_table_lazy_rows;
+#[path = "md_heading_with_colon.rs"]
+mod md_heading_with_colon;
 #[path = "md_html_comment_indent.rs"]
 mod md_html_comment_indent;
 #[path = "md_html_type6_close.rs"]
 mod md_html_type6_close;
 #[path = "md_html_type7_close.rs"]
 mod md_html_type7_close;
+#[path = "md_indented_math.rs"]
+mod md_indented_math;
 #[path = "md_inline_sentence_boundaries.rs"]
 mod md_inline_sentence_boundaries;
+#[path = "md_kept_text.rs"]
+mod md_kept_text;
 #[path = "md_light_table_interrupt.rs"]
 mod md_light_table_interrupt;
 #[path = "md_link_ref_dest_next_line.rs"]
@@ -132,6 +146,10 @@ mod md_ref_link_interior_punct;
 mod md_shortcut_ref_label;
 #[path = "md_spanning_lrd_title.rs"]
 mod md_spanning_lrd_title;
+#[path = "md_table_below_text.rs"]
+mod md_table_below_text;
+#[path = "md_tilde_prose.rs"]
+mod md_tilde_prose;
 #[path = "md_unclosed_double_backtick.rs"]
 mod md_unclosed_double_backtick;
 #[path = "md_yaml_front_matter.rs"]
@@ -306,12 +324,20 @@ mod safety_splice;
 mod salvage_fixpoint;
 #[path = "same_line_lowercase_proper_noun.rs"]
 mod same_line_lowercase_proper_noun;
+#[path = "sentence_block_openers.rs"]
+mod sentence_block_openers;
 #[path = "sentence_delim_props.rs"]
 mod sentence_delim_props;
+#[path = "shipped_binaries.rs"]
+mod shipped_binaries;
 #[path = "snapper_19jf.rs"]
 mod snapper_19jf;
+#[path = "support.rs"]
+mod support;
 #[path = "typst_format.rs"]
 mod typst_format;
 #[cfg(all(feature = "wasm", feature = "cli"))]
 #[path = "wasm_cli_parity.rs"]
 mod wasm_cli_parity;
+#[path = "wide_spaces.rs"]
+mod wide_spaces;

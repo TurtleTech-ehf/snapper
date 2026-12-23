@@ -12,9 +12,10 @@
 //! with `Format::Plaintext` semantics, and each output sentence is re-emitted
 //! with the original prefix.
 //!
-//! Block comments (`block_comment = ["open", "close"]`) treat the open and
-//! close marker lines verbatim and reflow the prose between as a single
-//! plaintext blob.
+//! Block comments (`block_comment = ["open", "close"]`) keep both markers as
+//! written and reflow the prose between them, one paragraph at a time. A
+//! comment with nothing to split, and one that shares its closing line with
+//! code, stays as written.
 //!
 //! The `// snapper:off` / `// snapper:on` pragma applies inside code blocks:
 //! lines between the markers (inclusive of the pragma lines) emit verbatim.
@@ -26,10 +27,11 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::config::CodeLang;
 use crate::parser::check_pragma;
+use crate::parser::span::{Line, is_break_space, trim_line_text};
 use crate::sentence::SentenceSplitter;
 
 /// Wall-clock budget for the external formatter, in seconds.
@@ -99,75 +101,16 @@ fn reflow_comments(body: &str, cfg: &CodeLang, splitter: &dyn SentenceSplitter) 
             continue;
         }
 
-        if let Some(ref pair) = cfg.block_comment {
-            let [open, close] = [pair[0].as_str(), pair[1].as_str()];
-            if !open.is_empty()
-                && let Some((indent, after_open)) = split_at_marker(line.text, open)
-            {
-                let trimmed_after = after_open.trim_start();
-                if !close.is_empty()
-                    && let Some(idx) = find_close(trimmed_after, close, cfg)
-                {
-                    let interior = &trimmed_after[..idx];
-                    emit_block_comment(&mut out, indent, open, close, interior, splitter);
-                    i += 1;
-                    continue;
-                }
-                let mut interior = after_open.to_string();
-                let mut close_indent: Option<String> = None;
-                let mut closed_at = None;
-                for (j, next) in lines.iter().enumerate().skip(i + 1) {
-                    if let Some(idx) = find_close(next.text, close, cfg) {
-                        let pre = &next.text[..idx];
-                        let pre_trim = pre.trim();
-                        if !pre_trim.is_empty() {
-                            if !interior.is_empty() && !interior.ends_with(' ') {
-                                interior.push(' ');
-                            }
-                            interior.push_str(pre_trim);
-                        }
-                        close_indent = Some(
-                            next.text[..next.text.len() - next.text.trim_start().len()].to_string(),
-                        );
-                        closed_at = Some(j);
-                        break;
-                    }
-                    let stripped = next.text.trim_start();
-                    let stripped = stripped
-                        .strip_prefix("* ")
-                        .or_else(|| stripped.strip_prefix('*'))
-                        .unwrap_or(stripped);
-                    if !interior.is_empty() && !interior.ends_with(' ') {
-                        interior.push(' ');
-                    }
-                    interior.push_str(stripped.trim());
-                }
-                if let Some(j) = closed_at {
-                    let ci = close_indent.unwrap_or_else(|| indent.to_string());
-                    emit_block_comment_multi(
-                        &mut out,
-                        indent,
-                        open,
-                        close,
-                        &ci,
-                        interior.trim(),
-                        splitter,
-                    );
-                    i = j + 1;
-                    continue;
-                }
-                // Unterminated: copy original slices through EOF.
-                for keep in &lines[i..] {
-                    out.push_str(&body[keep.start..keep.end]);
-                }
-                break;
-            }
+        if let Some((text, next)) = reflow_block_comment(body, &lines, i, cfg, splitter) {
+            out.push_str(&text);
+            i = next;
+            continue;
         }
 
         if let Some(ref marker) = cfg.line_comment
             && let Some((indent, marker, rest)) = strip_line_comment(line.text, marker)
         {
-            let prose = rest.trim();
+            let prose = trim_line_text(rest);
             if prose.is_empty() {
                 out.push_str(slice);
                 i += 1;
@@ -230,25 +173,19 @@ fn frozen_lines(body: &str, cfg: &CodeLang) -> std::collections::HashSet<usize> 
 }
 
 /// Recognise the snapper pragma carried inside a code-block comment.
-/// Accepts the language's `line_comment` marker in addition to the
-/// format-specific prefixes already recognised by `parser::check_pragma`.
+/// Accepts the language's `line_comment` marker, in every form the reflow
+/// accepts it, in addition to the format-specific prefixes already
+/// recognised by `parser::check_pragma`.
 fn check_pragma_for(line: &str, cfg: &CodeLang) -> Option<bool> {
     if let Some(b) = check_pragma(line) {
         return Some(b);
     }
-    let trimmed = line.trim();
-    if let Some(ref marker) = cfg.line_comment
-        && let Some(rest) = trimmed.strip_prefix(marker.as_str())
-    {
-        let rest = rest.trim();
-        if rest == "snapper:off" {
-            return Some(false);
-        }
-        if rest == "snapper:on" {
-            return Some(true);
-        }
+    let (_, _, rest) = strip_line_comment(line, cfg.line_comment.as_deref()?)?;
+    match rest.trim() {
+        "snapper:off" => Some(false),
+        "snapper:on" => Some(true),
+        _ => None,
     }
-    None
 }
 
 /// Byte offset of a comment marker that follows code on the same line, or
@@ -324,7 +261,7 @@ fn rewrite_trailing(
 ) -> Option<String> {
     let (code, comment) = line.split_at(at);
     let (_, found, rest) = strip_line_comment(comment, marker)?;
-    let prose = rest.trim();
+    let prose = trim_line_text(rest);
     if prose.is_empty() {
         return None;
     }
@@ -355,6 +292,11 @@ fn rewrite_trailing(
 /// Byte offset of `close` on `line`, skipping matches that sit inside a
 /// string. When `close` is itself a quote sequence (`"""`, `'''`), the first
 /// match is the closer and quoting does not apply.
+///
+/// A comment holds prose as often as code, so a quote opens a string only
+/// when its partner follows on the line, and the apostrophe in `don't` never
+/// does. Reading it as an opener hides the closer and pulls the code below
+/// into the comment.
 fn find_close(line: &str, close: &str, cfg: &CodeLang) -> Option<usize> {
     if close.is_empty() {
         return None;
@@ -364,35 +306,38 @@ fn find_close(line: &str, close: &str, cfg: &CodeLang) -> Option<usize> {
         return line.find(close);
     }
     let escape = cfg.escape_char();
-    let bytes = line.as_bytes();
-    let mut in_string: Option<char> = None;
+    let mut unpaired: Vec<char> = Vec::new();
+    let mut prev: Option<char> = None;
     let mut i = 0;
-    while i < bytes.len() {
+    while let Some(ch) = line[i..].chars().next() {
         let rest = &line[i..];
-        let ch = rest.chars().next()?;
-        match in_string {
-            Some(delim) => {
-                if ch == escape {
-                    i += ch.len_utf8();
-                    if let Some(next) = line[i..].chars().next() {
-                        i += next.len_utf8();
-                    }
-                    continue;
-                }
-                if ch == delim {
-                    in_string = None;
-                }
+        if rest.starts_with(close) {
+            return Some(i);
+        }
+        let apostrophe = ch == '\'' && prev.is_some_and(char::is_alphanumeric);
+        prev = Some(ch);
+        if quotes.contains(&ch) && !apostrophe && !unpaired.contains(&ch) {
+            if let Some(len) = quoted_len(rest, ch, escape) {
+                i += len;
+                continue;
             }
-            None => {
-                if rest.starts_with(close) {
-                    return Some(i);
-                }
-                if quotes.contains(&ch) {
-                    in_string = Some(ch);
-                }
-            }
+            unpaired.push(ch);
         }
         i += ch.len_utf8();
+    }
+    None
+}
+
+/// Length of the string `text` opens with, both `quote` characters included,
+/// or `None` when the string does not end on this line.
+fn quoted_len(text: &str, quote: char, escape: char) -> Option<usize> {
+    let mut chars = text.char_indices().skip(1);
+    while let Some((at, ch)) = chars.next() {
+        if ch == escape {
+            chars.next();
+        } else if ch == quote {
+            return Some(at + ch.len_utf8());
+        }
     }
     None
 }
@@ -412,26 +357,29 @@ fn split_at_marker<'a>(line: &'a str, marker: &str) -> Option<(&'a str, &'a str)
 ///
 /// The marker returned is the one on the page, not the one in the config: a
 /// doc comment repeats or decorates the configured marker (`///`, `//!`,
-/// `;;;`), and re-emitting such a line under the short form would push the
-/// extra characters into the prose.
-fn strip_line_comment<'a>(line: &'a str, marker: &str) -> Option<(&'a str, &'a str, &'a str)> {
-    let leading = line.len() - line.trim_start().len();
-    let (indent, rest) = line.split_at(leading);
-    rest.strip_prefix(marker)?;
-
-    let mut end = marker.len();
-    if let Some(last) = marker.chars().last() {
-        let bytes = rest.as_bytes();
-        while end < bytes.len() && bytes[end] == last as u8 {
-            end += 1;
-        }
-        // `//!` is a marker; `#!` opening the first line of a shell block is
-        // a shebang, so only multi-character markers absorb the bang.
-        if marker.len() > 1 && end < bytes.len() && bytes[end] == b'!' {
-            end += 1;
-        }
+/// `;;;`, `#:`), and re-emitting such a line under the short form would push
+/// the extra characters into the prose.
+pub(crate) fn strip_line_comment<'a>(
+    line: &'a str,
+    marker: &str,
+) -> Option<(&'a str, &'a str, &'a str)> {
+    let (indent, rest) = line.split_at(line.len() - line.trim_start().len());
+    let mut after = rest
+        .strip_prefix(marker)?
+        .trim_start_matches(marker.chars().next_back()?);
+    // `//!` is a marker; `#!` opening the first line of a shell block is
+    // a shebang, so only multi-character markers absorb the bang.
+    if marker.chars().nth(1).is_some() {
+        after = after.strip_prefix('!').unwrap_or(after);
     }
-    let (found, after) = rest.split_at(end);
+    // One more character that stands alone belongs to the marker as well:
+    // `//!<` (Doxygen), `#:` (Sphinx), `#'` (roxygen), `#.` (gettext).
+    if let Some(prose) = after.strip_prefix([':', '<', '\'', '.', ',', '|', '~', '^'])
+        && prose.chars().next().is_none_or(char::is_whitespace)
+    {
+        after = prose;
+    }
+    let found = &rest[..rest.len() - after.len()];
 
     // Accept (but don't require) a single separating space; further leading
     // whitespace is preserved as part of the prose so quoted code blocks like
@@ -440,56 +388,212 @@ fn strip_line_comment<'a>(line: &'a str, marker: &str) -> Option<(&'a str, &'a s
     Some((indent, found, after))
 }
 
-/// Emit a same-line `/* ... */`-style comment as three lines:
-/// `indent + open\n + indent + " " + sentence\n... + indent + close\n`.
-/// Interior reflows as plaintext via the sentence splitter.
-fn emit_block_comment(
-    out: &mut String,
-    indent: &str,
-    open: &str,
-    close: &str,
-    interior: &str,
+/// Reflow the block comment that opens `lines[at]`. Returns its text and the
+/// index of the line after it, or `None` when no block comment opens there.
+///
+/// The source bytes come back unchanged when the comment never closes, when
+/// code follows the closer, and when every row already holds one sentence.
+fn reflow_block_comment(
+    body: &str,
+    lines: &[Line<'_>],
+    at: usize,
+    cfg: &CodeLang,
     splitter: &dyn SentenceSplitter,
-) {
-    out.push_str(indent);
-    out.push_str(open);
+) -> Option<(String, usize)> {
+    let [open, close] = cfg.block_comment.as_ref()?;
+    if open.is_empty() || close.is_empty() {
+        return None;
+    }
+    let first = lines[at].text;
+    let (indent, after_open) = split_at_marker(first, open)?;
+    let mut opened = first.len() - after_open.len();
+    let closer = lines[at..].iter().enumerate().find_map(|(n, line)| {
+        let from = if n == 0 { opened } else { 0 };
+        find_close(&line.text[from..], close, cfg).map(|idx| (at + n, from + idx))
+    });
+    let Some((last, mut closed)) = closer else {
+        return Some((body[lines[at].start..].to_string(), lines.len()));
+    };
+    let next = last + 1;
+    let source = &body[lines[at].start..lines[last].end];
+    let close_line = lines[last].text;
+    if !close_line[closed + close.len()..].trim().is_empty() {
+        return Some((source.to_string(), next));
+    }
+
+    // `/**`, `/*!` and `**/` keep the characters that decorate the marker.
+    if open.ends_with('*') {
+        let limit = if last == at { closed } else { first.len() };
+        let rest = &first[opened..limit];
+        let stars = rest.len() - rest.trim_start_matches('*').len();
+        opened += stars.max(usize::from(rest.starts_with('!')));
+    }
+    if close.starts_with('*') {
+        let from = if last == at { opened } else { 0 };
+        closed = from + close_line[from..closed].trim_end_matches('*').len();
+    }
+
+    let segments: Vec<&str> = lines[at..next]
+        .iter()
+        .enumerate()
+        .map(|(n, line)| {
+            let from = if n == 0 { opened } else { 0 };
+            let to = if at + n == last {
+                closed
+            } else {
+                line.text.len()
+            };
+            &line.text[from..to]
+        })
+        .collect();
+    let gutter = if open.ends_with('*') {
+        star_gutter(&segments[1..])
+    } else {
+        None
+    };
+    let mut rows: Vec<&str> = Vec::with_capacity(segments.len());
+    for (n, segment) in segments.iter().enumerate() {
+        let mut row = trim_line_text(segment);
+        if n > 0 && gutter.is_some() {
+            row = trim_line_text(without_star(row).unwrap_or(row));
+        }
+        // A marker line holds a row only when text shares it.
+        if !row.is_empty() || (n > 0 && at + n < last) {
+            rows.push(row);
+        }
+    }
+
+    let mut planned: Vec<String> = Vec::new();
+    for paragraph in
+        rows.chunk_by(|above, row| !above.is_empty() && !row.is_empty() && !starts_block(row))
+    {
+        if paragraph[0].is_empty() {
+            planned.push(String::new());
+        } else {
+            planned.extend(splitter.split(&paragraph.join(" ")));
+        }
+    }
+    let written = rows.iter().filter(|row| !row.is_empty());
+    if planned.iter().filter(|row| !row.is_empty()).eq(written) {
+        return Some((source.to_string(), next));
+    }
+
+    let prefix = match gutter {
+        Some(pad) => format!("{pad}* "),
+        None => format!("{indent} "),
+    };
+    let mut out = String::with_capacity(source.len() + planned.len() * (prefix.len() + 1));
+    out.push_str(&first[..opened]);
     out.push('\n');
-    let sentences = splitter.split(interior.trim());
-    for s in &sentences {
-        out.push_str(indent);
-        out.push(' ');
-        out.push_str(s);
+    for row in &planned {
+        if row.is_empty() {
+            out.push_str(prefix.trim_end());
+        } else {
+            out.push_str(&prefix);
+            out.push_str(row);
+        }
         out.push('\n');
     }
-    out.push_str(indent);
-    out.push_str(close);
-    out.push('\n');
+    out.push_str(&close_line[..close_line.len() - close_line.trim_start().len()]);
+    out.push_str(&close_line[closed..]);
+    out.push_str(&body[lines[last].terminator_span().start..lines[last].end]);
+    Some((out, next))
 }
 
-/// Emit a multi-line block comment: open marker stays on its original line,
-/// interior reflows, close marker on its own line at `close_indent`.
-fn emit_block_comment_multi(
-    out: &mut String,
-    indent: &str,
-    open: &str,
-    close: &str,
-    close_indent: &str,
-    interior: &str,
-    splitter: &dyn SentenceSplitter,
-) {
-    out.push_str(indent);
-    out.push_str(open);
-    out.push('\n');
-    let sentences = splitter.split(interior);
-    for s in &sentences {
-        out.push_str(indent);
-        out.push(' ');
-        out.push_str(s);
-        out.push('\n');
+/// Indent of the `*` column when every row that holds text opens with a star
+/// of its own, as in a `/** ... */` documentation comment.
+fn star_gutter<'a>(rows: &[&'a str]) -> Option<&'a str> {
+    let mut gutter = None;
+    for row in rows.iter().filter(|row| !row.trim().is_empty()) {
+        let text = row.trim_start();
+        without_star(text)?;
+        gutter.get_or_insert(&row[..row.len() - text.len()]);
     }
-    out.push_str(close_indent);
-    out.push_str(close);
-    out.push('\n');
+    gutter
+}
+
+/// The text behind a star that stands alone. `*important*` is emphasis, not a
+/// gutter, and keeps its star.
+fn without_star(row: &str) -> Option<&str> {
+    row.strip_prefix('*')
+        .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
+/// True when a comment row opens a block of its own: a documentation tag
+/// (`@param`, `\param`, `:param x:`) or a list item. Joining it to the row
+/// above would move it into the middle of a sentence.
+fn starts_block(row: &str) -> bool {
+    let marker = row.split_whitespace().next().unwrap_or("");
+    row.starts_with(['@', '\\', ':'])
+        || matches!(marker, "-" | "*" | "+")
+        || marker
+            .strip_suffix(['.', ')'])
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// One entry of a code body as the render check compares it.
+#[derive(Debug, PartialEq, Eq)]
+enum CodeToken<'a> {
+    /// A source line the comment pass has to copy.
+    Line(&'a str),
+    /// A run of line comments under one indent and marker.
+    Comment {
+        indent: &'a str,
+        marker: &'a str,
+        words: Vec<&'a str>,
+    },
+}
+
+/// True when `output` differs from `original` only in where the words of a
+/// line comment break. Everything the configured `line_comment` marker does
+/// not open is code, whatever character it starts with.
+pub(crate) fn only_comment_breaks_moved(original: &str, output: &str, cfg: &CodeLang) -> bool {
+    code_tokens(original, cfg) == code_tokens(output, cfg)
+}
+
+fn code_tokens<'a>(body: &'a str, cfg: &CodeLang) -> Vec<CodeToken<'a>> {
+    let mut tokens: Vec<CodeToken<'a>> = Vec::new();
+    let mut frozen = false;
+    for line in crate::parser::iter_lines(body) {
+        let pragma = check_pragma_for(line.text, cfg);
+        if let Some(on) = pragma {
+            frozen = !on;
+        }
+        let comment = cfg
+            .line_comment
+            .as_deref()
+            .filter(|_| !frozen && pragma.is_none())
+            .and_then(|marker| strip_line_comment(line.text, marker));
+        let Some((indent, marker, text)) = comment else {
+            tokens.push(CodeToken::Line(&body[line.start..line.end]));
+            continue;
+        };
+        let mut words: Vec<&str> = text
+            .split(is_break_space)
+            .filter(|word| !word.is_empty())
+            .collect();
+        // An empty comment line separates two paragraphs, so it neither
+        // continues a run nor lets one continue across it.
+        if let Some(CodeToken::Comment {
+            indent: run_indent,
+            marker: run_marker,
+            words: run,
+        }) = tokens.last_mut()
+            && *run_indent == indent
+            && *run_marker == marker
+            && !run.is_empty()
+            && !words.is_empty()
+        {
+            run.append(&mut words);
+        } else {
+            tokens.push(CodeToken::Comment {
+                indent,
+                marker,
+                words,
+            });
+        }
+    }
+    tokens
 }
 
 /// Pipe `body` through the formatter `argv` via stdin/stdout.
@@ -497,101 +601,97 @@ fn emit_block_comment_multi(
 /// any failure mode (binary missing, non-zero exit, timeout, I/O); the
 /// caller is expected to log the message and fall back to the input.
 ///
-/// The wait is implemented with a watchdog thread that calls `Child::kill`
-/// after `FORMATTER_TIMEOUT_SECS`. On the happy path the watchdog is
-/// signalled to exit via an mpsc channel and joins immediately.
+/// The formatter has `FORMATTER_TIMEOUT_SECS` to exit and close its output.
 pub fn run_formatter(body: &str, argv: &[String]) -> Result<String, String> {
-    if argv.is_empty() {
+    run_formatter_within(body, argv, Duration::from_secs(FORMATTER_TIMEOUT_SECS))
+}
+
+fn run_formatter_within(body: &str, argv: &[String], budget: Duration) -> Result<String, String> {
+    let Some((program, args)) = argv.split_first() else {
         return Err("formatter argv is empty".to_string());
-    }
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..])
+    };
+    let spawned = Command::new(program)
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                return Err(format!("formatter not found: {}", argv[0]));
-            }
-            return Err(format!("formatter spawn failed: {}: {e}", argv[0]));
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!("formatter not found: {program}"));
         }
+        Err(e) => return Err(format!("formatter spawn failed: {program}: {e}")),
     };
+    let deadline = Instant::now() + budget;
 
-    // Write stdin in a worker thread so the parent can poll for timeout.
+    // Each pipe has its own thread, so a formatter that fills one of them
+    // while the others wait cannot stall the deadline below.
     if let Some(mut stdin) = child.stdin.take() {
-        let body_owned = body.to_string();
-        let _ = thread::spawn(move || {
-            let _ = stdin.write_all(body_owned.as_bytes());
-            // stdin drops at end of scope, signalling EOF to the child.
+        let input = body.to_string();
+        thread::spawn(move || {
+            // A formatter may exit without reading its input. Its status and
+            // output decide the result, so a broken pipe here is not one.
+            let _ = stdin.write_all(input.as_bytes());
         });
     }
+    let stdout = child.stdout.take().map(read_in_background);
+    let stderr = child.stderr.take().map(read_in_background);
 
-    // Watchdog: kill the child after FORMATTER_TIMEOUT_SECS unless told to stop.
-    let (done_tx, done_rx) = mpsc::channel::<()>();
-    let child_id = child.id();
-    let watchdog = thread::spawn(move || {
-        match done_rx.recv_timeout(Duration::from_secs(FORMATTER_TIMEOUT_SECS)) {
-            Ok(_) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                // Normal completion path; nothing to do.
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+            Ok(None) => {
+                // The child has not been reaped, so its handle still names
+                // this process and no other.
+                return Err(match child.kill().and_then(|()| child.wait()) {
+                    Ok(_) => format!("formatter {program} timed out after {budget:?}"),
+                    Err(e) => format!("formatter {program} timed out and did not stop: {e}"),
+                });
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                // Best-effort SIGKILL by PID. On unix this is a kill(2);
-                // we avoid pulling in nix and rely on the platform tool.
-                #[cfg(unix)]
-                unsafe {
-                    libc_kill(child_id as i32);
-                }
-                #[cfg(not(unix))]
-                {
-                    let _ = std::process::Command::new("taskkill")
-                        .args(["/F", "/PID", &child_id.to_string()])
-                        .output();
-                }
-            }
+            Err(e) => return Err(format!("formatter wait failed: {program}: {e}")),
         }
-    });
-
-    // Wait for the child. On timeout the watchdog SIGKILLs and `wait`
-    // returns with a non-zero status.
-    let output = child.wait_with_output();
-    // Signal the watchdog regardless of outcome so it joins promptly.
-    let _ = done_tx.send(());
-    let _ = watchdog.join();
-
-    let output = match output {
-        Ok(o) => o,
-        Err(e) => return Err(format!("formatter wait failed: {}: {e}", argv[0])),
     };
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    if !status.success() {
+        let stderr = collect(stderr, deadline).unwrap_or_default();
         return Err(format!(
-            "formatter {} exited non-zero (status {:?}): {}",
-            argv[0],
-            output.status.code(),
-            stderr.trim()
+            "formatter {program} exited non-zero (status {:?}): {}",
+            status.code(),
+            String::from_utf8_lossy(&stderr).trim()
         ));
     }
 
-    String::from_utf8(output.stdout)
-        .map_err(|e| format!("formatter {} produced non-UTF-8 output: {e}", argv[0]))
+    let stdout =
+        collect(stdout, deadline).map_err(|e| format!("formatter {program} output: {e}"))?;
+    String::from_utf8(stdout)
+        .map_err(|e| format!("formatter {program} produced non-UTF-8 output: {e}"))
 }
 
-/// SIGKILL via libc. The cross-platform stdlib has no `kill_by_pid`, but
-/// `libc::kill` is stable. We declare the extern manually to avoid a new
-/// always-on dependency.
-#[cfg(unix)]
-unsafe fn libc_kill(pid: i32) {
-    // `extern "C"` declarations are unsafe-by-association; we wrap the call.
-    unsafe extern "C" {
-        fn kill(pid: i32, sig: i32) -> i32;
-    }
-    const SIGKILL: i32 = 9;
-    unsafe {
-        let _ = kill(pid, SIGKILL);
+type PipeBytes = mpsc::Receiver<std::io::Result<Vec<u8>>>;
+
+/// Read `pipe` to its end on a thread of its own.
+fn read_in_background(mut pipe: impl Read + Send + 'static) -> PipeBytes {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let read = pipe.read_to_end(&mut bytes).map(|_| bytes);
+        // The receiver is gone once the formatter has timed out.
+        let _ = tx.send(read);
+    });
+    rx
+}
+
+/// Bytes of a pipe, waiting no longer than `deadline`. A process the
+/// formatter left behind can hold the pipe open after the formatter exits.
+fn collect(pipe: Option<PipeBytes>, deadline: Instant) -> Result<Vec<u8>, String> {
+    let Some(pipe) = pipe else {
+        return Ok(Vec::new());
+    };
+    match pipe.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(read) => read.map_err(|e| e.to_string()),
+        Err(_) => Err("still open when the time limit ran out".to_string()),
     }
 }
 
@@ -646,6 +746,203 @@ mod tests {
         let body = "/* First. Second. */\n";
         let out = reflow_comments(body, &rust_cfg(), &UnicodeSentenceSplitter::new());
         assert_eq!(out, "/*\n First.\n Second.\n*/\n");
+    }
+
+    /// Reflow twice and require the second pass to change nothing.
+    fn settled(body: &str, cfg: &CodeLang) -> String {
+        let splitter = UnicodeSentenceSplitter::new();
+        let once = reflow_comments(body, cfg, &splitter);
+        assert_eq!(reflow_comments(&once, cfg, &splitter), once);
+        once
+    }
+
+    fn marker_cfg(marker: &str) -> CodeLang {
+        CodeLang {
+            line_comment: Some(marker.to_string()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn code_that_shares_a_line_with_the_closer_is_kept() {
+        for body in [
+            "/* keep */ int x = 1;\n",
+            "/* */ int x = 1;\n",
+            "/* First. Second. */ int x = 1;\n",
+            "/*\n keep the note\n*/ int x = 1;\n",
+            "/*\n * First. Second.\n */ int x = 1;\n",
+        ] {
+            assert_eq!(settled(body, &rust_cfg()), body);
+        }
+    }
+
+    #[test]
+    fn block_comment_with_nothing_to_split_is_left_alone() {
+        for body in [
+            "/**/\n",
+            "/* */\n",
+            "/* keep */\n",
+            "/** One sentence. */\n",
+            "/* One.\n   Two. */\n",
+            "    /*\n     * One.\n     *\n     * Two.\n     */\n",
+        ] {
+            assert_eq!(settled(body, &rust_cfg()), body);
+        }
+    }
+
+    #[test]
+    fn documentation_comment_keeps_its_marker_gutter_and_tags() {
+        let body = concat!(
+            "/**\n",
+            " * First. Second.\n",
+            " *\n",
+            " * @param x the input\n",
+            " * @param y the other\n",
+            " **/\n",
+        );
+        let expected = concat!(
+            "/**\n",
+            " * First.\n",
+            " * Second.\n",
+            " *\n",
+            " * @param x the input\n",
+            " * @param y the other\n",
+            " **/\n",
+        );
+        assert_eq!(settled(body, &rust_cfg()), expected);
+        assert_eq!(
+            settled("/** First. Second. */\n", &rust_cfg()),
+            "/**\n First.\n Second.\n*/\n"
+        );
+    }
+
+    #[test]
+    fn star_that_is_not_a_gutter_stays_in_the_comment() {
+        let out = settled("/*\nFirst. Second.\n*important*\n*/\n", &rust_cfg());
+        assert!(out.contains("*important*"), "{out}");
+        let out = settled("/*\n*important*\nFirst. Second.\n*/\n", &rust_cfg());
+        assert!(out.contains("*important*"), "{out}");
+    }
+
+    #[test]
+    fn apostrophe_does_not_hide_the_closer() {
+        for body in [
+            "/* don't touch */\nint x = 1;\nint y = 2;\n/* another note */\n",
+            "/* the 12\" pipe */\nint x = 1;\n/* another note */\n",
+        ] {
+            assert_eq!(settled(body, &rust_cfg()), body);
+        }
+    }
+
+    #[test]
+    fn unpaired_quotes_do_not_rescan_the_line() {
+        let line = format!("/* {} */\n", "'\\".repeat(200_000));
+        assert_eq!(find_close(&line, "*/", &rust_cfg()), Some(line.len() - 3));
+    }
+
+    #[test]
+    fn line_marker_is_compared_by_character() {
+        // `é` is U+00E9 and the first byte of `退` is 0xE9.
+        assert_eq!(strip_line_comment("é退ABC", "é"), Some(("", "é", "退ABC")));
+        // The low byte of `Ł` (U+0141) is `A`.
+        assert_eq!(strip_line_comment("ŁABC", "Ł"), Some(("", "Ł", "ABC")));
+        assert_eq!(settled("é退ABC\n", &marker_cfg("é")), "é退ABC\n");
+        assert_eq!(settled("ŁABC\n", &marker_cfg("Ł")), "ŁABC\n");
+        assert_eq!(strip_line_comment("let x = 1;", ""), None);
+    }
+
+    #[test]
+    fn line_marker_keeps_its_decoration() {
+        for (line, marker, found, prose) in [
+            ("/// Doc.", "//", "///", "Doc."),
+            ("//! Doc.", "//", "//!", "Doc."),
+            ("//!< Doc.", "//", "//!<", "Doc."),
+            (";;; Doc.", ";", ";;;", "Doc."),
+            ("#: Doc.", "#", "#:", "Doc."),
+            ("#! /bin/sh", "#", "#", "! /bin/sh"),
+            ("//\"Quoted.\"", "//", "//", "\"Quoted.\""),
+        ] {
+            assert_eq!(strip_line_comment(line, marker), Some(("", found, prose)));
+        }
+        assert_eq!(
+            settled("#: One. Two.\n", &marker_cfg("#")),
+            "#: One.\n#: Two.\n"
+        );
+    }
+
+    #[test]
+    fn pragma_behind_a_repeated_or_decorated_marker_freezes() {
+        let body = ";;; snapper:off\n;; One. Two.\n;;; snapper:on\n";
+        assert_eq!(settled(body, &marker_cfg(";;")), body);
+        for marker in ["///", "//!"] {
+            let body = format!("{marker} snapper:off\n// One. Two.\n{marker} snapper:on\n");
+            assert_eq!(settled(&body, &rust_cfg()), body);
+        }
+    }
+
+    #[test]
+    fn render_check_accepts_moved_comment_breaks_and_nothing_else() {
+        let c = rust_cfg();
+        let moved = |a: &str, b: &str| only_comment_breaks_moved(a, b, &c);
+        assert!(moved(
+            "  // One. Two.\nint x;\n",
+            "  // One.\n  // Two.\nint x;\n"
+        ));
+        for (original, output) in [
+            ("// One. Two.\n", "// One.\n"),
+            ("// One. Two.\n", "// One.\n/// Two.\n"),
+            ("// One.\n//\n// Two.\n", "// One. Two.\n"),
+            ("#include <a.h>\n", "#include <b.h>\n"),
+            ("*ptr = 1;\n", "*ptr = 2;\n"),
+            ("* ptr = 1;\nint x;\n", "int x;\n"),
+            ("--i;\n", "--j;\n"),
+            (";stmt();\n", ";\n"),
+            ("/* */ int x = 1;\n", "/*\n*/\n"),
+            (
+                "// snapper:off\n// One. Two.\n",
+                "// snapper:off\n// One.\n// Two.\n",
+            ),
+        ] {
+            assert!(!moved(original, output), "{original:?} -> {output:?}");
+        }
+        assert!(only_comment_breaks_moved(
+            "% One. Two.\nx = 1;\n",
+            "% One.\n% Two.\nx = 1;\n",
+            &marker_cfg("%")
+        ));
+    }
+
+    #[cfg(unix)]
+    fn shell(script: &str) -> Vec<String> {
+        ["sh", "-c", script].map(String::from).to_vec()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn formatter_is_stopped_when_its_time_is_up() {
+        let start = Instant::now();
+        let argv = shell("exec sleep 60");
+        let err = run_formatter_within("x\n", &argv, Duration::from_millis(200)).unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
+        assert!(start.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn process_left_behind_by_the_formatter_does_not_hold_the_result() {
+        let start = Instant::now();
+        let argv = shell("sleep 60 & exit 0");
+        let err = run_formatter_within("x\n", &argv, Duration::from_secs(2)).unwrap_err();
+        assert!(err.contains("still open"), "{err}");
+        assert!(start.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn formatter_output_larger_than_a_pipe_comes_back_whole() {
+        let body = "fn x() {}\n".repeat(100_000);
+        let out = run_formatter(&body, &["cat".to_string()]).unwrap();
+        assert!(out == body, "{} of {} bytes", out.len(), body.len());
     }
 
     #[test]

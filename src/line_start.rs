@@ -5,6 +5,7 @@
 //! column. Plaintext has no list grammar, so it always returns `None`.
 
 use crate::format::Format;
+use crate::parser::markdown::{behind_quote_markers, item_opens_quote};
 
 /// A block opener a reflow must not create.
 ///
@@ -264,19 +265,6 @@ pub(crate) fn space_join_opens_block(format: Format, prose: &str, next_line: &st
     classify_line_start(format, &joined).is_some()
 }
 
-/// A Markdown line whose first non-space is `:`.
-///
-/// Pulldown reads that line as a definition when a paragraph sits above
-/// it. At most three leading spaces count. Four spaces are a code block.
-pub(crate) fn markdown_definition_line(line: &str) -> bool {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() && i < 3 && bytes[i] == b' ' {
-        i += 1;
-    }
-    bytes.get(i) == Some(&b':')
-}
-
 /// True when each output token that opens a construct opened that
 /// construct in `original`.
 ///
@@ -351,7 +339,8 @@ fn aligned_tokens(format: Format, text: &str) -> Vec<(String, Option<LineStart>)
 /// Tokens that participate in alignment, and the class of the first one.
 ///
 /// A Markdown quote continuation repeats `>`. That marker is not a new
-/// token, so it stays out of the stream. The first `>` of a quote stays.
+/// token, so it stays out of the stream. The first `>` of a quote stays,
+/// also behind a list marker.
 fn line_tokens<'a>(
     format: Format,
     body: &'a str,
@@ -369,7 +358,7 @@ fn line_tokens<'a>(
     }
     *slash_open = false;
     if format == Format::Markdown
-        && let Some(rest) = md_quote_rest(body)
+        && let Some(rest) = behind_quote_markers(body)
     {
         if *quote_open {
             return (classify_line_start(format, rest), rest);
@@ -377,8 +366,11 @@ fn line_tokens<'a>(
         *quote_open = true;
         return (classify_line_start(format, body), body);
     }
-    *quote_open = false;
-    (classify_line_start(format, body), body)
+    let kind = classify_line_start(format, body);
+    // A line of text goes on with the quote above it without the marker.
+    *quote_open =
+        format == Format::Markdown && ((*quote_open && kind.is_none()) || item_opens_quote(body));
+    (kind, body)
 }
 
 /// Text after a `//` comment marker, when `line` is that kind of comment.
@@ -389,33 +381,6 @@ fn slash_comment_rest(line: &str) -> Option<&str> {
         return None;
     }
     Some(rest.strip_prefix(' ').unwrap_or(rest))
-}
-
-/// Text after a Markdown quote prefix, when `line` is a quote line.
-fn md_quote_rest(line: &str) -> Option<&str> {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    let mut saw = false;
-    loop {
-        let start = i;
-        let mut spaces = 0;
-        while i < bytes.len() && spaces < 4 && bytes[i] == b' ' {
-            i += 1;
-            spaces += 1;
-        }
-        if i < bytes.len() && bytes[i] == b'>' {
-            saw = true;
-            i += 1;
-            if i < bytes.len() && bytes[i] == b' ' {
-                i += 1;
-            }
-            continue;
-        }
-        if !saw {
-            return None;
-        }
-        return Some(&line[start..]);
-    }
 }
 
 fn classify_org(line: &str) -> Option<LineStart> {
@@ -804,10 +769,39 @@ mod tests {
 
     #[test]
     fn preserved_rejects_a_new_column0_footnote() {
-        let source = "works well [fn:: now managed by chezmoi] today.\n";
-        let broken = "works well\n[fn:: now managed by chezmoi] today.\n";
+        let source = "works well [fn:: now managed by hand] today.\n";
+        let broken = "works well\n[fn:: now managed by hand] today.\n";
         assert!(line_starts_preserved(Format::Org, source, source));
         assert!(!line_starts_preserved(Format::Org, source, broken));
+    }
+
+    #[test]
+    fn preserved_reads_the_quote_marker_of_a_later_line_as_a_repetition() {
+        for (source, output) in [
+            ("> - One. Two.\n", "> - One.\n>   Two.\n"),
+            ("- > One. Two.\n", "- > One.\n  > Two.\n"),
+            ("1.  > One. Two.\n", "1.  > One.\n    > Two.\n"),
+            ("- a\n  - > One. Two.\n", "- a\n  - > One.\n    > Two.\n"),
+            (
+                "> One. Two\nlazy text.\n> 1) not an item\n",
+                "> One.\n> Two lazy text.\n> 1) not an item\n",
+            ),
+        ] {
+            assert!(
+                line_starts_preserved(Format::Markdown, source, output),
+                "{source:?}"
+            );
+        }
+        for (source, output) in [
+            ("- One. Two.\n", "- One.\n  > Two.\n"),
+            ("> One. 2) Two.\n", "> One.\n> 2) Two.\n"),
+            ("- > One. - Two.\n", "- > One.\n  > - Two.\n"),
+        ] {
+            assert!(
+                !line_starts_preserved(Format::Markdown, source, output),
+                "{source:?}"
+            );
+        }
     }
 
     #[test]

@@ -514,8 +514,8 @@ impl<'a> Scorer<'a> {
         if self.typst_stop {
             return;
         }
-        if self.active.is_some() {
-            self.continue_span(line, start, end);
+        if let Some(active) = self.active.take() {
+            self.continue_span(active, line, start, end);
             return;
         }
         let trimmed = line.trim_start();
@@ -546,24 +546,20 @@ impl<'a> Scorer<'a> {
         });
     }
 
-    fn continue_span(&mut self, line: &str, start: usize, end: usize) {
-        let owns = {
-            let active = self.active.as_mut().expect("open typst span");
-            active.scan.feed("\n");
-            active.scan.feed(line);
-            if active.scan.block_comment == 0 {
-                active.comment_at = None;
-            } else if let Some(rel) = active.scan.comment_in_feed {
-                active.comment_at = Some(start + rel);
-            }
-            active.end = end;
-            active.scan.owns_next()
-        };
-        if owns {
-            return;
+    fn continue_span(&mut self, mut active: Active, line: &str, start: usize, end: usize) {
+        active.scan.feed("\n");
+        active.scan.feed(line);
+        if active.scan.block_comment == 0 {
+            active.comment_at = None;
+        } else if let Some(rel) = active.scan.comment_in_feed {
+            active.comment_at = Some(start + rel);
         }
-        let active = self.active.take().expect("open typst span");
-        self.finish_span(active);
+        active.end = end;
+        if active.scan.owns_next() {
+            self.active = Some(active);
+        } else {
+            self.finish_span(active);
+        }
     }
 
     fn finish_span(&mut self, active: Active) {

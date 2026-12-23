@@ -3,7 +3,9 @@ name: CI
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    # `main` takes a release commit only with these checks, and a run that was
+    # started by hand does not count.
+    branches: [main, "release/**"]
   pull_request:
     branches: [main]
 
@@ -61,7 +63,7 @@ jobs:
           RUSTFLAGS: -D warnings
 
       - name: Test (default features, no colink / no GHC)
-        run: cargo test
+        run: cargo test --no-fail-fast
 
       - name: Pandoc AST fixtures (JSON on disk, no live pandoc)
         run: cargo test --features "cli,pandoc" --test integration pandoc_ast_backend -- --nocapture

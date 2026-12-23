@@ -160,6 +160,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn markdown_reflow_inside_a_quote_produces_no_semantic_diff() {
+        for (input, formatted) in [
+            ("> One two\n> three. Four.\n", "> One two three.\n> Four.\n"),
+            ("> - One. Two.\n", "> - One.\n>   Two.\n"),
+        ] {
+            assert_eq!(
+                extract_sentences(input, Format::Markdown),
+                extract_sentences(formatted, Format::Markdown),
+                "{input:?}"
+            );
+        }
+    }
+
     fn temp_pair(
         left: &str,
         right: &str,
