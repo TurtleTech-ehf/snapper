@@ -9,6 +9,8 @@
     onlanguage?: (code: string) => void;
   } = $props();
   const labels = $derived(I18N[lang] || I18N.en);
+  // The language of the text on the page. A page without translations stays English.
+  $effect(() => { document.documentElement.lang = lang; });
 </script>
 
 <header class="masthead">
@@ -24,7 +26,10 @@
     <div class="settings">
       {#if onlanguage}
         <LangSelector languages={[{code: 'en', label: 'EN'}, {code: 'is', label: 'IS'}, {code: 'pl', label: 'PL'}]}
-          storageKey="snapper-lang" onchange={onlanguage} />
+          storageKey="snapper-lang" onchange={(code: string) => {
+            document.documentElement.dataset.lang = code;
+            onlanguage(code);
+          }} />
       {/if}
       <DarkModeToggle storageKey="snapper-theme" />
     </div>
@@ -41,6 +46,21 @@
   .settings :global(.theme-toggle) { width: 44px; height: 44px; }
   .settings :global(.theme-toggle:hover) { color: var(--on-primary); }
   .settings :global(.lang-btn.active) { background: var(--primary); color: var(--on-primary); }
+  /* The language is known before the first paint, so this frame is already final. */
+  :global(html[data-lang='en'] .lang-btn:nth-of-type(1)),
+  :global(html[data-lang='is'] .lang-btn:nth-of-type(2)),
+  :global(html[data-lang='pl'] .lang-btn:nth-of-type(3)) {
+    background: var(--primary);
+    color: var(--on-primary);
+    transition: none;
+  }
+  :global(html:not([data-lang='en']) .lang-btn.active:nth-of-type(1)),
+  :global(html:not([data-lang='is']) .lang-btn.active:nth-of-type(2)),
+  :global(html:not([data-lang='pl']) .lang-btn.active:nth-of-type(3)) {
+    background: none;
+    color: var(--text-muted);
+    transition: none;
+  }
   .settings :global(.lang-btn:focus-visible) { outline-offset: -4px; outline: 2px solid currentColor; }
   a { color: var(--text); font-weight: 600; min-height: 44px; }
   .brand { font-size: 1.36rem; letter-spacing: -.04em; font-weight: 800; gap: .55rem; color: var(--primary); }

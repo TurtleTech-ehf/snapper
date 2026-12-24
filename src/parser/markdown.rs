@@ -1356,6 +1356,30 @@ struct Entered<'a> {
     reach: usize,
 }
 
+#[cfg(test)]
+thread_local! {
+    static MD_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes the Markdown parser looked at since the last take.
+///
+/// A line is counted when it is read, and a search below a line counts
+/// the rows it visits. Test builds only, so repeating that search shows
+/// up as more than twice the work for twice the input.
+fn note_md_bytes(n: usize) {
+    #[cfg(test)]
+    MD_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+#[cfg(test)]
+fn take_md_bytes() -> u64 {
+    MD_BYTES.with(|cell| cell.replace(0))
+}
+
 /// Block structure of a document, read line by line with a stack of open
 /// containers (CommonMark, appendix "A parsing strategy").
 struct Blocks<'a> {
@@ -1543,6 +1567,7 @@ impl<'a> Blocks<'a> {
     /// Reads line `i` and returns the next line to read.
     fn read(&mut self, i: usize) -> usize {
         let line = self.lines[i];
+        note_md_bytes(line.text.len());
         let pragma = super::check_pragma(line.text);
         if let Some(on) = pragma {
             self.pragma_off = !on;
@@ -2146,6 +2171,7 @@ impl<'a> Blocks<'a> {
         }
         let mut end = i + 1;
         while self.raw_row(end, depth, true) == Some(false) {
+            note_md_bytes(self.lines[end].text.len());
             if display_bracket_close_end(self.lines[end].text).is_some() {
                 return true;
             }
@@ -2161,6 +2187,7 @@ impl<'a> Blocks<'a> {
         let fence = &view.leaf()[..len];
         let mut end = i + 1;
         while let Some(row) = self.inner(end, depth) {
+            note_md_bytes(row.leaf().len());
             if row.indent() < 4 && closes_fence(row.leaf(), fence) {
                 self.push_fence(i, view, end, true);
                 return end + 1;
@@ -2207,6 +2234,7 @@ impl<'a> Blocks<'a> {
         let mut end = i + 1;
         let mut after_blank = false;
         while let Some(row) = self.inner(end, depth) {
+            note_md_bytes(row.leaf().len());
             if row.is_blank() {
                 after_blank = true;
             } else if row.indent() >= 4 {
@@ -2266,6 +2294,7 @@ impl<'a> Blocks<'a> {
             && !(kind.ends_at_blank() && row.is_blank())
         {
             end += 1;
+            note_md_bytes(row.text.len());
             done = html_block_line_ends(row.text, kind);
         }
         if kind == HtmlBlock::Type1 {
@@ -2310,6 +2339,7 @@ impl<'a> Blocks<'a> {
             && !view.is_blank()
         {
             let leaf = view.leaf();
+            note_md_bytes(leaf.len());
             let mut own = type7_start(leaf).then_some(row);
             for (name, kind) in html_tags(leaf) {
                 let mine = own.take();
@@ -2418,6 +2448,9 @@ impl<'a> Blocks<'a> {
         }
         let mut end = i + 1;
         loop {
+            if let Some(line) = self.lines.get(end) {
+                note_md_bytes(line.text.len());
+            }
             if self
                 .inner(end, depth)
                 .is_some_and(|row| row.indent() < 4 && is_setext_underline(row.leaf()))
@@ -2441,6 +2474,9 @@ impl<'a> Blocks<'a> {
         }
         let mut end = i + 1;
         loop {
+            if let Some(line) = self.lines.get(end) {
+                note_md_bytes(line.text.len());
+            }
             if self
                 .inner(end, depth)
                 .is_some_and(|row| definition_marker(row).is_some())
@@ -3179,7 +3215,7 @@ mod tests {
 
     #[test]
     fn wide_table_preserved_verbatim() {
-        let input = "| Feature                         | Why excluded                                          | Follow-up article type     |\n|---------------------------------|-------------------------------------------------------|----------------------------|\n| `DraftValidation`               | LLM-assisted; needs API key, not production-reliable  | Step-by-Step Project       |";
+        let input = "| Feature                         | Why excluded                                          | Follow-up article type     |\n|---------------------------------|-------------------------------------------------------|----------------------------|\n| `DraftValidation`               | API-assisted; needs API key, not production-reliable  | Step-by-Step Project       |";
         let regions = MarkdownParser.parse(input);
         assert_eq!(regions.len(), 3);
         assert!(regions.iter().all(|r| matches!(r, Region::Structure(_))));
@@ -7284,6 +7320,148 @@ mod tests {
         }
         for line in ["- a > b", "text > b", "-> a", "- \\> a", ""] {
             assert!(!item_opens_quote(line), "{line:?}");
+        }
+    }
+
+    /// Four times the lines used to be allowed twelve times the clock plus
+    /// 150ms. `log(12)/log(4)` is 1.79, so one doubling stays under 3.4.
+    /// Reading the tail again on every line is four times the work.
+    fn assert_md_doubles(small: u64, large: u64) {
+        assert!(small > 0, "the parser looked at nothing");
+        assert!(
+            large.saturating_mul(5) < small.saturating_mul(17),
+            "small {small} large {large}"
+        );
+    }
+
+    fn paragraph(sentences: usize) -> String {
+        let line = "The quick brown fox jumps over the lazy dog near the riverbank.\n";
+        line.repeat(sentences)
+    }
+
+    fn parse_bytes(input: &str) -> u64 {
+        take_md_bytes();
+        let spanned = MarkdownParser.parse_full(input);
+        let prose = spanned.iter().find_map(|region| match &region.region {
+            Region::Prose(text) => Some(text.as_str()),
+            _ => None,
+        });
+        let prose = prose.expect("paragraph is prose");
+        assert_eq!(
+            prose.matches("fox jumps").count(),
+            input.matches("fox jumps").count(),
+            "the paragraph must stay one prose region"
+        );
+        assert_eq!(
+            spanned
+                .iter()
+                .filter(|region| matches!(region.region, Region::Prose(_)))
+                .count(),
+            1,
+            "sentences with no blank line stay one paragraph"
+        );
+        take_md_bytes()
+    }
+
+    #[test]
+    fn long_markdown_paragraph_scales_linearly() {
+        let cfg = md_cfg();
+        let (small_parse, small_input) = {
+            let input = paragraph(2_000);
+            (parse_bytes(&input), input)
+        };
+        let (large_parse, large_input) = {
+            let input = paragraph(4_000);
+            (parse_bytes(&input), input)
+        };
+        assert_md_doubles(small_parse, large_parse);
+        // Four times the lines stays under twelve times the bytes.
+        let eight = parse_bytes(&paragraph(8_000));
+        let thirty_two = parse_bytes(&paragraph(32_000));
+        assert!(
+            eight < small_parse.saturating_mul(12),
+            "2000 {small_parse} 8000 {eight}"
+        );
+        assert!(
+            thirty_two < eight.saturating_mul(12),
+            "8000 {eight} 32000 {thirty_two}"
+        );
+
+        let format_bytes = |input: &str| {
+            take_md_bytes();
+            crate::sentence::unicode::take_split_bytes();
+            let out = crate::format_text(input, &cfg).expect("format paragraph");
+            assert_eq!(
+                out, *input,
+                "one sentence per line is already broken; formatting must keep the bytes"
+            );
+            (
+                take_md_bytes(),
+                crate::sentence::unicode::take_split_bytes(),
+            )
+        };
+        let (small_md, small_split) = format_bytes(&small_input);
+        let (large_md, large_split) = format_bytes(&large_input);
+        assert_md_doubles(small_md, large_md);
+        assert_md_doubles(small_split, large_split);
+    }
+
+    /// The start of a paragraph and the lines that follow it over and over.
+    /// Each of them starts something that ends further down, and nothing does.
+    const UNCLOSED: &[(&str, &str)] = &[
+        ("", "text\n    ```a\n"),
+        ("", "a \\[ b\n"),
+        ("", "> \\[ a\n"),
+        ("", "text\n<b>\n"),
+        ("Term\n: definition\n", "text\n"),
+    ];
+
+    #[test]
+    fn unclosed_openers_parse_in_linear_time() {
+        for (start, lines) in UNCLOSED {
+            let bytes = |count: usize| {
+                let input = format!("{start}{}", lines.repeat(count));
+                take_md_bytes();
+                std::hint::black_box(MarkdownParser.parse_full(&input));
+                take_md_bytes()
+            };
+            assert_md_doubles(bytes(1_000), bytes(2_000));
+            // Four times that many lines stays under twelve times the bytes.
+            assert!(bytes(16_000) < bytes(4_000).saturating_mul(12), "{lines:?}");
+        }
+    }
+
+    /// Text that made the splitter read the rest of the paragraph again for
+    /// every sentence in it.
+    const REPEATED: &[&str] = &["foo bar. ", "See. iCloud ", "**Bold.** Next "];
+
+    #[test]
+    fn repeated_text_formats_in_linear_time() {
+        let cfg = md_cfg();
+        for pattern in REPEATED {
+            let bytes = |n: usize| {
+                let input = pattern.repeat(n);
+                take_md_bytes();
+                crate::sentence::unicode::take_split_bytes();
+                crate::format_text(&input, &cfg).expect("format repeated text");
+                (
+                    take_md_bytes(),
+                    crate::sentence::unicode::take_split_bytes(),
+                )
+            };
+            let (small_md, small_split) = bytes(2_000);
+            let (large_md, large_split) = bytes(4_000);
+            assert_md_doubles(small_md, large_md);
+            assert_md_doubles(small_split, large_split);
+            // The paragraph above is one line, so a reread of earlier
+            // lines does not show. The same words on their own lines do.
+            let lines = |n: usize| {
+                let input = format!("{pattern}\n").repeat(n);
+                take_md_bytes();
+                std::hint::black_box(MarkdownParser.parse_full(&input));
+                take_md_bytes()
+            };
+            assert_md_doubles(lines(1_000), lines(2_000));
         }
     }
 }

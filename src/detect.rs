@@ -345,10 +345,35 @@ struct Held {
     at: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    static DETECT_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes the detector looked at since the last take.
+///
+/// A line is counted once, and a code scan counts the bytes it steps
+/// over. Test builds only, so a quadratic rescan shows up as more than
+/// twice the work for twice the input.
+fn note_detect_bytes(n: usize) {
+    #[cfg(test)]
+    DETECT_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+#[cfg(test)]
+fn take_detect_bytes() -> u64 {
+    DETECT_BYTES.with(|cell| cell.replace(0))
+}
+
 impl Held {
     fn of(line: &str) -> Self {
         let mut held = Self::default();
         for &byte in line.as_bytes() {
+            note_detect_bytes(1);
             match byte {
                 b'\\' => held.slash = true,
                 b'#' => held.hash = true,
@@ -1046,7 +1071,9 @@ impl CodeScan {
         let bytes = text.as_bytes();
         let mut idx = 0;
         while idx < bytes.len() && !self.done && !self.too_deep {
-            idx = self.step(bytes, idx);
+            let next = self.step(bytes, idx);
+            note_detect_bytes(next.saturating_sub(idx).max(1));
+            idx = next;
         }
     }
 
@@ -1098,8 +1125,10 @@ impl CodeScan {
             if bytes[idx] != b'`' {
                 self.raw_have = 0;
                 idx += 1;
+                note_detect_bytes(1);
                 while idx < bytes.len() && bytes[idx] != b'`' {
                     idx += 1;
+                    note_detect_bytes(1);
                 }
                 continue;
             }
@@ -1107,6 +1136,7 @@ impl CodeScan {
             let mut got = 0;
             while idx < bytes.len() && bytes[idx] == b'`' && got < need {
                 idx += 1;
+                note_detect_bytes(1);
                 got += 1;
             }
             self.raw_have += got;
@@ -1131,16 +1161,22 @@ impl CodeScan {
                 b'\\' => {
                     if idx + 1 >= bytes.len() {
                         self.escape = true;
+                        note_detect_bytes(1);
                         return idx + 1;
                     }
                     idx += 2;
+                    note_detect_bytes(2);
                 }
                 b'"' => {
                     self.string = false;
                     self.chain = std::mem::take(&mut self.string_chain);
+                    note_detect_bytes(1);
                     return idx + 1;
                 }
-                _ => idx += 1,
+                _ => {
+                    idx += 1;
+                    note_detect_bytes(1);
+                }
             }
         }
         idx
@@ -1151,10 +1187,14 @@ impl CodeScan {
             // The line break stays for `step_code`, where it can end a
             // statement in markup.
             Some(rel) => {
+                note_detect_bytes(rel);
                 self.line_comment = false;
                 idx + rel
             }
-            None => bytes.len(),
+            None => {
+                note_detect_bytes(bytes.len().saturating_sub(idx));
+                bytes.len()
+            }
         }
     }
 
@@ -1163,12 +1203,14 @@ impl CodeScan {
             let byte = bytes[idx];
             if byte != b'/' && byte != b'*' {
                 idx += 1;
+                note_detect_bytes(1);
                 while idx < bytes.len() {
                     let next = bytes[idx];
                     if next == b'/' || next == b'*' {
                         break;
                     }
                     idx += 1;
+                    note_detect_bytes(1);
                 }
                 continue;
             }
@@ -1241,6 +1283,7 @@ impl CodeScan {
             )
         {
             idx += 1;
+            note_detect_bytes(1);
         }
         let Some(&byte) = bytes.get(idx) else {
             return idx;
@@ -1301,6 +1344,7 @@ impl CodeScan {
             )
         {
             idx += 1;
+            note_detect_bytes(1);
         }
         let Some(&byte) = bytes.get(idx) else {
             return idx;
@@ -2788,53 +2832,74 @@ See the sample. Next sentence.
         assert_text("#set text (size: 12pt)\n", Format::Plaintext);
     }
 
-    #[test]
-    fn unclosed_fences_detect_a_megabyte_quickly() {
-        let line = "```not-a-closer\n";
-        let mut text = String::with_capacity(1024 * 1024 + line.len() + 32);
-        while text.len() < 1024 * 1024 {
-            text.push_str(line);
-        }
-        text.push_str("#set text(size: 12pt)\n");
-        let started = std::time::Instant::now();
-        let format = Format::detect(None, &text);
-        let one = started.elapsed();
-        assert_eq!(format, Format::Typst);
-        assert!(
-            one.as_secs_f64() < 1.0,
-            "1 MiB of unclosed fences took {one:?}"
-        );
+    fn detect_bytes(text: &str) -> (Format, u64) {
+        take_detect_bytes();
+        let format = Format::detect(None, text);
+        (format, take_detect_bytes())
+    }
 
-        let mut larger = String::with_capacity(8 * 1024 * 1024 + line.len());
-        while larger.len() < 8 * 1024 * 1024 {
-            larger.push_str(line);
-        }
-        larger.push_str("#set text(size: 12pt)\n");
-        let started = std::time::Instant::now();
-        let format = Format::detect(None, &larger);
-        let eight = started.elapsed();
-        assert_eq!(format, Format::Typst);
+    /// Twice the input may cost up to 2.7 times the bytes. Eight times the
+    /// input used to be allowed twenty times the clock, and
+    /// `log(20)/log(8)` is 1.44, so one doubling stays under 2.7. A scan
+    /// that rereads the prefix is four times the work.
+    fn assert_detect_doubles(small: u64, large: u64) {
+        assert!(small > 0, "the detector looked at nothing");
         assert!(
-            eight.as_secs_f64() < 2.0
-                && eight.as_secs_f64() < one.as_secs_f64().mul_add(20.0, 0.25),
-            "8 MiB took {eight:?} after 1 MiB took {one:?}"
+            large.saturating_mul(10) < small.saturating_mul(27),
+            "small {small} large {large}"
         );
     }
 
     #[test]
+    fn unclosed_fences_detect_a_megabyte_quickly() {
+        let line = "```not-a-closer\n";
+        let fences = |bytes: usize| {
+            let mut text = String::with_capacity(bytes + line.len() + 32);
+            while text.len() < bytes {
+                text.push_str(line);
+            }
+            text.push_str("#set text(size: 12pt)\n");
+            text
+        };
+        let (small_fmt, small) = detect_bytes(&fences(32 * 1024));
+        let (large_fmt, large) = detect_bytes(&fences(64 * 1024));
+        assert_eq!(small_fmt, Format::Typst);
+        assert_eq!(large_fmt, Format::Typst);
+        assert_detect_doubles(small, large);
+
+        // A megabyte and eight megabytes stay on the same band: eight times
+        // the input may cost twenty times the bytes.
+        let (one_fmt, one) = detect_bytes(&fences(1024 * 1024));
+        let (eight_fmt, eight) = detect_bytes(&fences(8 * 1024 * 1024));
+        assert_eq!(one_fmt, Format::Typst);
+        assert_eq!(eight_fmt, Format::Typst);
+        assert!(eight < one.saturating_mul(20), "1 MiB {one} 8 MiB {eight}");
+    }
+
+    #[test]
     fn an_unclosed_let_stays_linear() {
-        let mut text = String::from("#let ieee(\n");
-        let line = "bring the figures.\n";
-        while text.len() < 1024 * 1024 {
-            text.push_str(line);
-        }
-        let started = std::time::Instant::now();
-        let format = Format::detect(None, &text);
-        let elapsed = started.elapsed();
-        assert_eq!(format, Format::Plaintext);
+        let open = |bytes: usize| {
+            let mut text = String::from("#let ieee(\n");
+            let line = "bring the figures.\n";
+            while text.len() < bytes {
+                text.push_str(line);
+            }
+            text
+        };
+        let (small_fmt, small) = detect_bytes(&open(32 * 1024));
+        let (large_fmt, large) = detect_bytes(&open(64 * 1024));
+        assert_eq!(small_fmt, Format::Plaintext);
+        assert_eq!(large_fmt, Format::Plaintext);
+        assert_detect_doubles(small, large);
+
+        // 1 MiB is sixteen times 64 KiB. The doubling band allows 2.7
+        // for twice the input, so sixteen times the input may cost
+        // 16 * 2.7 times the bytes. A scan from the first line costs 256.
+        let (mega_fmt, mega) = detect_bytes(&open(1024 * 1024));
+        assert_eq!(mega_fmt, Format::Plaintext);
         assert!(
-            elapsed.as_secs_f64() < 1.0,
-            "1 MiB after an unclosed let took {elapsed:?}"
+            mega.saturating_mul(10) < large.saturating_mul(16 * 27),
+            "64 KiB {large} 1 MiB {mega}"
         );
     }
 
@@ -2896,8 +2961,15 @@ See the sample. Next sentence.
     /// text, for every character.
     #[test]
     fn hostile_nesting_neither_overflows_nor_stalls() {
+        // A long `#let` of words, not nested groups. The depth cap would
+        // make a longer chain of `+` look at the same prefix, so the
+        // ratio would stay flat even if each byte reread the line.
+        let words = |n: usize| format!("#let x = {}1\n", "not ".repeat(n));
+        let (_, small) = detect_bytes(&words(4_000));
+        let (_, large) = detect_bytes(&words(8_000));
+        assert_detect_doubles(small, large);
+
         let deep = 200_000;
-        let started = std::time::Instant::now();
         for text in [
             format!("#let x = {}1\n", "+".repeat(deep)),
             format!("#{}1\n", "+".repeat(deep)),
@@ -2913,13 +2985,16 @@ See the sample. Next sentence.
                 "```\n```\n".repeat(deep)
             ),
         ] {
-            assert_text(&text, Format::Plaintext);
+            let (fmt, bytes) = detect_bytes(&text);
+            assert_eq!(fmt, Format::Plaintext);
+            // One pass looks at each byte a handful of times. A scan that
+            // starts over is far past eight times the line.
+            assert!(
+                bytes < text.len() as u64 * 8,
+                "bytes {bytes} len {}",
+                text.len()
+            );
         }
-        assert!(
-            started.elapsed().as_secs_f64() < 20.0,
-            "took {:?}",
-            started.elapsed()
-        );
         assert_text(&format!("#let x = {}1\n", "+".repeat(250)), Format::Typst);
         assert_text(
             &format!("#let x = {}1\n", "+".repeat(254)),

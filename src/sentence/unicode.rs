@@ -344,8 +344,10 @@ fn mask_inline_tokens<'a>(
     let mut from = 0;
     while from < text.len() {
         let Some(m) = token_regex.find_at(text, from) else {
+            note_split_bytes(text.len().saturating_sub(from));
             break;
         };
+        note_split_bytes(m.end().saturating_sub(from));
         let (start, end) = (m.start(), m.end());
         if start < from {
             break;
@@ -2981,6 +2983,7 @@ fn protect_paired_spans(text: &str, placeholders: &mut Vec<String>) -> String {
     let mut i = 0;
     let mut none = NoCloser::default();
     while i < text.len() {
+        note_split_bytes(1);
         if bytes[i] == b'`' {
             if let Some(end) = none.code_span(text, i) {
                 push_placeholder(&mut out, placeholders, &text[i..end]);
@@ -3077,6 +3080,31 @@ fn push_placeholder(out: &mut String, placeholders: &mut Vec<String>, span: &str
     let idx = placeholders.len();
     placeholders.push(span.to_string());
     out.push_str(&format!("\x00PH{idx}\x00"));
+}
+
+#[cfg(test)]
+thread_local! {
+    static SPLIT_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes the sentence splitter looked at since the last take.
+///
+/// A walk counts each byte it steps over. Test builds only, so a search
+/// that rereads the line shows up as more than twice the work for twice
+/// the input.
+fn note_split_bytes(n: usize) {
+    #[cfg(test)]
+    SPLIT_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+/// Bytes the sentence splitter looked at since the last take.
+#[cfg(test)]
+pub(crate) fn take_split_bytes() -> u64 {
+    SPLIT_BYTES.with(|cell| cell.replace(0))
 }
 
 pub(crate) fn find_org_paired_span(text: &str, open_at: usize, marker: char) -> Option<usize> {
@@ -3185,6 +3213,7 @@ fn find_org_paired_span_post(
     let mut j = after_open;
     while j < text.len() {
         let ch = text[j..].chars().next()?;
+        note_split_bytes(ch.len_utf8());
         if ch == '\n' {
             return None;
         }
@@ -3242,6 +3271,7 @@ fn find_md_emphasis_span(text: &str, open_at: usize) -> Option<usize> {
     let mut j = open_at + n;
     while j < text.len() {
         let ch = text[j..].chars().next()?;
+        note_split_bytes(ch.len_utf8());
         if ch == '*' {
             let m = count_ascii_run(bytes, j, b'*');
             let c_before = md_edge_char(text, j, false);
@@ -3288,6 +3318,7 @@ fn find_md_strike_span(text: &str, open_at: usize) -> Option<usize> {
     let mut j = after_open;
     while j < text.len() {
         let ch = text[j..].chars().next()?;
+        note_split_bytes(ch.len_utf8());
         if ch == '~'
             && bytes.get(j + 1) == Some(&b'~')
             && bytes.get(j + 2) != Some(&b'~')
@@ -3354,6 +3385,7 @@ fn find_md_code_span(text: &str, open_at: usize) -> Option<usize> {
     }
     let mut j = open_at + n;
     while j < bytes.len() {
+        note_split_bytes(1);
         if bytes[j] == b'\n' {
             return None;
         }
@@ -3463,8 +3495,10 @@ pub(crate) fn atomic_inline_spans_in_format(
     let mut from = 0;
     while from < text.len() {
         let Some(m) = token_regex.find_at(text, from) else {
+            note_split_bytes(text.len().saturating_sub(from));
             break;
         };
+        note_split_bytes(m.end().saturating_sub(from));
         let (ms, me) = (m.start(), m.end());
         if !inline_match_is_kept(text, ms, me) {
             // The closer failed its border. Try it as a new opener so
@@ -4063,6 +4097,7 @@ fn split_before_sentence_starts(segments: &[String], lowercase: bool) -> Vec<Str
         let mut i = 0usize;
         while i < chars.len() {
             let (at, c) = chars[i];
+            note_split_bytes(c.len_utf8());
             if !matches!(c, '.' | '!' | '?') || escaped_punct(seg, at) || code.cover(at) {
                 i += 1;
                 continue;
@@ -4402,6 +4437,9 @@ impl<'a> CodeSpans<'a> {
                 }
                 None => from + 1,
             };
+            // Each question reads on from the last one. Counting the step
+            // makes a restart from the beginning show up as more work.
+            note_split_bytes(self.read.saturating_sub(from).max(1));
         }
         self.last.start < at && at < self.last.end
     }
@@ -6059,23 +6097,36 @@ mod tests {
         );
     }
 
-    /// Release timing for long lines of short tokens.
+    /// Long lines of short tokens. Eight times the input used to be allowed
+    /// twenty-four times the clock. `log(24)/log(8)` is 1.53, so one
+    /// doubling stays under 2.8. A search that rereads the line is four
+    /// times the work.
     #[test]
-    #[ignore = "timing, run in release"]
     fn long_lines_of_short_tokens_split_in_linear_time() {
         let splitter = UnicodeSentenceSplitter::new().with_format(Format::Markdown);
         for unit in [
             "`a`. ", "[a](b). ", "$a$. ", "*a ", "**a ", "~~a ", "=a ", "`a ",
         ] {
-            let time = |n: usize| {
+            let bytes = |n: usize| {
                 let text = unit.repeat(n);
-                let start = std::time::Instant::now();
+                take_split_bytes();
                 std::hint::black_box(splitter.split(&text));
-                start.elapsed()
+                take_split_bytes()
             };
-            time(1000);
-            let (short, long) = (time(4000), time(32_000));
-            assert!(long < short * 24, "{unit:?}: {short:?} then {long:?}");
+            let (short, long) = (bytes(2_000), bytes(4_000));
+            assert!(short > 0, "{unit:?} looked at nothing");
+            assert!(
+                long.saturating_mul(10) < short.saturating_mul(28),
+                "{unit:?}: {short} then {long}"
+            );
+            // Eight times the repeats may cost twenty-four times the bytes.
+            // A scan from the start of the line is sixty-four times the work,
+            // and the doubling above fails first.
+            let wide = bytes(32_000);
+            assert!(
+                wide < long.saturating_mul(24),
+                "{unit:?}: {long} then {wide}"
+            );
         }
     }
 

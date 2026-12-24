@@ -553,6 +553,7 @@ pub fn parse_via_ffi_with_json(
     input: &str,
     format: &str,
 ) -> Result<(Vec<Region>, String), FfiError> {
+    super::note_pandoc_call();
     #[cfg(feature = "pandoc-colink")]
     let json = linked::parse(format, input)?;
     #[cfg(not(feature = "pandoc-colink"))]

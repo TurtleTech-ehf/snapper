@@ -31,6 +31,40 @@ enum Family {
     Ordered,
 }
 
+#[cfg(test)]
+thread_local! {
+    static WALK_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes of inline text the walker stepped over since the last take.
+///
+/// Each inline counts its own text. Test builds only, so walking the tail
+/// again for every inline shows up as more than twice the work for twice
+/// the input.
+fn note_walk_bytes(n: usize) {
+    #[cfg(test)]
+    WALK_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn take_walk_bytes() -> u64 {
+    WALK_BYTES.with(|cell| cell.replace(0))
+}
+
+fn inline_bytes(inline: &Inline) -> usize {
+    match inline {
+        Inline::Str(text)
+        | Inline::Code(_, text)
+        | Inline::Math(_, text)
+        | Inline::RawInline(_, text) => text.len().max(1),
+        _ => 1,
+    }
+}
+
 pub(super) fn regions(doc: &Pandoc) -> Vec<Region> {
     let mut regions = Vec::new();
     let mut out = Out {
@@ -536,6 +570,7 @@ impl Out<'_> {
     fn walk(&mut self, inlines: &[Inline], prose: &mut String, at: &mut At, flat: bool) {
         let mut index = 0;
         while index < inlines.len() {
+            note_walk_bytes(inline_bytes(&inlines[index]));
             if !flat && is_island(&inlines[index]) {
                 let markdown = self.atom_md(&inlines[index]);
                 // `code``code` is one code span. A comment keeps the two apart.

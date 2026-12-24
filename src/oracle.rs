@@ -55,6 +55,14 @@ pub fn matches_ex(
     if original == output {
         return true;
     }
+    // A line-start miss is the usual reason a LaTeX candidate fails, and
+    // that parse is the expensive part. Other formats fail the structure
+    // tree more often, so they wait to split the words until the tree matches.
+    if format == Format::Latex
+        && !crate::line_start::line_starts_preserved(format, original, output)
+    {
+        return false;
+    }
     let parser = parser_for_format_config(format, config);
     let before = parser.parse_full(original);
     let after = parser.parse_full(output);
@@ -70,7 +78,9 @@ pub fn matches_ex(
     if !structure_tree_ok(format, before, after, allow_code_body_rewrite, config) {
         return false;
     }
-    if !crate::line_start::line_starts_preserved(format, original, output) {
+    if format != Format::Latex
+        && !crate::line_start::line_starts_preserved(format, original, output)
+    {
         return false;
     }
     if format == Format::Markdown {

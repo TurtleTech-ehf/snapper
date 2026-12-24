@@ -315,6 +315,7 @@ impl ProseBuf {
         }
         let mut i = 0;
         while i + 1 < bytes.len() {
+            note_prose_bytes(1);
             if bytes[i] == b']' && bytes[i + 1] == b'(' {
                 self.links.push(base + i);
                 i += 2;
@@ -407,7 +408,32 @@ fn rightmost_link_open(s: &str, links: Option<&[usize]>) -> Option<usize> {
     if !suffix_could_close_link(s) {
         return None;
     }
+    note_prose_bytes(s.len());
     s.rfind("](")
+}
+
+#[cfg(test)]
+thread_local! {
+    static PROSE_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes a prose buffer looked at since the last take.
+///
+/// An append counts the bytes it reads, and a search for `](` counts the
+/// buffer it scans. Test builds only, so scanning the whole paragraph on
+/// every line shows up as more than twice the work for twice the input.
+fn note_prose_bytes(n: usize) {
+    #[cfg(test)]
+    PROSE_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+#[cfg(test)]
+fn take_prose_bytes() -> u64 {
+    PROSE_BYTES.with(|cell| cell.replace(0))
 }
 
 /// True when a trailing `](dest)` could still reach the end of `s`.
@@ -773,10 +799,11 @@ mod tests {
 
     #[test]
     fn five_megabyte_paragraph_formats_in_linear_time() {
-        // A wall-clock bound depends on the machine: a debug build on a
-        // shared CI runner took 15.2 s against a 15 s limit. Compare two
-        // sizes instead. A linear pass costs about 5x for 5x the input; the
-        // quadratic pass this guards against costs about 25x.
+        // Five times the input used to be allowed twelve times the clock
+        // plus two seconds. `log(12)/log(5)` is 1.54, so one doubling stays
+        // under 2.9. Scanning the buffer again on every line is four times
+        // the work. The short pair is first, so that scan fails before the
+        // five-megabyte paragraph is formatted.
         fn paragraph(target: usize) -> String {
             let line = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu\n";
             let mut input = String::with_capacity(target);
@@ -789,20 +816,27 @@ mod tests {
             format: crate::format::Format::Plaintext,
             ..Default::default()
         };
-        let small = paragraph(1024 * 1024);
-        let started = std::time::Instant::now();
-        crate::format_text(&small, &cfg).expect("format 1MB");
-        let small_elapsed = started.elapsed();
-
-        let input = paragraph(5 * 1024 * 1024);
-        let started = std::time::Instant::now();
-        let out = crate::format_text(&input, &cfg).expect("format 5MB");
-        let elapsed = started.elapsed();
-        let limit = small_elapsed * 12 + std::time::Duration::from_secs(2);
+        let bytes = |target: usize| {
+            let input = paragraph(target);
+            take_prose_bytes();
+            crate::format_text(&input, &cfg).expect("format paragraph");
+            take_prose_bytes()
+        };
+        let small = bytes(64 * 1024);
+        let large = bytes(128 * 1024);
+        assert!(small > 0, "the paragraph scan looked at nothing");
         assert!(
-            elapsed < limit,
-            "a 5MB paragraph took {elapsed:?} against {small_elapsed:?} for 1MB, which is not linear"
+            large.saturating_mul(10) < small.saturating_mul(29),
+            "small {small} large {large}"
         );
+
+        let one = bytes(1024 * 1024);
+        let input = paragraph(5 * 1024 * 1024);
+        take_prose_bytes();
+        let out = crate::format_text(&input, &cfg).expect("format 5MB");
+        let five = take_prose_bytes();
+        // Five times the input stays under twelve times the bytes.
+        assert!(five < one.saturating_mul(12), "1MB {one} 5MB {five}");
         assert!(out.len() + 1 >= input.len(), "lost paragraph text");
         assert_eq!(out.chars().filter(|c| *c == '\n').count(), 1);
     }

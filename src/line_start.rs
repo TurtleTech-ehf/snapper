@@ -271,6 +271,13 @@ pub(crate) fn space_join_opens_block(format: Format, prose: &str, next_line: &st
 /// Tokens are whitespace-separated. Markdown ASCII punctuation escapes
 /// are undone so a wrap-created `\-` aligns with the source `-`.
 pub fn line_starts_preserved(format: Format, original: &str, output: &str) -> bool {
+    // Plain text has no block opener. Every token is prose, and splitting
+    // the words would allocate once per word without changing the answer.
+    if format == Format::Plaintext {
+        return true;
+    }
+    #[cfg(test)]
+    note_line_start_bytes(original.len().saturating_add(output.len()));
     let source = aligned_tokens(format, original);
     let written = aligned_tokens(format, output);
     let n = source.len().min(written.len());
@@ -284,6 +291,147 @@ pub fn line_starts_preserved(format: Format, original: &str, output: &str) -> bo
     written
         .get(n..)
         .is_none_or(|rest| rest.iter().all(|(_, kind)| kind.is_none()))
+}
+
+/// What the words of one rewrite say about LaTeX line starts.
+///
+/// `Drop` is final: the words are unchanged and a line the rewrite writes
+/// opens a command the source did not open on that word. That failure does
+/// not depend on any other rewrite that also keeps the words, so a search
+/// does not have to reparse the file to reject it. `Shift` is a rewrite
+/// whose words changed. `Unknown` is a range that is not text, or a `//`
+/// comment, which makes a line's class depend on the line above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LineStartFate {
+    Keep,
+    Drop,
+    /// The words changed. `delta` is how many whitespace tokens the
+    /// replacement adds. A negative delta glues tokens that a newline
+    /// used to separate, which shifts every later line-start token.
+    Shift {
+        delta: i32,
+    },
+    Unknown,
+}
+
+/// True when a line's class depends on whether the previous line was `//`.
+pub(crate) fn latex_line_starts_depend_on_earlier_lines(input: &str) -> bool {
+    input.lines().any(|line| slash_comment_rest(line).is_some())
+}
+
+/// Line-start fate of replacing `input[start..end]` with `repl`.
+///
+/// The check covers the whole lines the replacement touches. The caller
+/// has already rejected a file where `//` comments carry state in.
+pub(crate) fn latex_rewrite_line_start_fate(
+    input: &str,
+    start: usize,
+    end: usize,
+    repl: &str,
+) -> LineStartFate {
+    if start > end || end > input.len() || input.get(start..end).is_none() {
+        return LineStartFate::Unknown;
+    }
+    let (from, to) = covering_lines(input, start, end);
+    let Some(orig) = input.get(from..to) else {
+        return LineStartFate::Unknown;
+    };
+    let mut next = String::with_capacity(orig.len() - (end - start) + repl.len());
+    next.push_str(&input[from..start]);
+    next.push_str(repl);
+    next.push_str(&input[end..to]);
+    crate::note_salvage_bytes(orig.len().saturating_add(next.len()));
+    if next.lines().any(|line| slash_comment_rest(line).is_some()) {
+        return LineStartFate::Unknown;
+    }
+    let left = aligned_tokens(Format::Latex, orig);
+    let right = aligned_tokens(Format::Latex, &next);
+    let same_words = left.len() == right.len() && left.iter().zip(&right).all(|(a, b)| a.0 == b.0);
+    if !same_words {
+        let delta = i32::try_from(right.len())
+            .unwrap_or(i32::MAX)
+            .saturating_sub(i32::try_from(left.len()).unwrap_or(i32::MAX));
+        // A line-start token that moved inside these lines stays wrong
+        // however the rest of the file is rewritten: the other rewrites
+        // cover other bytes. Reject it before a search reparses the file.
+        let n = left.len().min(right.len());
+        let moved = (0..n).any(|i| {
+            right[i]
+                .1
+                .is_some_and(|kind| left[i].1 != Some(kind) || left[i].0 != right[i].0)
+        }) || right
+            .get(n..)
+            .is_some_and(|rest| rest.iter().any(|(_, kind)| kind.is_some()));
+        if moved {
+            return LineStartFate::Drop;
+        }
+        return LineStartFate::Shift { delta };
+    }
+    if line_starts_preserved(Format::Latex, orig, &next) {
+        LineStartFate::Keep
+    } else {
+        LineStartFate::Drop
+    }
+}
+
+/// Whether replacing `input[start..end]` still renders on the lines it
+/// touches. A failure here is a failure for the whole file: the other
+/// rewrites cover other bytes, so they cannot put this reading back.
+pub(crate) fn latex_rewrite_renders(
+    input: &str,
+    start: usize,
+    end: usize,
+    repl: &str,
+    format_code: bool,
+    config: &crate::FormatConfig,
+) -> bool {
+    if start > end || end > input.len() || input.get(start..end).is_none() {
+        return false;
+    }
+    let (from, to) = covering_lines(input, start, end);
+    let Some(orig) = input.get(from..to) else {
+        return false;
+    };
+    let mut next = String::with_capacity(orig.len() - (end - start) + repl.len());
+    next.push_str(&input[from..start]);
+    next.push_str(repl);
+    next.push_str(&input[end..to]);
+    crate::note_salvage_bytes(orig.len().saturating_add(next.len()));
+    crate::oracle::matches_ex(Format::Latex, orig, &next, format_code, Some(config))
+}
+
+/// Byte offset of each line whose first token opens a construct.
+pub(crate) fn latex_line_start_offsets(input: &str) -> Vec<usize> {
+    crate::note_salvage_bytes(input.len());
+    let mut out = Vec::new();
+    let mut offset = 0;
+    for line in input.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        if classify_line_start(Format::Latex, body).is_some() {
+            out.push(offset);
+        }
+        offset += line.len();
+    }
+    out
+}
+
+/// Whole lines that overlap `[start, end)`.
+fn covering_lines(input: &str, start: usize, end: usize) -> (usize, usize) {
+    let start = start.min(input.len());
+    let end = end.min(input.len()).max(start);
+    let from = input[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    if end == start {
+        return (from, end);
+    }
+    let to = if input[..end].ends_with('\n') {
+        end
+    } else {
+        match input[end..].find('\n') {
+            Some(i) => end + i + 1,
+            None => input.len(),
+        }
+    };
+    (from, to)
 }
 
 /// Whitespace tokens in line-start alignment order.
@@ -304,6 +452,23 @@ pub fn token_line_starts(format: Format, text: &str) -> Vec<Option<LineStart>> {
         .into_iter()
         .map(|(_, kind)| kind)
         .collect()
+}
+
+#[cfg(test)]
+thread_local! {
+    static LINE_START_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes split into line-start tokens since the last take.
+#[cfg(test)]
+fn note_line_start_bytes(n: usize) {
+    LINE_START_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+}
+
+/// Bytes charged by [`note_line_start_bytes`] since the last call.
+#[cfg(test)]
+fn take_line_start_bytes() -> u64 {
+    LINE_START_BYTES.with(|cell| cell.replace(0))
 }
 
 fn aligned_tokens(format: Format, text: &str) -> Vec<(String, Option<LineStart>)> {
@@ -726,6 +891,15 @@ mod tests {
         assert_eq!(kind(Format::Markdown, "<div>"), Some("md-html"));
         assert_eq!(kind(Format::Markdown, "    code"), None);
         assert_eq!(kind(Format::Markdown, r"\- item"), None);
+    }
+
+    #[test]
+    fn plain_text_has_no_line_start_to_scan() {
+        let text = "The fox jumps over the dog. ".repeat(200);
+        let wrapped = text.replace(". ", ".\n");
+        take_line_start_bytes();
+        assert!(line_starts_preserved(Format::Plaintext, &text, &wrapped));
+        assert_eq!(take_line_start_bytes(), 0, "plain text never opens a block");
     }
 
     #[test]

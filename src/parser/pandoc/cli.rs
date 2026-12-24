@@ -119,6 +119,7 @@ pub fn parse_via_cli_with_json(
     input: &str,
     format: &str,
 ) -> Result<(Vec<Region>, String), CliError> {
+    super::note_pandoc_call();
     let args = pandoc_reader_args(format)?;
     let json = run_pandoc(
         &args,

@@ -217,6 +217,30 @@ pub struct PandocCannotSplice;
 /// returns the original document unchanged.
 const MAX_FORMAT_PASSES: usize = 4;
 
+#[cfg(test)]
+thread_local! {
+    static FORMAT_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes handed to one format pass since the last take.
+///
+/// Each call counts the text it was given. Test builds only, so formatting
+/// the file again for every line shows up as more than twice the work for
+/// twice the input.
+fn note_format_bytes(n: usize) {
+    #[cfg(test)]
+    FORMAT_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+#[cfg(test)]
+fn take_format_bytes() -> u64 {
+    FORMAT_BYTES.with(|cell| cell.replace(0))
+}
+
 impl FormatConfig {
     /// Tests that assert planner properties (idempotence, oracle, splice)
     /// must disable both backstops so a planner that needs them fails.
@@ -332,6 +356,7 @@ pub fn format_text_with_splitter(
     config: &FormatConfig,
     splitter: &dyn SentenceSplitter,
 ) -> Result<String> {
+    note_format_bytes(input.len());
     // A byte order mark would hide the first line's markup from the parsers.
     let (bom, input) = match input.strip_prefix('\u{feff}') {
         Some(rest) => ("\u{feff}", rest),
@@ -687,29 +712,145 @@ fn rewrites_that_pass(
     config: &FormatConfig,
     allow_window: bool,
 ) -> (Vec<Rewrite>, Rejected) {
-    let mut kept = vec![false; rewrites.len()];
+    let n = rewrites.len();
+    let mut kept = vec![false; n];
     if allow_window {
         let mask = carry_inside(input);
         for (keep, (start, end, repl)) in kept.iter_mut().zip(rewrites) {
             *keep = window_region_keep(input, *start, *end, repl, config, &mask);
         }
         #[cfg(test)]
-        WINDOW_KEEPS.with(|n| n.set(n.get() + kept.iter().filter(|keep| **keep).count()));
+        WINDOW_KEEPS.with(|c| c.set(c.get() + kept.iter().filter(|keep| **keep).count()));
+    }
+    // A LaTeX rewrite the render check rejects on its own must not make the
+    // search reparse the file once per paragraph. Words that stay put are
+    // decided from the lines they touch. A rewrite that glues tokens shifts
+    // every later line-start; when every such shift has the same sign, no
+    // subset of them lines the tokens up again, so they are all rejected
+    // after one look at where the line-starts are.
+    let mut extra = vec![false; n];
+    let mut drop = vec![false; n];
+    let mut shift: Vec<Option<i32>> = vec![None; n];
+    if config.format == Format::Latex
+        && !crate::line_start::latex_line_starts_depend_on_earlier_lines(input)
+    {
+        let mut blocked = false;
+        let mut nonzero = Vec::new();
+        for (i, (start, end, repl)) in rewrites.iter().enumerate() {
+            let fate = crate::line_start::latex_rewrite_line_start_fate(input, *start, *end, repl);
+            // A drop is decided from the lines themselves. Parsing them
+            // again would repeat the file once per rejected paragraph.
+            let renders = matches!(
+                fate,
+                crate::line_start::LineStartFate::Drop | crate::line_start::LineStartFate::Unknown
+            ) || kept[i]
+                || crate::line_start::latex_rewrite_renders(
+                    input,
+                    *start,
+                    *end,
+                    repl,
+                    config.format_code,
+                    config,
+                );
+            match fate {
+                crate::line_start::LineStartFate::Keep if renders => extra[i] = true,
+                crate::line_start::LineStartFate::Keep | crate::line_start::LineStartFate::Drop => {
+                    drop[i] = true;
+                }
+                crate::line_start::LineStartFate::Shift { delta } if renders => {
+                    // A window may accept a join that changes the token
+                    // count. It still moves every later line-start, so it
+                    // joins the same-sign check instead of forcing the
+                    // search to reparse the file.
+                    if delta != 0 {
+                        nonzero.push(delta);
+                    }
+                    shift[i] = Some(delta);
+                }
+                crate::line_start::LineStartFate::Shift { .. } => drop[i] = true,
+                crate::line_start::LineStartFate::Unknown => blocked = true,
+            }
+        }
+        let same_sign = nonzero.is_empty()
+            || nonzero.iter().all(|delta| *delta < 0)
+            || nonzero.iter().all(|delta| *delta > 0);
+        if !blocked && same_sign {
+            let offsets = crate::line_start::latex_line_start_offsets(input);
+            let mut trial = vec![false; n];
+            let mut hard = vec![false; n];
+            for i in 0..n {
+                if drop[i] {
+                    hard[i] = true;
+                    continue;
+                }
+                if shift[i].is_none() && (kept[i] || extra[i]) {
+                    trial[i] = true;
+                    continue;
+                }
+                let Some(delta) = shift[i] else {
+                    continue;
+                };
+                let later = offsets.partition_point(|&at| at < rewrites[i].1) < offsets.len();
+                if delta == 0 || !later {
+                    trial[i] = true;
+                } else {
+                    hard[i] = true;
+                }
+            }
+            let passes = |kept: &[bool]| selection_passes(input, rewrites, kept, config);
+            let lines_hold = |kept: &[bool]| selection_line_starts(input, rewrites, kept, config);
+            // The usual miss is a line-start. Finding the subset that
+            // lines up is a walk over tokens, and only that subset is
+            // parsed. A subset that lines up and still fails the render
+            // check falls through to the parse search.
+            if lines_hold(&trial) && passes(&trial) {
+                return finish_rewrites(input, rewrites, &trial);
+            }
+            // Shifts that move a later line-start stay out: no subset of
+            // them restores those lines.
+            for i in 0..n {
+                if hard[i] {
+                    kept[i] = false;
+                }
+            }
+            let open: Vec<usize> = (0..n).filter(|&i| !kept[i] && !hard[i]).collect();
+            let snapshot = kept.to_vec();
+            if !lines_hold(&trial) {
+                let mut search = |kept: &[bool]| lines_hold(kept);
+                if kept.contains(&true) && !search(&kept) {
+                    kept.fill(false);
+                }
+                keep_what_passes(&mut kept, &open, false, &mut search);
+                if passes(&kept) {
+                    return finish_rewrites(input, rewrites, &kept);
+                }
+                kept.copy_from_slice(&snapshot);
+            }
+            let mut search = |kept: &[bool]| passes(kept);
+            if kept.contains(&true) && !search(&kept) {
+                kept.fill(false);
+            }
+            keep_what_passes(&mut kept, &open, false, &mut search);
+            return finish_rewrites(input, rewrites, &kept);
+        }
     }
     let mut passes = |kept: &[bool]| selection_passes(input, rewrites, kept, config);
     if kept.contains(&true) && !passes(&kept) {
         kept.fill(false);
     }
-    let open: Vec<usize> = (0..kept.len()).filter(|&i| !kept[i]).collect();
+    let open: Vec<usize> = (0..n).filter(|&i| !kept[i]).collect();
     keep_what_passes(&mut kept, &open, false, &mut passes);
+    finish_rewrites(input, rewrites, &kept)
+}
 
+fn finish_rewrites(input: &str, rewrites: &[Rewrite], kept: &[bool]) -> (Vec<Rewrite>, Rejected) {
     let rejected = rewrites
         .iter()
-        .zip(&kept)
+        .zip(kept)
         .filter(|(_, keep)| !**keep)
         .map(|((start, end, _), _)| byte_line_span(input, *start, *end))
         .collect();
-    (selection(rewrites, &kept), rejected)
+    (selection(rewrites, kept), rejected)
 }
 
 /// Add to `kept` what can stay of the `open` rewrites. `passes` checks one
@@ -754,6 +895,47 @@ fn selection(rewrites: &[Rewrite], kept: &[bool]) -> Vec<Rewrite> {
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    static SALVAGE_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes the salvage search looked at since the last take.
+///
+/// A check of the whole file counts the file. A line-start classification
+/// counts the lines of that rewrite. Test builds only.
+pub(crate) fn note_salvage_bytes(n: usize) {
+    #[cfg(test)]
+    SALVAGE_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+/// Bytes charged by [`note_salvage_bytes`] since the last call.
+#[cfg(test)]
+pub(crate) fn take_salvage_bytes() -> u64 {
+    SALVAGE_BYTES.with(|cell| cell.replace(0))
+}
+
+/// True when the `kept` rewrites do not move a line-start token.
+///
+/// The render check fails this way more often than it fails the parse.
+/// The parse runs only for a selection that already lines up.
+fn selection_line_starts(
+    input: &str,
+    rewrites: &[Rewrite],
+    kept: &[bool],
+    config: &FormatConfig,
+) -> bool {
+    note_salvage_bytes(input.len());
+    crate::reflow::apply_rewrites(input, &selection(rewrites, kept)).is_ok_and(|candidate| {
+        note_salvage_bytes(candidate.len());
+        crate::line_start::line_starts_preserved(config.format, input, &candidate)
+    })
+}
+
 /// True when the whole file still renders the same with the `kept` rewrites.
 fn selection_passes(
     input: &str,
@@ -761,6 +943,7 @@ fn selection_passes(
     kept: &[bool],
     config: &FormatConfig,
 ) -> bool {
+    note_salvage_bytes(input.len());
     crate::reflow::apply_rewrites(input, &selection(rewrites, kept)).is_ok_and(|candidate| {
         oracle::matches_ex(
             config.format,
@@ -1166,6 +1349,7 @@ fn format_lines_in_place(
         source.push('\n');
         starts.push(source.len());
     }
+    note_format_bytes(source.len());
     let ranges: Vec<Range<usize>> = ranges
         .iter()
         .map(|range| starts[range.start]..starts[range.end])
@@ -1830,131 +2014,76 @@ mod region_fallback_tests {
         );
     }
 
-    /// Release timing for Markdown range formatting.
-    ///
-    /// `format_text` is one parse. `format_range` of the same prose has to
-    /// stay in that neighborhood. The ignored test is the release measurement
-    /// at 500, 1000, 2000 and 4000 lines.
+    fn md_lines(n: usize, mixed: bool) -> String {
+        let mut doc = String::new();
+        for i in 0..n {
+            let ending = if mixed && i % 2 == 1 { "\r\n" } else { "\n" };
+            doc.push_str(&format!(
+                "Sentence {i} stands here today. Another follows it immediately.{ending}"
+            ));
+        }
+        doc
+    }
+
+    fn range_bytes(doc: &str, cfg: &FormatConfig) -> u64 {
+        let lines = split_keep_endings(doc).len();
+        take_format_bytes();
+        let out = format_range(doc, cfg, 1, lines).unwrap();
+        std::hint::black_box(&out);
+        take_format_bytes()
+    }
+
+    fn text_bytes(doc: &str, cfg: &FormatConfig) -> u64 {
+        take_format_bytes();
+        let out = format_text(doc, cfg).unwrap();
+        std::hint::black_box(&out);
+        take_format_bytes()
+    }
+
+    /// `format_range` of the whole document stays within `limit` of one
+    /// `format_text`, and twice the lines stay within 2.7 of the shorter
+    /// document. A pass per line is about twice one pass and fails `limit`
+    /// when `limit` is 2; a pass over the whole file per line fails both.
+    fn assert_range_near(cfg: &FormatConfig, half: usize, mixed: bool, limit: f64) {
+        let small = md_lines(half, mixed);
+        let large = md_lines(half * 2, mixed);
+        let small_bytes = range_bytes(&small, cfg);
+        let large_bytes = range_bytes(&large, cfg);
+        let once = text_bytes(&large, cfg);
+        assert!(
+            once > 0 && small_bytes > 0,
+            "a format pass looked at nothing"
+        );
+        let ratio = large_bytes as f64 / once as f64;
+        let lines = half * 2;
+        assert!(
+            ratio < limit,
+            "a {lines}-line Markdown range must stay within {limit}x of one format pass, got {ratio:.2}x ({large_bytes} vs {once})"
+        );
+        assert!(
+            large_bytes.saturating_mul(10) < small_bytes.saturating_mul(27),
+            "small {small_bytes} large {large_bytes}"
+        );
+    }
+
+    /// `format_text` is one pass. `format_range` of the same prose has to
+    /// stay in that neighborhood. The short document is first, so a pass
+    /// per line fails before the 2000-line bound.
     #[test]
-    #[ignore = "release timing; run with cargo test --release -- --ignored"]
     fn markdown_range_scale_stays_near_one_format_pass() {
         let cfg = md_cfg();
-        let mut ratio_2000 = 0.0;
-        for n in [500usize, 1000, 2000, 4000] {
-            let mut doc = String::new();
-            for i in 0..n {
-                doc.push_str(&format!(
-                    "Sentence {i} stands here today. Another follows it immediately.\n"
-                ));
-            }
-            let lines = split_keep_endings(&doc).len();
-            let start_line = (lines / 4).max(1);
-            let end_line = (lines * 3 / 4).max(start_line);
-            let slice = split_keep_endings(&doc)[start_line - 1..end_line]
-                .iter()
-                .map(|(text, ending)| format!("{text}{ending}"))
-                .collect::<String>();
-            let mut whole = Vec::new();
-            let mut ranged = Vec::new();
-            let mut once_whole = Vec::new();
-            let mut once_range = Vec::new();
-            let runs = 5;
-            for i in 0..runs + 1 {
-                let start = std::time::Instant::now();
-                let out = format_range(&doc, &cfg, 1, lines).unwrap();
-                let whole_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                let start = std::time::Instant::now();
-                let out = format_text(&doc, &cfg).unwrap();
-                let once_whole_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                let start = std::time::Instant::now();
-                let out = format_range(&doc, &cfg, start_line, end_line).unwrap();
-                let range_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                let start = std::time::Instant::now();
-                let out = format_text(&slice, &cfg).unwrap();
-                let once_range_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                if i == 0 {
-                    continue;
-                }
-                whole.push(whole_s);
-                once_whole.push(once_whole_s);
-                ranged.push(range_s);
-                once_range.push(once_range_s);
-            }
-            let med = |samples: &mut Vec<f64>| {
-                samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                samples[samples.len() / 2]
-            };
-            let whole_m = med(&mut whole);
-            let once_m = med(&mut once_whole);
-            let range_m = med(&mut ranged);
-            let once_range_m = med(&mut once_range);
-            let ratio = whole_m / once_m;
-            eprintln!(
-                "n={n} whole_median={whole_m:.6}s one_pass_median={once_m:.6}s whole/one={ratio:.2} range_median={range_m:.6}s range_one_pass={once_range_m:.6}s range/one={:.2} whole={whole:?}",
-                range_m / once_range_m
-            );
-            if n == 2000 {
-                ratio_2000 = ratio;
-            }
-        }
-        assert!(
-            ratio_2000 < 2.0,
-            "a 2000-line Markdown range must stay within 2x of one format pass, got {ratio_2000:.2}x"
-        );
+        assert_range_near(&cfg, 40, false, 2.0);
+        assert_range_near(&cfg, 1000, false, 2.0);
+        assert_range_near(&cfg, 2000, false, 2.0);
     }
 
     /// Mixed LF and CRLF must not format the range a second time.
     #[test]
-    #[ignore = "release timing; run with cargo test --release -- --ignored"]
     fn mixed_ending_range_stays_near_one_format_pass() {
         let cfg = md_cfg();
-        let mut ratio_1000 = 0.0;
-        for n in [400usize, 800, 1600] {
-            let mut doc = String::new();
-            for i in 0..n {
-                let ending = if i % 2 == 0 { "\n" } else { "\r\n" };
-                doc.push_str(&format!(
-                    "Sentence {i} stands here today. Another follows it immediately.{ending}"
-                ));
-            }
-            let lines = split_keep_endings(&doc).len();
-            let mut whole = Vec::new();
-            let mut once = Vec::new();
-            for i in 0..4 {
-                let start = std::time::Instant::now();
-                let out = format_range(&doc, &cfg, 1, lines).unwrap();
-                let whole_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                let start = std::time::Instant::now();
-                let out = format_text(&doc, &cfg).unwrap();
-                let once_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                if i == 0 {
-                    continue;
-                }
-                whole.push(whole_s);
-                once.push(once_s);
-            }
-            whole.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            once.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let whole_m = whole[whole.len() / 2];
-            let once_m = once[once.len() / 2];
-            let ratio = whole_m / once_m;
-            eprintln!(
-                "mixed n={n} whole_median={whole_m:.6}s one_pass_median={once_m:.6}s whole/one={ratio:.2} whole={whole:?}"
-            );
-            if n == 800 {
-                ratio_1000 = ratio;
-            }
-        }
-        assert!(
-            ratio_1000 < 1.1,
-            "a mixed-ending Markdown range must stay within 1.1x of one format pass, got {ratio_1000:.2}x"
-        );
+        assert_range_near(&cfg, 40, true, 1.1);
+        assert_range_near(&cfg, 400, true, 1.1);
+        assert_range_near(&cfg, 800, true, 1.1);
     }
 
     #[test]
@@ -2833,5 +2962,198 @@ mod salvage_window_tests {
                 );
             }
         }
+    }
+
+    /// A mid-sentence `\index{...}%` glues two tokens and moves every later
+    /// line-start. The render check has to reject that paragraph without
+    /// reading the chapter once per paragraph.
+    #[test]
+    fn index_comments_do_not_make_the_render_check_quadratic() {
+        use super::{format_text, take_salvage_bytes};
+
+        fn chapter(n: usize) -> String {
+            let mut text = String::from("\\section{Sets}\n\n");
+            for i in 0..n {
+                text.push_str(&format!(
+                    "Point {i} stands on its own. The next sentence adds a detail about types.\n\n\
+                     Fortunately, because claim {i} in type theory is automatically functorial/continuous,\n\
+                     \\index{{continuity of claim {i}@``continuity'' of claim {i}}}%\n\
+                     \\index{{functoriality of claim {i}@``functoriality'' of claim {i}}}%\n\
+                     it turns out to be sufficient to ask this at the bottom level.\n\n\
+                     \\begin{{defn}}\n  \
+                     Claim {i} is a set.\n\
+                     \\end{{defn}}\n\n"
+                ));
+            }
+            text
+        }
+
+        let config = FormatConfig {
+            quiet: true,
+            ..cfg(Format::Latex, 0)
+        };
+        let small_src = chapter(8);
+        let large_src = chapter(16);
+        take_salvage_bytes();
+        let small = format_text(&small_src, &config).expect("small chapter");
+        let small_bytes = take_salvage_bytes();
+        assert!(
+            small.contains("\\index{continuity of claim 0@``continuity'' of claim 0}%\n"),
+            "the index comment stays put:\n{small}"
+        );
+        assert!(
+            small.contains("Point 0 stands on its own.\n"),
+            "a plain paragraph still splits:\n{small}"
+        );
+        assert_eq!(
+            format_text(&small, &config).expect("small again"),
+            small,
+            "a second pass changes the chapter"
+        );
+        take_salvage_bytes();
+        let large = format_text(&large_src, &config).expect("large chapter");
+        let large_bytes = take_salvage_bytes();
+        assert_eq!(
+            format_text(&large, &config).expect("large again"),
+            large,
+            "a second pass changes the chapter"
+        );
+        take_salvage_bytes();
+        assert!(small_bytes > 0, "the check looked at nothing");
+        // 16 / 8 is 2. A quadratic search is about 4 times the work.
+        assert!(
+            large_bytes < small_bytes.saturating_mul(3),
+            "small {small_bytes} large {large_bytes}"
+        );
+    }
+
+    /// A join the window accepts changes the token count. That must not send
+    /// the earlier paragraphs back through a search of the whole chapter.
+    #[test]
+    fn a_trailing_join_does_not_reparse_the_chapter() {
+        use super::{format_text, take_salvage_bytes};
+
+        fn chapter(n: usize) -> String {
+            let mut text = String::from("\\section{Sets}\n\n");
+            for i in 0..n {
+                text.push_str(&format!(
+                    "Point {i} stands on its own. The next sentence adds a detail about types.\n\n\
+                     Fortunately, because claim {i} in type theory is automatically functorial/continuous,\n\
+                     \\index{{continuity of claim {i}@``continuity'' of claim {i}}}%\n\
+                     \\index{{functoriality of claim {i}@``functoriality'' of claim {i}}}%\n\
+                     it turns out to be sufficient to ask this at the bottom level.\n\n\
+                     \\begin{{defn}}\n  \
+                     Claim {i} is a set.\n\
+                     \\end{{defn}}\n\n"
+                ));
+            }
+            text.push_str(
+                "Inductive definitions go back to Peano.\\index{Peano} %\n\
+                 More general inductive predicates are constructed explicitly.\n",
+            );
+            text
+        }
+
+        let config = FormatConfig {
+            quiet: true,
+            ..cfg(Format::Latex, 0)
+        };
+        let small_src = chapter(8);
+        let large_src = chapter(16);
+        take_salvage_bytes();
+        let small = format_text(&small_src, &config).expect("small chapter");
+        let small_bytes = take_salvage_bytes();
+        assert!(
+            small.contains("\\index{Peano} More general inductive predicates"),
+            "the trailing comment joins the next line:\n{small}"
+        );
+        assert!(
+            small.contains("\\index{continuity of claim 0@``continuity'' of claim 0}%\n"),
+            "an earlier index comment stays put:\n{small}"
+        );
+        assert_eq!(
+            format_text(&small, &config).expect("small again"),
+            small,
+            "a second pass changes the chapter"
+        );
+        take_salvage_bytes();
+        let large = format_text(&large_src, &config).expect("large chapter");
+        let large_bytes = take_salvage_bytes();
+        assert_eq!(
+            format_text(&large, &config).expect("large again"),
+            large,
+            "a second pass changes the chapter"
+        );
+        assert!(small_bytes > 0, "the check looked at nothing");
+        assert!(
+            large_bytes < small_bytes.saturating_mul(3),
+            "small {small_bytes} large {large_bytes}"
+        );
+    }
+
+    /// One rejected line inside a proof must not make the search reparse
+    /// every earlier paragraph. The line stays as it was written.
+    #[test]
+    fn a_rejected_proof_line_does_not_reparse_the_chapter() {
+        use super::{format_text, take_salvage_bytes};
+
+        fn chapter(n: usize) -> String {
+            let mut text = String::from("\\section{Sets}\n\n");
+            for i in 0..n {
+                text.push_str(&format!(
+                    "Point {i} stands on its own. The next sentence adds a detail about types.\n\n\
+                     Fortunately, because claim {i} in type theory is automatically functorial/continuous,\n\
+                     \\index{{continuity of claim {i}@``continuity'' of claim {i}}}%\n\
+                     \\index{{functoriality of claim {i}@``functoriality'' of claim {i}}}%\n\
+                     it turns out to be sufficient to ask this at the bottom level.\n\n\
+                     \\begin{{defn}}\n  \
+                     Claim {i} is a set.\n\
+                     \\end{{defn}}\n\n"
+                ));
+            }
+            text.push_str(
+                "\\begin{proof}\n  \
+                 Note that~\\ref{item:whitehead02} is precisely the statement that $f$ is an embedding, c.f.~\\cref{sec:mono-surj}.\n\
+                 \\end{proof}\n",
+            );
+            text
+        }
+
+        let config = FormatConfig {
+            quiet: true,
+            ..cfg(Format::Latex, 0)
+        };
+        let line = "Note that~\\ref{item:whitehead02} is precisely the statement that $f$ is an embedding, c.f.~\\cref{sec:mono-surj}.";
+        let small_src = chapter(8);
+        let large_src = chapter(16);
+        take_salvage_bytes();
+        let small = format_text(&small_src, &config).expect("small chapter");
+        let small_bytes = take_salvage_bytes();
+        assert!(
+            small.contains(line),
+            "the proof line stays one line:\n{small}"
+        );
+        assert!(
+            small.contains("\\index{continuity of claim 0@``continuity'' of claim 0}%\n"),
+            "an earlier index comment stays put:\n{small}"
+        );
+        assert_eq!(
+            format_text(&small, &config).expect("small again"),
+            small,
+            "a second pass changes the chapter"
+        );
+        take_salvage_bytes();
+        let large = format_text(&large_src, &config).expect("large chapter");
+        let large_bytes = take_salvage_bytes();
+        assert_eq!(
+            format_text(&large, &config).expect("large again"),
+            large,
+            "a second pass changes the chapter"
+        );
+        assert!(small_bytes > 0, "the check looked at nothing");
+        assert!(
+            large_bytes < small_bytes.saturating_mul(3),
+            "small {small_bytes} large {large_bytes}"
+        );
     }
 }

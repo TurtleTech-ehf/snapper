@@ -7,7 +7,12 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser.close(); });
 
-const badges = { snapper: "Read with Snapper", antics: "Stats by Antics", ookcite: "Cite with OokCite" };
+const badges = {
+  snapper: "Read with Snapper",
+  antics: "Stats by Antics",
+  ookcite: "Cite with OokCite",
+  ridley: "Papers in Ridley",
+};
 
 for (const [file, title] of Object.entries(badges)) {
   test(`the words "${title}" need no font and fit into the badge`, async () => {
