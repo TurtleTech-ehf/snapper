@@ -68,19 +68,36 @@ fn main() {
     );
 }
 
-/// Link the HS archive into **bins only** (`rustc-link-arg-bins`).
+/// Link flags for the program, integration tests, examples and benches.
 ///
-/// Never absorb into the cdylib (PE export ordinal overflow + CRT hell).
-/// Colink builds must use crate-type rlib only, e.g.
-/// `cargo build … --bin snapper --config 'lib.crate-type=["rlib"]'`.
+/// A shared library does not get these: `-no-pie` would break it.
 fn link_arg(arg: &str) {
-    println!("cargo:rustc-link-arg-bins={arg}");
+    for kind in ["bins", "tests", "examples", "benches"] {
+        println!("cargo:rustc-link-arg-{kind}={arg}");
+    }
+}
+
+/// Link flags for every artifact, including the library unit-test harness.
+///
+/// That harness is the library crate built with `--test`, so the
+/// per-target flags above do not reach it. A static archive is pulled in
+/// only when a symbol is missing, so a shared library that does not call
+/// the runtime does not absorb it.
+fn link_everywhere(arg: &str) {
+    println!("cargo:rustc-link-arg={arg}");
+    link_arg(arg);
 }
 
 fn emit_linux(archive: &Path) {
     // Never put -no-pie in global RUSTFLAGS — that breaks proc-macro .so links.
-    // Bins only: -no-pie (cdylibs are shared; -no-pie would break them).
-    println!("cargo:rustc-link-arg-bins=-no-pie");
+    // Executables only. A cdylib is shared, and -no-pie would break it.
+    for kind in ["bins", "tests", "examples", "benches"] {
+        println!("cargo:rustc-link-arg-{kind}=-no-pie");
+    }
+    // The archive alone. The library unit-test harness is not an executable
+    // target, so the group below never reaches it, and a shared library
+    // must not take `-no-as-needed` or the system libraries.
+    link_everywhere(&archive.display().to_string());
     link_arg("-fuse-ld=bfd");
     link_arg("-Wl,--gc-sections");
     link_arg("-Wl,--no-as-needed");
