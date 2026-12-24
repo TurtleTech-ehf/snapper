@@ -2230,6 +2230,7 @@ mod tests {
         );
 
         let input = format!("- a\n{}", "  etc.\n".repeat(60_000));
+        let mut long_bytes = 0u64;
         for backstops in [false, true] {
             let cfg = FormatConfig {
                 format: Format::Typst,
@@ -2241,10 +2242,21 @@ mod tests {
             } else {
                 cfg.without_safety_backstops()
             };
+            take_typst_bytes();
             let out = format_text(&input, &cfg).expect("format hung list");
+            let used = take_typst_bytes();
+            if long_bytes == 0 {
+                long_bytes = used;
+            }
             assert_eq!(out, input, "backstops {backstops}");
             let again = format_text(&out, &cfg).expect("format hung list again");
             assert_eq!(again, out, "second run, backstops {backstops}");
         }
+        // 60_000 lines is 75 times the 800-line item. Three times that
+        // growth still rejects a scan from the first line.
+        assert!(
+            long_bytes > 0 && long_bytes < large.saturating_mul(75 * 3),
+            "800 lines {large} 60000 lines {long_bytes}"
+        );
     }
 }
