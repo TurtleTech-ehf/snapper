@@ -830,8 +830,13 @@ mod tests {
             "small {small} large {large}"
         );
 
+        let one = bytes(1024 * 1024);
         let input = paragraph(5 * 1024 * 1024);
+        take_prose_bytes();
         let out = crate::format_text(&input, &cfg).expect("format 5MB");
+        let five = take_prose_bytes();
+        // Five times the input stays under twelve times the bytes.
+        assert!(five < one.saturating_mul(12), "1MB {one} 5MB {five}");
         assert!(out.len() + 1 >= input.len(), "lost paragraph text");
         assert_eq!(out.chars().filter(|c| *c == '\n').count(), 1);
     }
