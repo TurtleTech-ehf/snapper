@@ -51,6 +51,7 @@ required_files=(
   snapper-badge.svg
   antics-badge.svg
   ookcite-badge.svg
+  ridley-badge.svg
   robots.txt
   sitemap.xml
   llms.txt

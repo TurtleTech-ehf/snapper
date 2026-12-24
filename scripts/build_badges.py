@@ -19,6 +19,7 @@ from fontTools.ttLib import TTFont
 BADGES = {
     "antics": ("Stats by ", "Antics", "#ffb6a4"),
     "ookcite": ("Cite with ", "OokCite", "#ffd069"),
+    "ridley": ("Papers in ", "Ridley", "#a8dcff"),
     "snapper": ("Read with ", "Snapper", "#ffe490"),
 }
 SIZE = 14

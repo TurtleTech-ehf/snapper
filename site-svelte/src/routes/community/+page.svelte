@@ -137,11 +137,12 @@
     <pre role="group" aria-label="Badge code"><code>{format === 'HTML' ? html : markdown}</code></pre>
     <button type="button" onclick={() => copy(format === 'HTML' ? html : markdown, format + ' badge')}>Copy {format} badge</button>
     <details>
-      <summary>Badges for Antics and OokCite</summary>
-      <p>Use a badge only for a service that your site uses. Download the SVG and link it to <a href="https://antics.turtletech.us/">Antics</a> or <a href="https://ookcite.turtletech.us/">OokCite</a>.</p>
+      <summary>Badges for Antics, OokCite and Ridley</summary>
+      <p>Use a badge only for a service that your site uses. Download the SVG and link it to <a href="https://antics.turtletech.us/">Antics</a>, <a href="https://ookcite.turtletech.us/">OokCite</a> or <a href="https://ridley.turtletech.us/">Ridley</a>.</p>
       <div class="pair">
         <a href="/antics-badge.svg" download aria-label="Download the Antics badge"><img src="/antics-badge.svg" width="172" height="36" alt="Stats by Antics" /></a>
         <a href="/ookcite-badge.svg" download aria-label="Download the OokCite badge"><img src="/ookcite-badge.svg" width="172" height="36" alt="Cite with OokCite" /></a>
+        <a href="/ridley-badge.svg" download aria-label="Download the Ridley badge"><img src="/ridley-badge.svg" width="172" height="36" alt="Papers in Ridley" /></a>
       </div>
     </details>
   </section>
