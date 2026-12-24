@@ -217,6 +217,30 @@ pub struct PandocCannotSplice;
 /// returns the original document unchanged.
 const MAX_FORMAT_PASSES: usize = 4;
 
+#[cfg(test)]
+thread_local! {
+    static FORMAT_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes handed to one format pass since the last take.
+///
+/// Each call counts the text it was given. Test builds only, so formatting
+/// the file again for every line shows up as more than twice the work for
+/// twice the input.
+fn note_format_bytes(n: usize) {
+    #[cfg(test)]
+    FORMAT_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+#[cfg(test)]
+fn take_format_bytes() -> u64 {
+    FORMAT_BYTES.with(|cell| cell.replace(0))
+}
+
 impl FormatConfig {
     /// Tests that assert planner properties (idempotence, oracle, splice)
     /// must disable both backstops so a planner that needs them fails.
@@ -332,6 +356,7 @@ pub fn format_text_with_splitter(
     config: &FormatConfig,
     splitter: &dyn SentenceSplitter,
 ) -> Result<String> {
+    note_format_bytes(input.len());
     // A byte order mark would hide the first line's markup from the parsers.
     let (bom, input) = match input.strip_prefix('\u{feff}') {
         Some(rest) => ("\u{feff}", rest),
@@ -1324,6 +1349,7 @@ fn format_lines_in_place(
         source.push('\n');
         starts.push(source.len());
     }
+    note_format_bytes(source.len());
     let ranges: Vec<Range<usize>> = ranges
         .iter()
         .map(|range| starts[range.start]..starts[range.end])
@@ -1988,131 +2014,74 @@ mod region_fallback_tests {
         );
     }
 
-    /// Release timing for Markdown range formatting.
-    ///
-    /// `format_text` is one parse. `format_range` of the same prose has to
-    /// stay in that neighborhood. The ignored test is the release measurement
-    /// at 500, 1000, 2000 and 4000 lines.
+    fn md_lines(n: usize, mixed: bool) -> String {
+        let mut doc = String::new();
+        for i in 0..n {
+            let ending = if mixed && i % 2 == 1 { "\r\n" } else { "\n" };
+            doc.push_str(&format!(
+                "Sentence {i} stands here today. Another follows it immediately.{ending}"
+            ));
+        }
+        doc
+    }
+
+    fn range_bytes(doc: &str, cfg: &FormatConfig) -> u64 {
+        let lines = split_keep_endings(doc).len();
+        take_format_bytes();
+        let out = format_range(doc, cfg, 1, lines).unwrap();
+        std::hint::black_box(&out);
+        take_format_bytes()
+    }
+
+    fn text_bytes(doc: &str, cfg: &FormatConfig) -> u64 {
+        take_format_bytes();
+        let out = format_text(doc, cfg).unwrap();
+        std::hint::black_box(&out);
+        take_format_bytes()
+    }
+
+    /// `format_range` of the whole document stays within `limit` of one
+    /// `format_text`, and twice the lines stay within 2.7 of the shorter
+    /// document. A pass per line is about twice one pass and fails `limit`
+    /// when `limit` is 2; a pass over the whole file per line fails both.
+    fn assert_range_near(cfg: &FormatConfig, half: usize, mixed: bool, limit: f64) {
+        let small = md_lines(half, mixed);
+        let large = md_lines(half * 2, mixed);
+        let small_bytes = range_bytes(&small, cfg);
+        let large_bytes = range_bytes(&large, cfg);
+        let once = text_bytes(&large, cfg);
+        assert!(
+            once > 0 && small_bytes > 0,
+            "a format pass looked at nothing"
+        );
+        let ratio = large_bytes as f64 / once as f64;
+        let lines = half * 2;
+        assert!(
+            ratio < limit,
+            "a {lines}-line Markdown range must stay within {limit}x of one format pass, got {ratio:.2}x ({large_bytes} vs {once})"
+        );
+        assert!(
+            large_bytes.saturating_mul(10) < small_bytes.saturating_mul(27),
+            "small {small_bytes} large {large_bytes}"
+        );
+    }
+
+    /// `format_text` is one pass. `format_range` of the same prose has to
+    /// stay in that neighborhood. The short document is first, so a pass
+    /// per line fails before the 2000-line bound.
     #[test]
-    #[ignore = "release timing; run with cargo test --release -- --ignored"]
     fn markdown_range_scale_stays_near_one_format_pass() {
         let cfg = md_cfg();
-        let mut ratio_2000 = 0.0;
-        for n in [500usize, 1000, 2000, 4000] {
-            let mut doc = String::new();
-            for i in 0..n {
-                doc.push_str(&format!(
-                    "Sentence {i} stands here today. Another follows it immediately.\n"
-                ));
-            }
-            let lines = split_keep_endings(&doc).len();
-            let start_line = (lines / 4).max(1);
-            let end_line = (lines * 3 / 4).max(start_line);
-            let slice = split_keep_endings(&doc)[start_line - 1..end_line]
-                .iter()
-                .map(|(text, ending)| format!("{text}{ending}"))
-                .collect::<String>();
-            let mut whole = Vec::new();
-            let mut ranged = Vec::new();
-            let mut once_whole = Vec::new();
-            let mut once_range = Vec::new();
-            let runs = 5;
-            for i in 0..runs + 1 {
-                let start = std::time::Instant::now();
-                let out = format_range(&doc, &cfg, 1, lines).unwrap();
-                let whole_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                let start = std::time::Instant::now();
-                let out = format_text(&doc, &cfg).unwrap();
-                let once_whole_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                let start = std::time::Instant::now();
-                let out = format_range(&doc, &cfg, start_line, end_line).unwrap();
-                let range_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                let start = std::time::Instant::now();
-                let out = format_text(&slice, &cfg).unwrap();
-                let once_range_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                if i == 0 {
-                    continue;
-                }
-                whole.push(whole_s);
-                once_whole.push(once_whole_s);
-                ranged.push(range_s);
-                once_range.push(once_range_s);
-            }
-            let med = |samples: &mut Vec<f64>| {
-                samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                samples[samples.len() / 2]
-            };
-            let whole_m = med(&mut whole);
-            let once_m = med(&mut once_whole);
-            let range_m = med(&mut ranged);
-            let once_range_m = med(&mut once_range);
-            let ratio = whole_m / once_m;
-            eprintln!(
-                "n={n} whole_median={whole_m:.6}s one_pass_median={once_m:.6}s whole/one={ratio:.2} range_median={range_m:.6}s range_one_pass={once_range_m:.6}s range/one={:.2} whole={whole:?}",
-                range_m / once_range_m
-            );
-            if n == 2000 {
-                ratio_2000 = ratio;
-            }
-        }
-        assert!(
-            ratio_2000 < 2.0,
-            "a 2000-line Markdown range must stay within 2x of one format pass, got {ratio_2000:.2}x"
-        );
+        assert_range_near(&cfg, 40, false, 2.0);
+        assert_range_near(&cfg, 1000, false, 2.0);
     }
 
     /// Mixed LF and CRLF must not format the range a second time.
     #[test]
-    #[ignore = "release timing; run with cargo test --release -- --ignored"]
     fn mixed_ending_range_stays_near_one_format_pass() {
         let cfg = md_cfg();
-        let mut ratio_1000 = 0.0;
-        for n in [400usize, 800, 1600] {
-            let mut doc = String::new();
-            for i in 0..n {
-                let ending = if i % 2 == 0 { "\n" } else { "\r\n" };
-                doc.push_str(&format!(
-                    "Sentence {i} stands here today. Another follows it immediately.{ending}"
-                ));
-            }
-            let lines = split_keep_endings(&doc).len();
-            let mut whole = Vec::new();
-            let mut once = Vec::new();
-            for i in 0..4 {
-                let start = std::time::Instant::now();
-                let out = format_range(&doc, &cfg, 1, lines).unwrap();
-                let whole_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                let start = std::time::Instant::now();
-                let out = format_text(&doc, &cfg).unwrap();
-                let once_s = start.elapsed().as_secs_f64();
-                std::hint::black_box(&out);
-                if i == 0 {
-                    continue;
-                }
-                whole.push(whole_s);
-                once.push(once_s);
-            }
-            whole.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            once.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let whole_m = whole[whole.len() / 2];
-            let once_m = once[once.len() / 2];
-            let ratio = whole_m / once_m;
-            eprintln!(
-                "mixed n={n} whole_median={whole_m:.6}s one_pass_median={once_m:.6}s whole/one={ratio:.2} whole={whole:?}"
-            );
-            if n == 800 {
-                ratio_1000 = ratio;
-            }
-        }
-        assert!(
-            ratio_1000 < 1.1,
-            "a mixed-ending Markdown range must stay within 1.1x of one format pass, got {ratio_1000:.2}x"
-        );
+        assert_range_near(&cfg, 40, true, 1.1);
+        assert_range_near(&cfg, 400, true, 1.1);
     }
 
     #[test]
