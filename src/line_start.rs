@@ -271,6 +271,13 @@ pub(crate) fn space_join_opens_block(format: Format, prose: &str, next_line: &st
 /// Tokens are whitespace-separated. Markdown ASCII punctuation escapes
 /// are undone so a wrap-created `\-` aligns with the source `-`.
 pub fn line_starts_preserved(format: Format, original: &str, output: &str) -> bool {
+    // Plain text has no block opener. Every token is prose, and splitting
+    // the words would allocate once per word without changing the answer.
+    if format == Format::Plaintext {
+        return true;
+    }
+    #[cfg(test)]
+    note_line_start_bytes(original.len().saturating_add(output.len()));
     let source = aligned_tokens(format, original);
     let written = aligned_tokens(format, output);
     let n = source.len().min(written.len());
@@ -445,6 +452,23 @@ pub fn token_line_starts(format: Format, text: &str) -> Vec<Option<LineStart>> {
         .into_iter()
         .map(|(_, kind)| kind)
         .collect()
+}
+
+#[cfg(test)]
+thread_local! {
+    static LINE_START_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes split into line-start tokens since the last take.
+#[cfg(test)]
+fn note_line_start_bytes(n: usize) {
+    LINE_START_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+}
+
+/// Bytes charged by [`note_line_start_bytes`] since the last call.
+#[cfg(test)]
+fn take_line_start_bytes() -> u64 {
+    LINE_START_BYTES.with(|cell| cell.replace(0))
 }
 
 fn aligned_tokens(format: Format, text: &str) -> Vec<(String, Option<LineStart>)> {
@@ -867,6 +891,15 @@ mod tests {
         assert_eq!(kind(Format::Markdown, "<div>"), Some("md-html"));
         assert_eq!(kind(Format::Markdown, "    code"), None);
         assert_eq!(kind(Format::Markdown, r"\- item"), None);
+    }
+
+    #[test]
+    fn plain_text_has_no_line_start_to_scan() {
+        let text = "The fox jumps over the dog. ".repeat(200);
+        let wrapped = text.replace(". ", ".\n");
+        take_line_start_bytes();
+        assert!(line_starts_preserved(Format::Plaintext, &text, &wrapped));
+        assert_eq!(take_line_start_bytes(), 0, "plain text never opens a block");
     }
 
     #[test]
