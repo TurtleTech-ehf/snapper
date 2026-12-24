@@ -3215,7 +3215,7 @@ mod tests {
 
     #[test]
     fn wide_table_preserved_verbatim() {
-        let input = "| Feature                         | Why excluded                                          | Follow-up article type     |\n|---------------------------------|-------------------------------------------------------|----------------------------|\n| `DraftValidation`               | LLM-assisted; needs API key, not production-reliable  | Step-by-Step Project       |";
+        let input = "| Feature                         | Why excluded                                          | Follow-up article type     |\n|---------------------------------|-------------------------------------------------------|----------------------------|\n| `DraftValidation`               | API-assisted; needs API key, not production-reliable  | Step-by-Step Project       |";
         let regions = MarkdownParser.parse(input);
         assert_eq!(regions.len(), 3);
         assert!(regions.iter().all(|r| matches!(r, Region::Structure(_))));
