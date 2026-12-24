@@ -2276,12 +2276,14 @@ fn hang_internal_newlines(text: &str, hang: &str, format: Format) -> String {
     }
     let mut out = String::with_capacity(text.len() + hang.len());
     let bytes = text.as_bytes();
+    // One walk decides every newline. A fresh scan from the start would
+    // read the sentence once per line.
+    let mut raw = (format == Format::Typst).then(|| crate::parser::typst::RawCursor::new(text));
     for (i, c) in text.char_indices() {
         out.push(c);
         // A newline inside a Typst raw span is raw text. Hanging spaces
         // would change what the raw contains.
-        let raw_newline =
-            format == Format::Typst && crate::parser::typst::typst_byte_in_raw(text, i);
+        let raw_newline = raw.as_mut().is_some_and(|raw| raw.covers(i));
         if c == '\n' && i + 1 < bytes.len() && !raw_newline {
             out.push_str(hang);
         }

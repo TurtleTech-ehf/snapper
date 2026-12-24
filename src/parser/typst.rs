@@ -607,6 +607,30 @@ pub(crate) fn typst_raw_span_end(text: &str, start: usize) -> Option<usize> {
     Some(raw_end(text, start).unwrap_or(text.len()))
 }
 
+#[cfg(test)]
+thread_local! {
+    static TYPST_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes a forward raw scan looked at since the last take.
+///
+/// Each step counts the bytes it reads. Test builds only, so a scan from
+/// the start of the sentence for every newline shows up as more than twice
+/// the work for twice the input.
+fn note_typst_bytes(n: usize) {
+    #[cfg(test)]
+    TYPST_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+#[cfg(test)]
+fn take_typst_bytes() -> u64 {
+    TYPST_BYTES.with(|cell| cell.replace(0))
+}
+
 /// True when byte `at` sits inside a raw span.
 pub(crate) fn typst_byte_in_raw(text: &str, at: usize) -> bool {
     let bytes = text.as_bytes();
@@ -627,6 +651,68 @@ pub(crate) fn typst_byte_in_raw(text: &str, at: usize) -> bool {
         i = end;
     }
     false
+}
+
+/// A forward reading of [`typst_byte_in_raw`].
+///
+/// Hanging a list asks about each newline, in order. Scanning from the
+/// start for every one of them reads the paragraph once per line. This
+/// keeps the place of the last question and reads on from there.
+pub(crate) struct RawCursor<'a> {
+    text: &'a str,
+    /// First byte that has not been classified yet.
+    i: usize,
+    /// End of the raw span that contains `i`, when `i` is still inside it.
+    raw_to: usize,
+}
+
+impl<'a> RawCursor<'a> {
+    pub(crate) fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            i: 0,
+            raw_to: 0,
+        }
+    }
+
+    /// True when byte `at` sits inside a raw span. `at` does not go backwards.
+    pub(crate) fn covers(&mut self, at: usize) -> bool {
+        if at < self.raw_to {
+            return true;
+        }
+        let bytes = self.text.as_bytes();
+        let end = at.min(bytes.len());
+        while self.i < end {
+            if self.i < self.raw_to {
+                self.i = self.raw_to.min(end);
+                continue;
+            }
+            let Some(next) = bytes[self.i..end]
+                .iter()
+                .position(|b| matches!(b, b'`' | b'\\'))
+            else {
+                note_typst_bytes(end - self.i);
+                self.i = end;
+                return false;
+            };
+            note_typst_bytes(next + 1);
+            self.i += next;
+            if bytes[self.i] == b'\\' {
+                let after = skip_escaped_char(self.text, self.i);
+                note_typst_bytes(after.saturating_sub(self.i + 1));
+                self.i = after;
+                continue;
+            }
+            let span_end = raw_end(self.text, self.i).unwrap_or(self.text.len());
+            note_typst_bytes(span_end.saturating_sub(self.i + 1));
+            self.raw_to = span_end;
+            if at < span_end {
+                return true;
+            }
+            self.i = span_end;
+        }
+        false
+    }
 }
 
 /// Index just after a backslash and what it escapes: one character, or a
@@ -1775,6 +1861,31 @@ mod tests {
     }
 
     #[test]
+    fn forward_raw_cursor_matches_a_fresh_scan() {
+        for text in [
+            "See `Dr. Smith.\nReally` now.",
+            "a etc.\n  etc.\n  etc.\n",
+            "plain\nlines\n",
+            "`unclosed\nraw",
+            "`` empty and `one` and ```two\nlines``` end",
+            "esc \\` not raw.\nnext",
+            "esc `\\` inside`.\nnext",
+            "",
+            "`",
+            "\\",
+        ] {
+            let mut cursor = RawCursor::new(text);
+            for at in 0..=text.len() {
+                assert_eq!(
+                    cursor.covers(at),
+                    typst_byte_in_raw(text, at),
+                    "byte {at} of {text:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn line_comment_does_not_swallow_the_next_line() {
         let input = "Hello. World. // note\nNext line. More.\n";
         let out = format_typst(input);
@@ -2096,5 +2207,44 @@ mod tests {
             String::from_utf8_lossy(&run.stderr)
         );
         std::fs::read(&svg).expect("read svg")
+    }
+
+    /// A hung list used to scan from the start of the sentence at every
+    /// newline, and 60_000 lines had to finish within a minute. Twice the
+    /// lines may cost up to 2.7 times the bytes: that scan is four times
+    /// the work. The short pair is first, so it fails before the long item.
+    #[test]
+    fn a_list_item_of_very_many_lines_ends_in_time() {
+        let bytes = |lines: usize| {
+            let input = format!("- a\n{}", "  etc.\n".repeat(lines));
+            take_typst_bytes();
+            let _out = format_typst(&input);
+            take_typst_bytes()
+        };
+        let small = bytes(400);
+        let large = bytes(800);
+        assert!(small > 0, "the hung paragraph looked at nothing");
+        assert!(
+            large.saturating_mul(10) < small.saturating_mul(27),
+            "small {small} large {large}"
+        );
+
+        let input = format!("- a\n{}", "  etc.\n".repeat(60_000));
+        for backstops in [false, true] {
+            let cfg = FormatConfig {
+                format: Format::Typst,
+                quiet: true,
+                ..Default::default()
+            };
+            let cfg = if backstops {
+                cfg
+            } else {
+                cfg.without_safety_backstops()
+            };
+            let out = format_text(&input, &cfg).expect("format hung list");
+            assert_eq!(out, input, "backstops {backstops}");
+            let again = format_text(&out, &cfg).expect("format hung list again");
+            assert_eq!(again, out, "second run, backstops {backstops}");
+        }
     }
 }
