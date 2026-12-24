@@ -2,6 +2,24 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.14.2 - 2026-12-24
+
+A large LaTeX chapter finishes in about a second, and a display that closes before the end of its line ends there. 907 real files were formatted with this version and with v0.14.1. None of the 889 that both programs finished come out differently. Ten chapters of the HoTT book that did not finish in 60 seconds finish in 1 to 3 seconds, and none of their text is lost.
+
+What behaves differently than in v0.14.1:
+
+- **LaTeX.** A display that opens with `$$` and closes before the end of the line ends at that pair. The words after it are body text. A dollar inside `\text` or `\mbox` stays in that command (`9aaee632`).
+- **The web page.** The language button is painted before the first frame when the choice is already known, and the page names the language of its text (`2824f243`).
+- **Badges.** The community page has a badge for sites that give out papers from a Ridley library (`e0ae028e`).
+- **The reader package.** It is 0.2.0. The community page and the assembled archive use that name, and the first published address redirects to the archive (`bcaa4fc7`).
+
+### Performance
+
+- A large LaTeX chapter is read from the lines a rewrite touches. `formal.tex` in the HoTT book took 40 s and takes 1 s. Ten chapters that did not finish in 60 s finish in 1 to 3 s (`28e61b81`, `20f92501`).
+- A long Typst list reads each raw span once (`7e00b7ae`).
+- Plain text does not split its words to look for a block it cannot open. A novel of a few megabytes takes a little less time than in v0.14.1 (`8f6c6081`).
+
+- - -
 ## v0.14.1 - 2026-12-23
 
 A paragraph with thousands of marker words no longer takes seconds to wrap, and three readings that changed a text are repaired. 64,653 real files were formatted with this version and with v0.14.0. 30 of them come out differently: 28 render the same, and two LaTeX listings are right only now.
