@@ -1,15 +1,27 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="author" content="TurtleTech ehf">
 <script>
-  // Before the first paint. The switch in the header stores the choice.
+  // Before the first paint. The switches in the header store the choice.
+  const root = document.documentElement;
   try {
     const theme = localStorage.getItem("snapper-theme");
-    if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+    if (theme === "dark" || theme === "light") root.dataset.theme = theme;
   } catch {}
+  const known = ["en", "is", "pl"];
+  let lang = "";
+  try {
+    const saved = localStorage.getItem("snapper-lang");
+    if (known.includes(saved)) lang = saved;
+  } catch {}
+  if (!lang) {
+    const nav = (navigator.language || "").toLowerCase();
+    lang = known.find((code) => nav.startsWith(code)) || "en";
+  }
+  root.dataset.lang = lang;
 </script>
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://snapper.turtletech.us/og-card.png">

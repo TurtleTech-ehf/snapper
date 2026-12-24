@@ -160,6 +160,54 @@ test("the sample leaves no blank line in either state", async () => {
   }
 });
 
+test("the chosen language is painted before the scripts of the page run", async () => {
+  const cases = [
+    { system: "light", lang: null, label: "EN", background: "rgb(0, 77, 64)", color: "rgb(255, 255, 255)" },
+    { system: "light", lang: "is", label: "IS", background: "rgb(0, 77, 64)", color: "rgb(255, 255, 255)" },
+    { system: "dark", lang: "pl", label: "PL", background: "rgb(38, 166, 154)", color: "rgb(10, 20, 14)" },
+  ];
+  for (const item of cases) {
+    const page = await site.page(null, { width: 390, system: item.system });
+    await page.route("**/_app/**/*.js", (route) => route.abort());
+    if (item.lang) await page.context().addInitScript((code) => localStorage.setItem("snapper-lang", code), item.lang);
+    await page.goto(site.base + "/");
+    const buttons = await page.locator(".lang-btn").evaluateAll((els) => els.map((el) => {
+      const style = getComputedStyle(el);
+      return {
+        label: el.textContent.trim(),
+        active: el.classList.contains("active"),
+        background: style.backgroundColor,
+        color: style.color,
+        transition: style.transitionDuration,
+      };
+    }));
+    const chosen = buttons.find((button) => button.label === item.label);
+    assert.ok(chosen, item.label);
+    assert.equal(chosen.active, false, item.label);
+    assert.equal(chosen.background, item.background, `${item.label} ${JSON.stringify(buttons)}`);
+    assert.equal(chosen.color, item.color, item.label);
+    assert.equal(chosen.transition, "0s", item.label);
+    for (const other of buttons.filter((button) => button !== chosen)) {
+      assert.notEqual(other.background, item.background, other.label);
+    }
+    await page.context().close();
+  }
+});
+
+test("each page names the language of its own text", async () => {
+  const page = await site.page(null, { system: "light" });
+  await page.context().addInitScript(() => localStorage.setItem("snapper-lang", "is"));
+  const named = () => page.evaluate(() => document.documentElement.lang);
+  await page.goto(site.base + "/");
+  await page.waitForFunction(() => document.documentElement.lang === "is");
+  for (const address of ["/community/", "/no-such-page"]) {
+    await page.goto(site.base + address);
+    await page.waitForFunction(() => document.readyState === "complete");
+    assert.equal(await named(), "en", `${address} has no translation`);
+  }
+  await page.context().close();
+});
+
 test("the chosen colors are there before the scripts of the page run", async () => {
   for (const address of ["/", "/no-such-page"]) {
     const page = await site.page(null, { system: "light", chosen: "dark" });
