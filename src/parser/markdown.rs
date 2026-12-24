@@ -7375,6 +7375,17 @@ mod tests {
             (parse_bytes(&input), input)
         };
         assert_md_doubles(small_parse, large_parse);
+        // Four times the lines stays under twelve times the bytes.
+        let eight = parse_bytes(&paragraph(8_000));
+        let thirty_two = parse_bytes(&paragraph(32_000));
+        assert!(
+            eight < small_parse.saturating_mul(12),
+            "2000 {small_parse} 8000 {eight}"
+        );
+        assert!(
+            thirty_two < eight.saturating_mul(12),
+            "8000 {eight} 32000 {thirty_two}"
+        );
 
         let format_bytes = |input: &str| {
             take_md_bytes();
@@ -7415,6 +7426,8 @@ mod tests {
                 take_md_bytes()
             };
             assert_md_doubles(bytes(1_000), bytes(2_000));
+            // Four times that many lines stays under twelve times the bytes.
+            assert!(bytes(16_000) < bytes(4_000).saturating_mul(12), "{lines:?}");
         }
     }
 
@@ -7440,6 +7453,15 @@ mod tests {
             let (large_md, large_split) = bytes(4_000);
             assert_md_doubles(small_md, large_md);
             assert_md_doubles(small_split, large_split);
+            // The paragraph above is one line, so a reread of earlier
+            // lines does not show. The same words on their own lines do.
+            let lines = |n: usize| {
+                let input = format!("{pattern}\n").repeat(n);
+                take_md_bytes();
+                std::hint::black_box(MarkdownParser.parse_full(&input));
+                take_md_bytes()
+            };
+            assert_md_doubles(lines(1_000), lines(2_000));
         }
     }
 }
