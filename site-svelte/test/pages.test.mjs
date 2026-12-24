@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { lowContrast, tabStops } from "../../web/test/contrast.mjs";
-import { modes, open, widths } from "./serve.mjs";
+import { modes, open, settled, widths } from "./serve.mjs";
 
 let site;
 before(async () => { site = await open(); });
@@ -19,8 +19,7 @@ for (const { system, chosen } of modes) {
         for (const tab of await page.locator(".demo-tab").all()) {
           await tab.click();
           await page.mouse.move(0, 0);
-          // Colors change over 0.2 seconds.
-          await page.waitForTimeout(250);
+          await settled(page);
           assert.deepEqual(await page.evaluate(lowContrast), [], `${where} ${await tab.innerText()}`);
         }
         for (const fold of await page.locator("details").all()) await fold.evaluate((el) => { el.open = true; });

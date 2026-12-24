@@ -14,6 +14,38 @@ const types = {
 };
 const isFile = (file) => existsSync(file) && statSync(file).isFile();
 
+/** Wait until the transitions and animations that are running have ended. */
+export async function settled(page, limit = 3000) {
+  await page.evaluate(async (limit) => {
+    const deadline = performance.now() + limit;
+    const running = () => document.getAnimations().filter((animation) => {
+      const state = animation.playState;
+      return state === "running" || state === "pending";
+    });
+    const describe = () => running().map((animation) => {
+      const el = animation.effect && animation.effect.target;
+      if (el && typeof el.className === "string" && el.className) return el.className;
+      return (el && el.tagName) || "document";
+    }).join(", ");
+    for (;;) {
+      const animations = running();
+      if (animations.length === 0) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if (running().length === 0) return;
+        continue;
+      }
+      if (performance.now() >= deadline) {
+        throw new Error(`animations still running after ${limit}ms: ${describe() || "unknown"}`);
+      }
+      const left = Math.max(0, deadline - performance.now());
+      await Promise.race([
+        Promise.all(animations.map((animation) => animation.finished.catch(() => {}))),
+        new Promise((resolve) => setTimeout(resolve, left)),
+      ]);
+    }
+  }, limit);
+}
+
 export function resolve(pathname) {
   const file = path.join(dist, path.normalize(decodeURIComponent(pathname)));
   if (pathname.endsWith("/")) return { file: isFile(`${file}index.html`) ? `${file}index.html` : null };
@@ -61,7 +93,10 @@ export async function open(browserType = chromium) {
       }, chosen);
     }
     const tab = await context.newPage();
-    if (address) await tab.goto(base + address, { waitUntil: "load" });
+    if (address) {
+      await tab.goto(base + address, { waitUntil: "load" });
+      await settled(tab);
+    }
     return tab;
   }
   return { base, page, async close() { await browser.close(); server.close(); } };
