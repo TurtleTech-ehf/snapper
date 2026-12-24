@@ -2,6 +2,26 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.14.1 - 2026-12-23
+
+A paragraph with thousands of marker words no longer takes seconds to wrap, and three readings that changed a text are repaired. 64,653 real files were formatted with this version and with v0.14.0. 30 of them come out differently: 28 render the same, and two LaTeX listings are right only now.
+
+What behaves differently than in v0.14.0:
+
+- **LaTeX.** `\begin {name}`, `\end {name}` and `\section {title}` with a space before the brace are commands, as TeX reads them. The title and the environment stay as they are, and the sentences around them are split. A display that opens and closes with `$$` on one line ends there. The preamble goes on past a `\begin{document}` in a comment or inside `filecontents` (`b4256ecd`).
+- **Markdown.** A space in front of a `\` line break stays. It used to disappear with the break (`e53fc394`).
+
+### Fixed
+
+- A display that ends with `\\\]` ends there, and it goes on past a `\]` in a comment (`b4256ecd`).
+- Text that contains one of the marks snapper uses for protected words comes back unchanged. The mark was replaced by another word of the text, or the program ended with a panic (`f4bae055`).
+
+### Performance
+
+- A paragraph of marker words takes time in proportion to its length. It took time with the square of it: 100,000 words that start with `__` took 2.9 s and take 0.16 s (`bf7a669f`).
+- A LaTeX line with many environments is read once, not once per environment (`b4256ecd`).
+
+- - -
 ## v0.14.0 - 2026-12-23
 
 Typst, AsciiDoc, reStructuredText and Org have new parsers that follow the rules of their own tools. They were compared on 6,456 real files: each one renders after formatting as it did before.
