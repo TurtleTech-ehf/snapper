@@ -527,8 +527,25 @@ impl FormatParser for PandocParser {
 }
 
 #[cfg(test)]
+thread_local! {
+    static PANDOC_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// An external pandoc parse, not a cache hit.
+pub(crate) fn note_pandoc_call() {
+    #[cfg(test)]
+    PANDOC_CALLS.with(|cell| cell.set(cell.get().saturating_add(1)));
+}
+
+#[cfg(test)]
+pub(crate) fn take_pandoc_calls() -> u64 {
+    PANDOC_CALLS.with(|cell| cell.replace(0))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::Region;
 
     #[test]
     fn backend_from_str() {
@@ -934,5 +951,191 @@ mod tests {
             PandocError::DropsComments(kind) => assert!(kind.contains("RST")),
             other => panic!("expected DropsComments, got {other}"),
         }
+    }
+
+    fn fixture(name: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name);
+        std::fs::read_to_string(&path)
+            .unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
+    }
+
+    /// One paragraph of `n` inlines. Doubling the blocks would copy the
+    /// paragraph, and a walk of each paragraph's tail would still look
+    /// linear in the file.
+    fn paragraph_inlines(n: usize) -> String {
+        let mut inlines = Vec::with_capacity(n * 2);
+        for _ in 0..n {
+            inlines.push(serde_json::json!({"t": "Str", "c": "word"}));
+            inlines.push(serde_json::json!({"t": "Space"}));
+        }
+        serde_json::json!({
+            "pandoc-api-version": [1, 23, 1],
+            "meta": {},
+            "blocks": [{"t": "Para", "c": inlines}]
+        })
+        .to_string()
+    }
+
+    fn walk_only(json: &str) -> u64 {
+        super::render::take_walk_bytes();
+        let _ = regions_from_pandoc_json(json).expect("walk json");
+        super::render::take_walk_bytes()
+    }
+
+    /// The walker used to be bounded by five milliseconds. Twice the
+    /// inlines of one paragraph may cost up to three times the bytes.
+    /// Walking the tail again for every inline is four times the work.
+    #[test]
+    fn walker_cost_negligible_vs_full_pipeline() {
+        let json = fixture("pandoc_ast/math_code_md.json");
+        let regions = regions_from_pandoc_json(&json).expect("walk fixture");
+        assert!(
+            regions
+                .iter()
+                .any(|region| matches!(region, Region::Code { .. })),
+            "the fixture keeps its code block"
+        );
+        let small = walk_only(&paragraph_inlines(80));
+        let large = walk_only(&paragraph_inlines(160));
+        assert!(small > 0, "the walker looked at nothing");
+        assert!(
+            large < small.saturating_mul(3),
+            "small {small} large {large}"
+        );
+    }
+
+    /// A cached parse does not call pandoc again. The clock used to require
+    /// the second parse to finish within five milliseconds. The nonce only
+    /// keeps this input off another test's cache key.
+    #[test]
+    fn ast_cache_makes_second_parse_fast() {
+        use std::sync::Mutex;
+        static GATE: Mutex<()> = Mutex::new(());
+        let _gate = GATE.lock().unwrap_or_else(|poison| poison.into_inner());
+        let nonce = format!(
+            "cache-test-{}-{}\n\nSecond sentence here.\n",
+            std::process::id(),
+            std::time::Instant::now().elapsed().as_nanos()
+        );
+        let dir = tempfile::tempdir().expect("tempdir");
+        unsafe {
+            std::env::set_var("SNAPPER_PANDOC_CACHE_DIR", dir.path());
+            std::env::set_var("SNAPPER_PANDOC_CACHE", "1");
+        }
+        cache::clear_memory();
+        let backend = if ffi_available() {
+            PandocBackend::Ffi
+        } else if pandoc_available() {
+            PandocBackend::Cli
+        } else {
+            eprintln!("skip cache speed: no backend");
+            unsafe {
+                std::env::remove_var("SNAPPER_PANDOC_CACHE_DIR");
+                std::env::remove_var("SNAPPER_PANDOC_CACHE");
+            }
+            return;
+        };
+        assert!(
+            cache::get_json("markdown", &nonce).is_none(),
+            "unique input must miss cache first"
+        );
+        take_pandoc_calls();
+        let first = parse_with_backend(&nonce, "markdown", backend).expect("first");
+        let calls = take_pandoc_calls();
+        assert!(calls >= 1, "the first parse must reach pandoc");
+        assert!(
+            cache::get_json("markdown", &nonce).is_some(),
+            "after first parse, memory/disk cache must hold JSON"
+        );
+        let second = parse_with_backend(&nonce, "markdown", backend).expect("second");
+        assert_eq!(take_pandoc_calls(), 0, "a cache hit must not call pandoc");
+        assert_eq!(first, second);
+        let small = walk_only(&paragraph_inlines(80));
+        let large = walk_only(&paragraph_inlines(160));
+        assert!(small > 0, "the cached document looked at nothing");
+        assert!(
+            large < small.saturating_mul(3),
+            "small {small} large {large}"
+        );
+        cache::clear_memory();
+        unsafe {
+            std::env::remove_var("SNAPPER_PANDOC_CACHE_DIR");
+            std::env::remove_var("SNAPPER_PANDOC_CACHE");
+        }
+    }
+
+    /// Native and pandoc formatting, counted in bytes instead of the clock.
+    /// Twice the input may cost up to three times the bytes.
+    #[test]
+    fn speed_library_native_vs_pandoc_report() {
+        use std::sync::Mutex;
+        static GATE: Mutex<()> = Mutex::new(());
+        let _gate = GATE.lock().unwrap_or_else(|poison| poison.into_inner());
+        unsafe {
+            std::env::set_var("SNAPPER_PANDOC_CACHE", "0");
+        }
+        cache::clear_memory();
+
+        // One paragraph, so a search that rereads it for every sentence is
+        // four times the work when the paragraph doubles. Two copies of a
+        // short file would hide that search.
+        let prose = "foo bar. ";
+        let native = |input: &str, format| {
+            let cfg = crate::FormatConfig {
+                format,
+                use_pandoc: false,
+                ..Default::default()
+            }
+            .without_safety_backstops();
+            crate::sentence::unicode::take_split_bytes();
+            let _ = crate::format_text(input, &cfg).expect("native");
+            crate::sentence::unicode::take_split_bytes()
+        };
+        let md_small = native(&prose.repeat(2_000), crate::format::Format::Markdown);
+        let md_large = native(&prose.repeat(4_000), crate::format::Format::Markdown);
+        let org_small = native(&prose.repeat(2_000), crate::format::Format::Org);
+        let org_large = native(&prose.repeat(4_000), crate::format::Format::Org);
+        assert!(
+            md_small > 0 && org_small > 0,
+            "a native pass looked at nothing"
+        );
+        assert!(
+            md_large < md_small.saturating_mul(3),
+            "markdown small {md_small} large {md_large}"
+        );
+        assert!(
+            org_large < org_small.saturating_mul(3),
+            "org small {org_small} large {org_large}"
+        );
+        eprintln!(
+            "md_native_bytes={md_small} md_native_twice={md_large} org_native_bytes={org_small} org_native_twice={org_large}"
+        );
+
+        if pandoc_available() {
+            let tex = fixture("pandoc_ast/math_code.tex");
+            let out = crate::format_text(
+                &tex,
+                &crate::FormatConfig {
+                    format: crate::format::Format::Latex,
+                    use_pandoc: true,
+                    pandoc_backend: PandocBackend::Cli,
+                    pandoc_format: Some("latex".into()),
+                    ..Default::default()
+                },
+            )
+            .expect("latex write");
+            assert!(
+                out.contains("Hello world.") && out.contains("Second sentence"),
+                "latex write:\n{out}"
+            );
+        }
+
+        unsafe {
+            std::env::remove_var("SNAPPER_PANDOC_CACHE");
+            std::env::remove_var("SNAPPER_PANDOC_CACHE_DIR");
+        }
+        cache::clear_memory();
     }
 }
