@@ -2866,6 +2866,14 @@ See the sample. Next sentence.
         assert_eq!(small_fmt, Format::Typst);
         assert_eq!(large_fmt, Format::Typst);
         assert_detect_doubles(small, large);
+
+        // A megabyte and eight megabytes stay on the same band: eight times
+        // the input may cost twenty times the bytes.
+        let (one_fmt, one) = detect_bytes(&fences(1024 * 1024));
+        let (eight_fmt, eight) = detect_bytes(&fences(8 * 1024 * 1024));
+        assert_eq!(one_fmt, Format::Typst);
+        assert_eq!(eight_fmt, Format::Typst);
+        assert!(eight < one.saturating_mul(20), "1 MiB {one} 8 MiB {eight}");
     }
 
     #[test]
@@ -2883,6 +2891,16 @@ See the sample. Next sentence.
         assert_eq!(small_fmt, Format::Plaintext);
         assert_eq!(large_fmt, Format::Plaintext);
         assert_detect_doubles(small, large);
+
+        // 1 MiB is sixteen times 64 KiB. The doubling band allows 2.7
+        // for twice the input, so sixteen times the input may cost
+        // 16 * 2.7 times the bytes. A scan from the first line costs 256.
+        let (mega_fmt, mega) = detect_bytes(&open(1024 * 1024));
+        assert_eq!(mega_fmt, Format::Plaintext);
+        assert!(
+            mega.saturating_mul(10) < large.saturating_mul(16 * 27),
+            "64 KiB {large} 1 MiB {mega}"
+        );
     }
 
     #[test]
@@ -2967,7 +2985,15 @@ See the sample. Next sentence.
                 "```\n```\n".repeat(deep)
             ),
         ] {
-            assert_text(&text, Format::Plaintext);
+            let (fmt, bytes) = detect_bytes(&text);
+            assert_eq!(fmt, Format::Plaintext);
+            // One pass looks at each byte a handful of times. A scan that
+            // starts over is far past eight times the line.
+            assert!(
+                bytes < text.len() as u64 * 8,
+                "bytes {bytes} len {}",
+                text.len()
+            );
         }
         assert_text(&format!("#let x = {}1\n", "+".repeat(250)), Format::Typst);
         assert_text(
