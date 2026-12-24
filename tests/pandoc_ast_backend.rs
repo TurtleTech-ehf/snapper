@@ -1282,7 +1282,10 @@ fn format_with_stub_library(ast: &str, written: &str) -> (std::process::Output, 
 const STUB_SOURCE: &str = "One. Two.\n";
 
 /// C literal of a one-paragraph AST whose only word is `word`.
-#[cfg(all(unix, not(feature = "pandoc-colink")))]
+///
+/// The cache test builds a fake pandoc from this, including a co-linked
+/// binary. Only the stand-in library loader is absent from that build.
+#[cfg(unix)]
 fn stub_ast(word: &str) -> String {
     format!(
         r#""{{\"pandoc-api-version\":[1,23,1],\"meta\":{{}},\"blocks\":[{{\"t\":\"Para\",\"c\":[{{\"t\":\"Str\",\"c\":\"{word}\"}}]}}]}}""#
