@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Fetch crates.io, PyPI, GitHub, and Antics stats
-        uses: TurtleTech-ehf/meerkat@7bf0d3c925e85c0e063669e5b42f5887093f0e8f # v0.7.2
+        uses: TurtleTech-ehf/meerkat@88591f8cf8383748f6f9b493fb137be311fa3549 # v0.7.4
         with:
           config: meerkat.toml
         env:
