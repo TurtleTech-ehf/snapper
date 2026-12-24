@@ -1247,7 +1247,10 @@ fn a_library_in_the_working_directory_is_not_loaded() {
 
 /// `snapper --in-place` on an rst file through a stand-in library whose parser
 /// and writer return the given C string literals.
-#[cfg(unix)]
+///
+/// A co-linked binary absorbs the archive and does not open
+/// `SNAPPER_PANDOC_LIB`, so this stand-in cannot run in that build.
+#[cfg(all(unix, not(feature = "pandoc-colink")))]
 fn format_with_stub_library(ast: &str, written: &str) -> (std::process::Output, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
     let library = dir.path().join("libsnapper_pandoc.so");
@@ -1275,18 +1278,18 @@ fn format_with_stub_library(ast: &str, written: &str) -> (std::process::Output, 
     (out, std::fs::read(&note).unwrap())
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(feature = "pandoc-colink")))]
 const STUB_SOURCE: &str = "One. Two.\n";
 
 /// C literal of a one-paragraph AST whose only word is `word`.
-#[cfg(unix)]
+#[cfg(all(unix, not(feature = "pandoc-colink")))]
 fn stub_ast(word: &str) -> String {
     format!(
         r#""{{\"pandoc-api-version\":[1,23,1],\"meta\":{{}},\"blocks\":[{{\"t\":\"Para\",\"c\":[{{\"t\":\"Str\",\"c\":\"{word}\"}}]}}]}}""#
     )
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(feature = "pandoc-colink")))]
 #[test]
 fn text_from_the_library_that_is_not_utf8_leaves_the_file_alone() {
     let (out, text) = format_with_stub_library(&stub_ast("One."), r#""Rewritten.\n""#);
