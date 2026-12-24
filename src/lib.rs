@@ -2074,6 +2074,7 @@ mod region_fallback_tests {
         let cfg = md_cfg();
         assert_range_near(&cfg, 40, false, 2.0);
         assert_range_near(&cfg, 1000, false, 2.0);
+        assert_range_near(&cfg, 2000, false, 2.0);
     }
 
     /// Mixed LF and CRLF must not format the range a second time.
@@ -2082,6 +2083,7 @@ mod region_fallback_tests {
         let cfg = md_cfg();
         assert_range_near(&cfg, 40, true, 1.1);
         assert_range_near(&cfg, 400, true, 1.1);
+        assert_range_near(&cfg, 800, true, 1.1);
     }
 
     #[test]
