@@ -920,11 +920,10 @@ fn update_carry(
     } else if upper.starts_with("#+END") {
         *org = (*org - 1).max(0);
     }
-    if t.starts_with("\\begin{") {
-        *tex += 1;
-    }
-    if t.starts_with("\\end{") {
-        *tex = (*tex - 1).max(0);
+    match parser::latex::line_opens_latex_env(t) {
+        Some(true) => *tex += 1,
+        Some(false) => *tex = (*tex - 1).max(0),
+        None => {}
     }
     if t == "$$" {
         *dollar = !*dollar;

@@ -1280,7 +1280,12 @@ impl Paragraph {
         let source = &input[from..line.content_span().end];
         let hard = hard_break_at(source);
         let end = from + hard.unwrap_or(source.len());
-        let text = input[from..end].trim_matches(BLANKS);
+        // A space in front of a `\` break is text. Two spaces that are
+        // themselves the break stay out of the prose.
+        let mut text = input[from..end].trim_start_matches(BLANKS);
+        if hard.is_none_or(|at| !source[at..].starts_with('\\')) {
+            text = text.trim_end_matches(BLANKS);
+        }
         if text.is_empty() {
             self.flush(input, true, regions);
             if lead < line.end {

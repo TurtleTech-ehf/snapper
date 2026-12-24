@@ -1,4 +1,6 @@
 pub mod asciidoc;
+#[cfg(test)]
+mod direct_cases;
 pub mod latex;
 pub mod markdown;
 pub mod org;
@@ -306,5 +308,83 @@ mod tests {
         assert!(latex_starts_in_preamble(
             "\\ProvidesPackage{foo}\n% comments only\n"
         ));
+    }
+
+    /// A continuation is indented by the characters of its marker. Parsing
+    /// that indent again keeps the second sentence in the same footnote or
+    /// item, and a second format leaves the text as it is.
+    #[test]
+    fn non_ascii_marker_columns_keep_the_second_sentence() {
+        use crate::format::Format;
+        use crate::format_text;
+
+        let cases = [
+            (Format::Org, "[fn:café] First sentence. Second sentence.\n"),
+            (Format::Org, "[fn:你好] First sentence. Second sentence.\n"),
+            (Format::Rst, ".. [#café] First sentence. Second sentence.\n"),
+            (Format::Rst, ".. [#你好] First sentence. Second sentence.\n"),
+            (
+                Format::Markdown,
+                "[^café]: First sentence. Second sentence.\n",
+            ),
+            (
+                Format::Markdown,
+                "[^你好]: First sentence. Second sentence.\n",
+            ),
+            (
+                Format::AsciiDoc,
+                "café:: First sentence. Second sentence.\n",
+            ),
+            (
+                Format::AsciiDoc,
+                "你好:: First sentence. Second sentence.\n",
+            ),
+            (Format::Typst, "/ café: First sentence. Second sentence.\n"),
+            (Format::Typst, "/ 你好: First sentence. Second sentence.\n"),
+            (
+                Format::Typst,
+                "  / café: First sentence. Second sentence.\n",
+            ),
+            (Format::AsciiDoc, "• First sentence. Second sentence.\n"),
+            (Format::Org, "- café :: First sentence. Second sentence.\n"),
+        ];
+        for (format, input) in cases {
+            let cfg = crate::FormatConfig {
+                format,
+                ..Default::default()
+            }
+            .without_safety_backstops();
+            let out = format_text(input, &cfg).unwrap();
+            let again = format_text(&out, &cfg).unwrap();
+            assert_eq!(again, out, "{format:?} changed on the second run:\n{out}");
+            let regions = parser_for_format(format).parse(&out);
+            let holds_both = regions.iter().any(|region| {
+                matches!(
+                    region,
+                    Region::Prose(text)
+                        if text.contains("First sentence.") && text.contains("Second sentence.")
+                )
+            });
+            assert!(
+                holds_both,
+                "{format:?} dropped the second sentence out of the item:\n{out}\n{regions:?}"
+            );
+            let second = out
+                .lines()
+                .find(|line| line.contains("Second sentence."))
+                .unwrap_or("");
+            let marker = out.lines().next().unwrap_or("");
+            let marker_chars = marker
+                .find("First")
+                .map(|at| marker[..at].chars().count())
+                .unwrap_or(0);
+            let indent = second.chars().take_while(|c| *c == ' ').count();
+            if format != Format::Markdown {
+                assert_eq!(
+                    indent, marker_chars,
+                    "{format:?} indented the continuation by bytes or left it flush:\n{out}"
+                );
+            }
+        }
     }
 }
