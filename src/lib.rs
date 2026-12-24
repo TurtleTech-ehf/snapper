@@ -687,29 +687,91 @@ fn rewrites_that_pass(
     config: &FormatConfig,
     allow_window: bool,
 ) -> (Vec<Rewrite>, Rejected) {
-    let mut kept = vec![false; rewrites.len()];
+    let n = rewrites.len();
+    let mut kept = vec![false; n];
     if allow_window {
         let mask = carry_inside(input);
         for (keep, (start, end, repl)) in kept.iter_mut().zip(rewrites) {
             *keep = window_region_keep(input, *start, *end, repl, config, &mask);
         }
         #[cfg(test)]
-        WINDOW_KEEPS.with(|n| n.set(n.get() + kept.iter().filter(|keep| **keep).count()));
+        WINDOW_KEEPS.with(|c| c.set(c.get() + kept.iter().filter(|keep| **keep).count()));
+    }
+    // A LaTeX rewrite the render check rejects on its own must not make the
+    // search reparse the file once per paragraph. Words that stay put are
+    // decided from the lines they touch. A rewrite that glues tokens shifts
+    // every later line-start; when every such shift has the same sign, no
+    // subset of them lines the tokens up again, so they are all rejected
+    // after one look at where the line-starts are.
+    let mut extra = vec![false; n];
+    let mut drop = vec![false; n];
+    let mut shift: Vec<Option<i32>> = vec![None; n];
+    if config.format == Format::Latex
+        && !crate::line_start::latex_line_starts_depend_on_earlier_lines(input)
+    {
+        let mut blocked = false;
+        let mut nonzero = Vec::new();
+        for (i, (start, end, repl)) in rewrites.iter().enumerate() {
+            match crate::line_start::latex_rewrite_line_start_fate(input, *start, *end, repl) {
+                crate::line_start::LineStartFate::Keep => extra[i] = true,
+                crate::line_start::LineStartFate::Drop => drop[i] = true,
+                crate::line_start::LineStartFate::Shift { delta } => {
+                    if kept[i] && delta != 0 {
+                        blocked = true;
+                    }
+                    if !kept[i] && delta != 0 {
+                        nonzero.push(delta);
+                    }
+                    shift[i] = Some(delta);
+                }
+                crate::line_start::LineStartFate::Unknown => blocked = true,
+            }
+        }
+        let same_sign = nonzero.is_empty()
+            || nonzero.iter().all(|delta| *delta < 0)
+            || nonzero.iter().all(|delta| *delta > 0);
+        if !blocked && same_sign {
+            let offsets = crate::line_start::latex_line_start_offsets(input);
+            let mut trial = vec![false; n];
+            for i in 0..n {
+                if kept[i] || (extra[i] && shift[i].is_none()) {
+                    trial[i] = true;
+                    continue;
+                }
+                if drop[i] {
+                    continue;
+                }
+                let Some(delta) = shift[i] else {
+                    continue;
+                };
+                let later = offsets.partition_point(|&at| at < rewrites[i].1) < offsets.len();
+                if delta == 0 || !later {
+                    trial[i] = true;
+                }
+            }
+            let passes = |kept: &[bool]| selection_passes(input, rewrites, kept, config);
+            if passes(&trial) {
+                return finish_rewrites(input, rewrites, &trial);
+            }
+        }
     }
     let mut passes = |kept: &[bool]| selection_passes(input, rewrites, kept, config);
     if kept.contains(&true) && !passes(&kept) {
         kept.fill(false);
     }
-    let open: Vec<usize> = (0..kept.len()).filter(|&i| !kept[i]).collect();
+    let open: Vec<usize> = (0..n).filter(|&i| !kept[i]).collect();
     keep_what_passes(&mut kept, &open, false, &mut passes);
+    finish_rewrites(input, rewrites, &kept)
+}
 
+fn finish_rewrites(input: &str, rewrites: &[Rewrite], kept: &[bool]) -> (Vec<Rewrite>, Rejected) {
     let rejected = rewrites
         .iter()
-        .zip(&kept)
+        .zip(kept)
         .filter(|(_, keep)| !**keep)
         .map(|((start, end, _), _)| byte_line_span(input, *start, *end))
         .collect();
-    (selection(rewrites, &kept), rejected)
+    (selection(rewrites, kept), rejected)
 }
 
 /// Add to `kept` what can stay of the `open` rewrites. `passes` checks one
@@ -754,6 +816,30 @@ fn selection(rewrites: &[Rewrite], kept: &[bool]) -> Vec<Rewrite> {
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    static SALVAGE_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes the salvage search looked at since the last take.
+///
+/// A check of the whole file counts the file. A line-start classification
+/// counts the lines of that rewrite. Test builds only.
+pub(crate) fn note_salvage_bytes(n: usize) {
+    #[cfg(test)]
+    SALVAGE_BYTES.with(|cell| cell.set(cell.get().saturating_add(n as u64)));
+    #[cfg(not(test))]
+    {
+        let _ = n;
+    }
+}
+
+/// Bytes charged by [`note_salvage_bytes`] since the last call.
+#[cfg(test)]
+pub(crate) fn take_salvage_bytes() -> u64 {
+    SALVAGE_BYTES.with(|cell| cell.replace(0))
+}
+
 /// True when the whole file still renders the same with the `kept` rewrites.
 fn selection_passes(
     input: &str,
@@ -761,6 +847,7 @@ fn selection_passes(
     kept: &[bool],
     config: &FormatConfig,
 ) -> bool {
+    note_salvage_bytes(input.len());
     crate::reflow::apply_rewrites(input, &selection(rewrites, kept)).is_ok_and(|candidate| {
         oracle::matches_ex(
             config.format,
@@ -2833,5 +2920,68 @@ mod salvage_window_tests {
                 );
             }
         }
+    }
+
+    /// A mid-sentence `\index{...}%` glues two tokens and moves every later
+    /// line-start. The render check has to reject that paragraph without
+    /// reading the chapter once per paragraph.
+    #[test]
+    fn index_comments_do_not_make_the_render_check_quadratic() {
+        use super::{format_text, take_salvage_bytes};
+
+        fn chapter(n: usize) -> String {
+            let mut text = String::from("\\section{Sets}\n\n");
+            for i in 0..n {
+                text.push_str(&format!(
+                    "Point {i} stands on its own. The next sentence adds a detail about types.\n\n\
+                     Fortunately, because claim {i} in type theory is automatically functorial/continuous,\n\
+                     \\index{{continuity of claim {i}@``continuity'' of claim {i}}}%\n\
+                     \\index{{functoriality of claim {i}@``functoriality'' of claim {i}}}%\n\
+                     it turns out to be sufficient to ask this at the bottom level.\n\n\
+                     \\begin{{defn}}\n  \
+                     Claim {i} is a set.\n\
+                     \\end{{defn}}\n\n"
+                ));
+            }
+            text
+        }
+
+        let config = FormatConfig {
+            quiet: true,
+            ..cfg(Format::Latex, 0)
+        };
+        let small_src = chapter(8);
+        let large_src = chapter(16);
+        take_salvage_bytes();
+        let small = format_text(&small_src, &config).expect("small chapter");
+        let small_bytes = take_salvage_bytes();
+        assert!(
+            small.contains("\\index{continuity of claim 0@``continuity'' of claim 0}%\n"),
+            "the index comment stays put:\n{small}"
+        );
+        assert!(
+            small.contains("Point 0 stands on its own.\n"),
+            "a plain paragraph still splits:\n{small}"
+        );
+        assert_eq!(
+            format_text(&small, &config).expect("small again"),
+            small,
+            "a second pass changes the chapter"
+        );
+        take_salvage_bytes();
+        let large = format_text(&large_src, &config).expect("large chapter");
+        let large_bytes = take_salvage_bytes();
+        assert_eq!(
+            format_text(&large, &config).expect("large again"),
+            large,
+            "a second pass changes the chapter"
+        );
+        take_salvage_bytes();
+        assert!(small_bytes > 0, "the check looked at nothing");
+        // 16 / 8 is 2. A quadratic search is about 4 times the work.
+        assert!(
+            large_bytes < small_bytes.saturating_mul(3),
+            "small {small_bytes} large {large_bytes}"
+        );
     }
 }

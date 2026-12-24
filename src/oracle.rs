@@ -55,6 +55,11 @@ pub fn matches_ex(
     if original == output {
         return true;
     }
+    // Line starts do not need a parse. A miss here is the usual reason a
+    // LaTeX salvage candidate fails, and the parse is the expensive part.
+    if !crate::line_start::line_starts_preserved(format, original, output) {
+        return false;
+    }
     let parser = parser_for_format_config(format, config);
     let before = parser.parse_full(original);
     let after = parser.parse_full(output);
@@ -68,9 +73,6 @@ pub fn matches_ex(
     }
     let same_code = code_bodies(&before).eq(code_bodies(&after));
     if !structure_tree_ok(format, before, after, allow_code_body_rewrite, config) {
-        return false;
-    }
-    if !crate::line_start::line_starts_preserved(format, original, output) {
         return false;
     }
     if format == Format::Markdown {
