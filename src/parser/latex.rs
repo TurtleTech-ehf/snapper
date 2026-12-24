@@ -531,23 +531,90 @@ fn find_unescaped_display_bracket(
     None
 }
 
+/// `\text` or `\mbox` still waiting for its `{`, and the brace depth of
+/// those groups. `$` inside them is text, so it does not end a display.
+#[derive(Clone, Copy, Default)]
+struct TextGroup {
+    depth: u32,
+    pending: bool,
+}
+
 /// End of the `$$` that closes a display opened at `open`, when that
-/// closer stands on this line and not in a comment or a verbatim span.
+/// closer stands on this line and not in a comment, a verbatim span, or
+/// a `\text` / `\mbox` group.
 fn same_line_dollar_close(text: &str, open: usize, extra_cmds: &[String]) -> Option<usize> {
-    let stop = unescaped_percent_with(text, extra_cmds).unwrap_or(text.len());
-    let bytes = text.as_bytes();
-    let mut i = open + 2;
-    while i + 1 < stop {
+    let mut group = TextGroup::default();
+    dollar_pair_from(text, open + 2, extra_cmds, &mut group).map(|at| at + 2)
+}
+
+/// Index of the first unescaped `$$` at or after `from`.
+///
+/// TeX ends a display there. `\$` is one character, a `%` comment hides
+/// the rest of the line, and `$` inside `\text{...}` or `\mbox{...}` is
+/// an argument of that command. `group` remembers a group that runs on
+/// past this line. The index is the first `$` of the pair; the bytes
+/// after it are body text.
+fn dollar_pair_from(
+    s: &str,
+    from: usize,
+    extra_cmds: &[String],
+    group: &mut TextGroup,
+) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = from;
+    while i < bytes.len() {
         if bytes[i] == b'\\' {
-            if let Some(end) = latex_verb_span_end_with(text, i, extra_cmds) {
-                i = end.min(stop);
+            if let Some(end) = latex_verb_span_end_with(s, i, extra_cmds) {
+                i = end.max(i + 1);
                 continue;
             }
-            i += 2;
+            let next = i + 1;
+            if bytes.get(next).is_some_and(|b| b.is_ascii_alphabetic()) {
+                let mut j = next + 1;
+                while j < bytes.len() && bytes[j].is_ascii_alphabetic() {
+                    j += 1;
+                }
+                let name = &s[next..j];
+                i = j;
+                if name == "text" || name == "mbox" {
+                    group.pending = true;
+                }
+                continue;
+            }
+            // A control symbol owns the next byte (`\$`, `\%`, `\\`).
+            i = next.saturating_add(1).min(bytes.len());
             continue;
         }
-        if bytes[i] == b'$' && bytes[i + 1] == b'$' {
-            return Some(i + 2);
+        if group.pending {
+            if bytes[i] == b' ' || bytes[i] == b'\t' {
+                i += 1;
+                continue;
+            }
+            if bytes[i] == b'%' {
+                return None;
+            }
+            if bytes[i] == b'{' {
+                group.depth = group.depth.saturating_add(1);
+                group.pending = false;
+                i += 1;
+                continue;
+            }
+            group.pending = false;
+        }
+        if bytes[i] == b'%' {
+            return None;
+        }
+        if group.depth > 0 {
+            match bytes[i] {
+                b'{' => group.depth = group.depth.saturating_add(1),
+                b'}' => group.depth = group.depth.saturating_sub(1),
+                _ => {}
+            }
+            i += 1;
+            continue;
+        }
+        if bytes[i] == b'$' && bytes.get(i + 1) == Some(&b'$') {
+            return Some(i);
         }
         i += 1;
     }
@@ -565,15 +632,15 @@ fn display_math_open_at(s: &str, extra_cmds: &[String]) -> Option<(usize, Displa
         .map(|pos| (pos, DisplayMathDelim::Bracket))
 }
 
-fn display_math_closes(s: &str, delim: DisplayMathDelim, extra_cmds: &[String]) -> Option<usize> {
+fn display_math_closes(
+    s: &str,
+    delim: DisplayMathDelim,
+    extra_cmds: &[String],
+    group: &mut TextGroup,
+) -> Option<usize> {
     match delim {
         DisplayMathDelim::Bracket => find_unescaped_display_bracket(s, 0, b']', extra_cmds),
-        DisplayMathDelim::Dollars => {
-            let t = s.trim_end();
-            // `then_some` evaluates the length subtraction before the
-            // suffix test. A shorter line inside `$$` panics in debug.
-            t.strip_suffix("$$").map(|prefix| prefix.len())
-        }
+        DisplayMathDelim::Dollars => dollar_pair_from(s, 0, extra_cmds, group),
     }
 }
 
@@ -1976,6 +2043,8 @@ struct ParseState<'a> {
     code_header: ByteSpan,
     code_body_start: usize,
     in_display_math: Option<DisplayMathDelim>,
+    /// `\text` / `\mbox` group carried across lines of a `$$` display.
+    display_group: TextGroup,
     in_iffalse: bool,
     /// The bare `%` that ended the last line of the prose, up to and
     /// including its line end. Text that follows takes its place. Anything
@@ -2129,9 +2198,12 @@ impl<'a> ParseState<'a> {
 
         if let Some(delim) = self.in_display_math {
             self.flush();
-            if let Some(close_at) =
-                display_math_closes(line.text, delim, &self.parser.extra_verbatim_commands)
-            {
+            if let Some(close_at) = display_math_closes(
+                line.text,
+                delim,
+                &self.parser.extra_verbatim_commands,
+                &mut self.display_group,
+            ) {
                 let after = close_at + 2;
                 let end = thru_eol_if_blank_rest(line, after);
                 self.regions.push(SpannedRegion::structure(
@@ -2139,6 +2211,7 @@ impl<'a> ParseState<'a> {
                     ByteSpan::new(line.start, end),
                 ));
                 self.in_display_math = None;
+                self.display_group = TextGroup::default();
                 if !line.text[after..].trim().is_empty() {
                     self.consume_body_line(rest_line(line, after));
                 }
@@ -2826,6 +2899,9 @@ impl<'a> ParseState<'a> {
                         }
                         return true;
                     }
+                    let mut group = TextGroup::default();
+                    let _ = dollar_pair_from(line.text, open + 2, extra, &mut group);
+                    self.display_group = group;
                     self.in_display_math = Some(delim);
                     self.regions.push(SpannedRegion::structure(
                         self.input,
@@ -2863,6 +2939,7 @@ impl<'a> ParseState<'a> {
                     i += after_close;
                     continue;
                 }
+                self.display_group = TextGroup::default();
                 self.in_display_math = Some(delim);
                 self.regions.push(SpannedRegion::structure(
                     self.input,
@@ -2927,6 +3004,7 @@ impl FormatParser for LatexParser {
             code_header: ByteSpan::default(),
             code_body_start: 0,
             in_display_math: None,
+            display_group: TextGroup::default(),
             in_iffalse: false,
             line_end_percent: None,
         };
@@ -10797,6 +10875,77 @@ Some text.
             "surrounding prose must still reflow, got:\n{out}"
         );
         assert_eq!(format_text(&out, &latex_cfg()).unwrap(), out);
+    }
+
+    /// A display ends at the first `$$` TeX would take, even when the line
+    /// continues. The words after that pair are body text.
+    #[test]
+    fn display_math_closes_before_the_end_of_the_line() {
+        use crate::format_text;
+
+        let cases = [
+            (
+                "See this. Next one.\n$$\na = b\n$$ and then prose. Another one.\n",
+                "a = b",
+                "and then prose.\nAnother one.",
+            ),
+            (
+                "See this. Next one.\n$$\na = b\n$$ text stays. And here.\n",
+                "a = b",
+                "text stays.\nAnd here.",
+            ),
+            (
+                "See this. Next one.\n$$\na = b\n$$ % comment\nAfter math. Next one.\n",
+                "a = b",
+                "After math.\nNext one.",
+            ),
+            (
+                "See this. Next one.\n$$\ncost is \\$5\n$$ then words. More words.\n",
+                "cost is \\$5",
+                "then words.\nMore words.",
+            ),
+            (
+                "See this. Next one.\n$$\nstill in math % $$\n$$ then words. More words.\n",
+                "still in math % $$",
+                "then words.\nMore words.",
+            ),
+            (
+                "See this. Next one.\n$$\n\\text{$$}\n$$ then words. More words.\n",
+                "\\text{$$}",
+                "then words.\nMore words.",
+            ),
+            (
+                "See this. Next one.\n$$\n\\mbox{$$}\n$$ then words. More words.\n",
+                "\\mbox{$$}",
+                "then words.\nMore words.",
+            ),
+            (
+                "See this. Next one.\n$$\n\\text{$$\nstill text $$}\n$$ then words. More words.\n",
+                "still text $$}",
+                "then words.\nMore words.",
+            ),
+            (
+                "See this. Next one.\n$$\n\\mbox { $$\nstill text $$}\n$$ then words. More words.\n",
+                "still text $$}",
+                "then words.\nMore words.",
+            ),
+        ];
+        for (input, inside, after) in cases {
+            let out = format_text(input, &latex_cfg()).unwrap();
+            assert!(
+                out.lines().any(|line| line.contains(inside)),
+                "the formula stays on its line:\n{out}\ninput:\n{input}"
+            );
+            assert!(
+                out.contains(after),
+                "text after $$ is body text:\n{out}\ninput:\n{input}"
+            );
+            assert_eq!(
+                format_text(&out, &latex_cfg()).unwrap(),
+                out,
+                "a second pass changes the display:\n{out}"
+            );
+        }
     }
 
     #[test]
