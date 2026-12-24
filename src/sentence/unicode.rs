@@ -6119,6 +6119,14 @@ mod tests {
                 long.saturating_mul(10) < short.saturating_mul(28),
                 "{unit:?}: {short} then {long}"
             );
+            // Eight times the repeats may cost twenty-four times the bytes.
+            // A scan from the start of the line is sixty-four times the work,
+            // and the doubling above fails first.
+            let wide = bytes(32_000);
+            assert!(
+                wide < long.saturating_mul(24),
+                "{unit:?}: {long} then {wide}"
+            );
         }
     }
 
