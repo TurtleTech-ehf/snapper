@@ -7,7 +7,7 @@ from docutils import nodes
 project = "snapper"
 copyright = '2026--present, <a href="https://rgoswami.me">Rohit Goswami</a>'
 author = "Rohit Goswami"
-release = "0.14.1"
+release = "0.14.2"
 html_logo = "../../site-svelte/static/snapper-mark.webp"
 
 extensions = [
