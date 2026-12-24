@@ -712,18 +712,37 @@ fn rewrites_that_pass(
         let mut blocked = false;
         let mut nonzero = Vec::new();
         for (i, (start, end, repl)) in rewrites.iter().enumerate() {
-            match crate::line_start::latex_rewrite_line_start_fate(input, *start, *end, repl) {
-                crate::line_start::LineStartFate::Keep => extra[i] = true,
-                crate::line_start::LineStartFate::Drop => drop[i] = true,
-                crate::line_start::LineStartFate::Shift { delta } => {
-                    if kept[i] && delta != 0 {
-                        blocked = true;
-                    }
-                    if !kept[i] && delta != 0 {
+            let fate = crate::line_start::latex_rewrite_line_start_fate(input, *start, *end, repl);
+            // A drop is decided from the lines themselves. Parsing them
+            // again would repeat the file once per rejected paragraph.
+            let renders = matches!(
+                fate,
+                crate::line_start::LineStartFate::Drop | crate::line_start::LineStartFate::Unknown
+            ) || kept[i]
+                || crate::line_start::latex_rewrite_renders(
+                    input,
+                    *start,
+                    *end,
+                    repl,
+                    config.format_code,
+                    config,
+                );
+            match fate {
+                crate::line_start::LineStartFate::Keep if renders => extra[i] = true,
+                crate::line_start::LineStartFate::Keep | crate::line_start::LineStartFate::Drop => {
+                    drop[i] = true;
+                }
+                crate::line_start::LineStartFate::Shift { delta } if renders => {
+                    // A window may accept a join that changes the token
+                    // count. It still moves every later line-start, so it
+                    // joins the same-sign check instead of forcing the
+                    // search to reparse the file.
+                    if delta != 0 {
                         nonzero.push(delta);
                     }
                     shift[i] = Some(delta);
                 }
+                crate::line_start::LineStartFate::Shift { .. } => drop[i] = true,
                 crate::line_start::LineStartFate::Unknown => blocked = true,
             }
         }
@@ -733,12 +752,14 @@ fn rewrites_that_pass(
         if !blocked && same_sign {
             let offsets = crate::line_start::latex_line_start_offsets(input);
             let mut trial = vec![false; n];
+            let mut hard = vec![false; n];
             for i in 0..n {
-                if kept[i] || (extra[i] && shift[i].is_none()) {
-                    trial[i] = true;
+                if drop[i] {
+                    hard[i] = true;
                     continue;
                 }
-                if drop[i] {
+                if shift[i].is_none() && (kept[i] || extra[i]) {
+                    trial[i] = true;
                     continue;
                 }
                 let Some(delta) = shift[i] else {
@@ -747,12 +768,45 @@ fn rewrites_that_pass(
                 let later = offsets.partition_point(|&at| at < rewrites[i].1) < offsets.len();
                 if delta == 0 || !later {
                     trial[i] = true;
+                } else {
+                    hard[i] = true;
                 }
             }
             let passes = |kept: &[bool]| selection_passes(input, rewrites, kept, config);
-            if passes(&trial) {
+            let lines_hold = |kept: &[bool]| selection_line_starts(input, rewrites, kept, config);
+            // The usual miss is a line-start. Finding the subset that
+            // lines up is a walk over tokens, and only that subset is
+            // parsed. A subset that lines up and still fails the render
+            // check falls through to the parse search.
+            if lines_hold(&trial) && passes(&trial) {
                 return finish_rewrites(input, rewrites, &trial);
             }
+            // Shifts that move a later line-start stay out: no subset of
+            // them restores those lines.
+            for i in 0..n {
+                if hard[i] {
+                    kept[i] = false;
+                }
+            }
+            let open: Vec<usize> = (0..n).filter(|&i| !kept[i] && !hard[i]).collect();
+            let snapshot = kept.to_vec();
+            if !lines_hold(&trial) {
+                let mut search = |kept: &[bool]| lines_hold(kept);
+                if kept.contains(&true) && !search(&kept) {
+                    kept.fill(false);
+                }
+                keep_what_passes(&mut kept, &open, false, &mut search);
+                if passes(&kept) {
+                    return finish_rewrites(input, rewrites, &kept);
+                }
+                kept.copy_from_slice(&snapshot);
+            }
+            let mut search = |kept: &[bool]| passes(kept);
+            if kept.contains(&true) && !search(&kept) {
+                kept.fill(false);
+            }
+            keep_what_passes(&mut kept, &open, false, &mut search);
+            return finish_rewrites(input, rewrites, &kept);
         }
     }
     let mut passes = |kept: &[bool]| selection_passes(input, rewrites, kept, config);
@@ -838,6 +892,23 @@ pub(crate) fn note_salvage_bytes(n: usize) {
 #[cfg(test)]
 pub(crate) fn take_salvage_bytes() -> u64 {
     SALVAGE_BYTES.with(|cell| cell.replace(0))
+}
+
+/// True when the `kept` rewrites do not move a line-start token.
+///
+/// The render check fails this way more often than it fails the parse.
+/// The parse runs only for a selection that already lines up.
+fn selection_line_starts(
+    input: &str,
+    rewrites: &[Rewrite],
+    kept: &[bool],
+    config: &FormatConfig,
+) -> bool {
+    note_salvage_bytes(input.len());
+    crate::reflow::apply_rewrites(input, &selection(rewrites, kept)).is_ok_and(|candidate| {
+        note_salvage_bytes(candidate.len());
+        crate::line_start::line_starts_preserved(config.format, input, &candidate)
+    })
 }
 
 /// True when the whole file still renders the same with the `kept` rewrites.
@@ -2979,6 +3050,136 @@ mod salvage_window_tests {
         take_salvage_bytes();
         assert!(small_bytes > 0, "the check looked at nothing");
         // 16 / 8 is 2. A quadratic search is about 4 times the work.
+        assert!(
+            large_bytes < small_bytes.saturating_mul(3),
+            "small {small_bytes} large {large_bytes}"
+        );
+    }
+
+    /// A join the window accepts changes the token count. That must not send
+    /// the earlier paragraphs back through a search of the whole chapter.
+    #[test]
+    fn a_trailing_join_does_not_reparse_the_chapter() {
+        use super::{format_text, take_salvage_bytes};
+
+        fn chapter(n: usize) -> String {
+            let mut text = String::from("\\section{Sets}\n\n");
+            for i in 0..n {
+                text.push_str(&format!(
+                    "Point {i} stands on its own. The next sentence adds a detail about types.\n\n\
+                     Fortunately, because claim {i} in type theory is automatically functorial/continuous,\n\
+                     \\index{{continuity of claim {i}@``continuity'' of claim {i}}}%\n\
+                     \\index{{functoriality of claim {i}@``functoriality'' of claim {i}}}%\n\
+                     it turns out to be sufficient to ask this at the bottom level.\n\n\
+                     \\begin{{defn}}\n  \
+                     Claim {i} is a set.\n\
+                     \\end{{defn}}\n\n"
+                ));
+            }
+            text.push_str(
+                "Inductive definitions go back to Peano.\\index{Peano} %\n\
+                 More general inductive predicates are constructed explicitly.\n",
+            );
+            text
+        }
+
+        let config = FormatConfig {
+            quiet: true,
+            ..cfg(Format::Latex, 0)
+        };
+        let small_src = chapter(8);
+        let large_src = chapter(16);
+        take_salvage_bytes();
+        let small = format_text(&small_src, &config).expect("small chapter");
+        let small_bytes = take_salvage_bytes();
+        assert!(
+            small.contains("\\index{Peano} More general inductive predicates"),
+            "the trailing comment joins the next line:\n{small}"
+        );
+        assert!(
+            small.contains("\\index{continuity of claim 0@``continuity'' of claim 0}%\n"),
+            "an earlier index comment stays put:\n{small}"
+        );
+        assert_eq!(
+            format_text(&small, &config).expect("small again"),
+            small,
+            "a second pass changes the chapter"
+        );
+        take_salvage_bytes();
+        let large = format_text(&large_src, &config).expect("large chapter");
+        let large_bytes = take_salvage_bytes();
+        assert_eq!(
+            format_text(&large, &config).expect("large again"),
+            large,
+            "a second pass changes the chapter"
+        );
+        assert!(small_bytes > 0, "the check looked at nothing");
+        assert!(
+            large_bytes < small_bytes.saturating_mul(3),
+            "small {small_bytes} large {large_bytes}"
+        );
+    }
+
+    /// One rejected line inside a proof must not make the search reparse
+    /// every earlier paragraph. The line stays as it was written.
+    #[test]
+    fn a_rejected_proof_line_does_not_reparse_the_chapter() {
+        use super::{format_text, take_salvage_bytes};
+
+        fn chapter(n: usize) -> String {
+            let mut text = String::from("\\section{Sets}\n\n");
+            for i in 0..n {
+                text.push_str(&format!(
+                    "Point {i} stands on its own. The next sentence adds a detail about types.\n\n\
+                     Fortunately, because claim {i} in type theory is automatically functorial/continuous,\n\
+                     \\index{{continuity of claim {i}@``continuity'' of claim {i}}}%\n\
+                     \\index{{functoriality of claim {i}@``functoriality'' of claim {i}}}%\n\
+                     it turns out to be sufficient to ask this at the bottom level.\n\n\
+                     \\begin{{defn}}\n  \
+                     Claim {i} is a set.\n\
+                     \\end{{defn}}\n\n"
+                ));
+            }
+            text.push_str(
+                "\\begin{proof}\n  \
+                 Note that~\\ref{item:whitehead02} is precisely the statement that $f$ is an embedding, c.f.~\\cref{sec:mono-surj}.\n\
+                 \\end{proof}\n",
+            );
+            text
+        }
+
+        let config = FormatConfig {
+            quiet: true,
+            ..cfg(Format::Latex, 0)
+        };
+        let line = "Note that~\\ref{item:whitehead02} is precisely the statement that $f$ is an embedding, c.f.~\\cref{sec:mono-surj}.";
+        let small_src = chapter(8);
+        let large_src = chapter(16);
+        take_salvage_bytes();
+        let small = format_text(&small_src, &config).expect("small chapter");
+        let small_bytes = take_salvage_bytes();
+        assert!(
+            small.contains(line),
+            "the proof line stays one line:\n{small}"
+        );
+        assert!(
+            small.contains("\\index{continuity of claim 0@``continuity'' of claim 0}%\n"),
+            "an earlier index comment stays put:\n{small}"
+        );
+        assert_eq!(
+            format_text(&small, &config).expect("small again"),
+            small,
+            "a second pass changes the chapter"
+        );
+        take_salvage_bytes();
+        let large = format_text(&large_src, &config).expect("large chapter");
+        let large_bytes = take_salvage_bytes();
+        assert_eq!(
+            format_text(&large, &config).expect("large again"),
+            large,
+            "a second pass changes the chapter"
+        );
+        assert!(small_bytes > 0, "the check looked at nothing");
         assert!(
             large_bytes < small_bytes.saturating_mul(3),
             "small {small_bytes} large {large_bytes}"

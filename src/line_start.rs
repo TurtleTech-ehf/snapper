@@ -301,7 +301,9 @@ pub(crate) enum LineStartFate {
     /// The words changed. `delta` is how many whitespace tokens the
     /// replacement adds. A negative delta glues tokens that a newline
     /// used to separate, which shifts every later line-start token.
-    Shift { delta: i32 },
+    Shift {
+        delta: i32,
+    },
     Unknown,
 }
 
@@ -337,15 +339,25 @@ pub(crate) fn latex_rewrite_line_start_fate(
     }
     let left = aligned_tokens(Format::Latex, orig);
     let right = aligned_tokens(Format::Latex, &next);
-    let same_words = left.len() == right.len()
-        && left
-            .iter()
-            .zip(&right)
-            .all(|(a, b)| a.0 == b.0);
+    let same_words = left.len() == right.len() && left.iter().zip(&right).all(|(a, b)| a.0 == b.0);
     if !same_words {
         let delta = i32::try_from(right.len())
             .unwrap_or(i32::MAX)
             .saturating_sub(i32::try_from(left.len()).unwrap_or(i32::MAX));
+        // A line-start token that moved inside these lines stays wrong
+        // however the rest of the file is rewritten: the other rewrites
+        // cover other bytes. Reject it before a search reparses the file.
+        let n = left.len().min(right.len());
+        let moved = (0..n).any(|i| {
+            right[i]
+                .1
+                .is_some_and(|kind| left[i].1 != Some(kind) || left[i].0 != right[i].0)
+        }) || right
+            .get(n..)
+            .is_some_and(|rest| rest.iter().any(|(_, kind)| kind.is_some()));
+        if moved {
+            return LineStartFate::Drop;
+        }
         return LineStartFate::Shift { delta };
     }
     if line_starts_preserved(Format::Latex, orig, &next) {
@@ -353,6 +365,32 @@ pub(crate) fn latex_rewrite_line_start_fate(
     } else {
         LineStartFate::Drop
     }
+}
+
+/// Whether replacing `input[start..end]` still renders on the lines it
+/// touches. A failure here is a failure for the whole file: the other
+/// rewrites cover other bytes, so they cannot put this reading back.
+pub(crate) fn latex_rewrite_renders(
+    input: &str,
+    start: usize,
+    end: usize,
+    repl: &str,
+    format_code: bool,
+    config: &crate::FormatConfig,
+) -> bool {
+    if start > end || end > input.len() || input.get(start..end).is_none() {
+        return false;
+    }
+    let (from, to) = covering_lines(input, start, end);
+    let Some(orig) = input.get(from..to) else {
+        return false;
+    };
+    let mut next = String::with_capacity(orig.len() - (end - start) + repl.len());
+    next.push_str(&input[from..start]);
+    next.push_str(repl);
+    next.push_str(&input[end..to]);
+    crate::note_salvage_bytes(orig.len().saturating_add(next.len()));
+    crate::oracle::matches_ex(Format::Latex, orig, &next, format_code, Some(config))
 }
 
 /// Byte offset of each line whose first token opens a construct.
