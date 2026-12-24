@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
-import { dist, resolve } from "./serve.mjs";
+import { dist, open, resolve } from "./serve.mjs";
+
+const require = createRequire(import.meta.url);
+const reader = require("../../packages/sembr/package.json");
+const archive = `${reader.name.replace(/^@/, "").replaceAll("/", "-")}-${reader.version}.tgz`;
 
 const ORIGIN = "https://snapper.turtletech.us";
 const read = (file) => readFileSync(path.join(dist, file), "utf8");
@@ -102,6 +108,39 @@ test("a page that is missing is not for search engines", () => {
   assert.deepEqual(facts("404.html").robots, ["noindex"]);
   for (const page of pages.filter((page) => /(?:genindex|search)\.html$/.test(page.file))) {
     assert.deepEqual(page.robots, ["noindex"], page.file);
+  }
+});
+
+test("the reader package, the page and the assembled site name one version", async () => {
+  const named = [...read("community/index.html").matchAll(/turtletech-sembr-[\d.]+\.tgz/g)].map((match) => match[0]);
+  assert.ok(named.length >= 1, "the community page does not name the reader archive");
+  assert.deepEqual([...new Set(named)], [archive], named.join(" "));
+  const packed = readdirSync(dist).filter((file) => /^turtletech-sembr-.*\.tgz$/.test(file));
+  assert.deepEqual(packed, [archive]);
+  if (reader.version !== "0.1.0") {
+    assert.match(read("_redirects"), new RegExp(`^/turtletech-sembr-0\\.1\\.0\\.tgz /${archive} 301$`, "m"));
+  }
+  const site = await open();
+  try {
+    const redirected = await new Promise((done, reject) => {
+      http.get(`${site.base}/turtletech-sembr-0.1.0.tgz`, (response) => {
+        response.resume();
+        done({ status: response.statusCode, location: response.headers.location });
+      }).on("error", reject);
+    });
+    assert.equal(redirected.status, 301);
+    assert.equal(redirected.location, `/${archive}`);
+    const file = await new Promise((done, reject) => {
+      http.get(`${site.base}/${archive}`, (response) => {
+        const chunks = [];
+        response.on("data", (chunk) => chunks.push(chunk));
+        response.on("end", () => done({ status: response.statusCode, size: Buffer.concat(chunks).length }));
+      }).on("error", reject);
+    });
+    assert.equal(file.status, 200);
+    assert.ok(file.size > 0);
+  } finally {
+    await site.close();
   }
 });
 

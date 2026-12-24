@@ -25,19 +25,27 @@ find "$dist_dir/docs" -name '.doctrees' -type d -prune -exec rm -rf {} +
 find "$dist_dir/docs" -name '.buildinfo' -type f -delete
 
 # Supply an installable copy even for sites that do not use a registry.
+sembr_manifest="$repo_root/packages/sembr/package.json"
+sembr_archive="$(node -p 'const p=require(process.argv[1]); `${p.name.replace(/^@/,"").replaceAll("/","-")}-${p.version}.tgz`' "$sembr_manifest")"
+sembr_version="$(node -p 'require(process.argv[1]).version' "$sembr_manifest")"
 (
   cd "$repo_root/packages/sembr"
   npm pack --pack-destination "$dist_dir"
 )
-reader_archive="$dist_dir/turtletech-sembr-0.1.0.tgz"
+reader_archive="$dist_dir/$sembr_archive"
 tar -xOf "$reader_archive" package/sembr.js | cmp - "$dist_dir/sembr.js"
+# Pages outside this repository still request the first published archive.
+if [[ "$sembr_version" != "0.1.0" ]]; then
+  printf '/turtletech-sembr-0.1.0.tgz /%s 301\n' "$sembr_archive" >> "$dist_dir/_redirects"
+fi
 
 required_files=(
   index.html
   404.html
   _headers
+  _redirects
   sembr.js
-  turtletech-sembr-0.1.0.tgz
+  "$sembr_archive"
   community/index.html
   community/sites/index.html
   snapper-badge.svg

@@ -4,11 +4,13 @@
   import type { PageProps } from './$types';
   let { data }: PageProps = $props();
   import submission from '../../../../.github/PULL_REQUEST_TEMPLATE/community.md?raw';
+  import reader from '../../../../packages/sembr/package.json';
 
   const url = 'https://snapper.turtletech.us/community/';
   const title = 'Snapper community | Add a reader switch and badge';
   const description = 'Try one sentence per line, explore websites with Snapper reading tools, and add a free footer control or a turtle badge to your own site.';
   const repo = 'https://github.com/TurtleTech-ehf/snapper';
+  const readerArchive = `${reader.name.replace(/^@/, '').replaceAll('/', '-')}-${reader.version}.tgz`;
   const image = 'https://snapper.turtletech.us/snapper-badge.svg';
   const button = `<button type="button" class="sembr-toggle" aria-pressed="false">
   One sentence per line <span class="sembr-state" aria-hidden="true">off</span>
@@ -116,7 +118,7 @@
     <div class="pair">
       <button type="button" onclick={() => copy(button, 'Reader switch')}>Copy reader switch</button>
       <a href="https://www.npmjs.com/package/@turtletech/sembr">Install from npm</a>
-      <a href="https://snapper.turtletech.us/turtletech-sembr-0.1.0.tgz" download>Download .tgz</a>
+      <a href="https://snapper.turtletech.us/{readerArchive}" download>Download .tgz</a>
       <a data-sveltekit-reload href="/docs/howto/web-reader-toggle">Read the setup guide →</a>
     </div>
   </section>

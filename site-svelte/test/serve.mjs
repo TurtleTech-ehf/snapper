@@ -14,6 +14,18 @@ const types = {
 };
 const isFile = (file) => existsSync(file) && statSync(file).isFile();
 
+function redirects() {
+  const file = path.join(dist, "_redirects");
+  if (!isFile(file)) return [];
+  return readFileSync(file, "utf8").split("\n").flatMap((line) => {
+    const text = line.split("#")[0].trim();
+    if (!text) return [];
+    const [from, to, code] = text.split(/\s+/);
+    if (!from || !to) return [];
+    return [{ from, to, code: Number(code) || 302 }];
+  });
+}
+
 /** Wait until the transitions and animations that are running have ended. */
 export async function settled(page, limit = 3000) {
   await page.evaluate(async (limit) => {
@@ -60,8 +72,11 @@ export async function open(browserType = chromium) {
   if (!isFile(path.join(dist, "index.html"))) {
     throw new Error(`${dist} has no site. Run scripts/assemble_site.sh first.`);
   }
+  const rules = redirects();
   const server = http.createServer((request, response) => {
     const { pathname } = new URL(request.url, "http://localhost");
+    const rule = rules.find((item) => item.from === pathname);
+    if (rule) return response.writeHead(rule.code, { location: rule.to }).end();
     const { file, redirect } = resolve(pathname);
     if (redirect) return response.writeHead(308, { location: redirect }).end();
     const shown = file ?? path.join(dist, "404.html");
