@@ -1004,6 +1004,12 @@ mod tests {
             large < small.saturating_mul(3),
             "small {small} large {large}"
         );
+        let walked = walk_only(&json);
+        assert!(
+            walked > 0 && walked < json.len() as u64 * 8,
+            "one walk looked at {walked} bytes of a {} byte document",
+            json.len()
+        );
     }
 
     /// A cached parse does not call pandoc again. The clock used to require
