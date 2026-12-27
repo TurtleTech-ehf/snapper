@@ -40,6 +40,15 @@
       '[data-sembr="on"] .snapper-br>span{display:none;}' +
       'button.sembr-toggle,.sembr-toggle{display:inline;width:auto;min-width:0;margin:0;padding:0 2px;border:0;border-bottom:1px dashed currentColor;border-radius:0;background:transparent;box-shadow:none;font:inherit;font-weight:inherit;line-height:inherit;color:inherit;vertical-align:baseline;appearance:none;cursor:pointer;opacity:1;}' +
       'button.sembr-toggle:hover,.sembr-toggle:hover,[data-sembr="on"] .sembr-toggle{opacity:1;}';
+    if (document.querySelector(".localtoc") &&
+        document.querySelector(".sy-foot .sembr-toggle, .manual-services .sembr-toggle")) {
+      s.textContent +=
+        '@media screen{' +
+        '.sy-main button.back-to-top{position:sticky;display:flex;visibility:hidden;' +
+        'left:auto;transform:none;width:fit-content;margin:.75rem auto}' +
+        '.sy-main button.back-to-top[data-visible=true]{visibility:visible}' +
+        '}';
+    }
     document.head.appendChild(s);
   }
 
