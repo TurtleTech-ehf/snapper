@@ -208,3 +208,70 @@ test("scripts that go through the text of a page lose no sentence", async t => {
   await page.evaluate(() => { window.kept.data = "New. Text."; });
   assert.equal(await p.innerText(), "New.\nText.");
 });
+
+async function articlePage(t, footer, width) {
+  const page = await browser.newPage({ viewport: { width, height: 840 } });
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html>
+    <style>
+      body { margin: 0 }
+      article { height: 2300px }
+      .back-to-top { display: none; position: fixed; bottom: 68px; left: 50%;
+        height: 32px; transform: translateX(-50%); z-index: 2 }
+      .back-to-top[data-visible=true] { display: flex }
+      footer { height: 116px; display: flex; justify-content: center }
+      footer > * { width: 140px; height: 44px; display: grid; place-items: center }
+    </style>
+    <aside class="localtoc">On this page</aside>
+    <main class="sy-main">
+      <article id="title"><p>First. Second.</p></article>
+      <button class="back-to-top" onclick="scrollTo(0, 0)">Back to top</button>
+    </main>
+    <footer class="${footer}">
+      ${width > 1000 ? '<a href="#adoption">Usage</a><a href="#citation">Cite</a>' : ''}
+      <button class="sembr-toggle">Reading</button>
+    </footer>`);
+  await page.addScriptTag({ content: reader });
+  await page.evaluate(() => {
+    scrollTo(0, document.documentElement.scrollHeight);
+    scrollBy(0, -16);
+    document.querySelector(".back-to-top").dataset.visible = "true";
+  });
+  return page;
+}
+
+for (const footer of ["sy-foot", "manual-services"]) {
+  test(`readers can use ${footer} and return to the article title`, async t => {
+    for (const width of [390, 768, 1280]) {
+      const page = await articlePage(t, footer, width);
+      const back = page.getByRole("button", { name: "Back to top" });
+      const button = page.locator("footer .sembr-toggle");
+      const rect = await back.boundingBox();
+      assert.ok(rect && rect.y >= 0 && rect.height > 0);
+      for (const link of await page.locator("footer > *").all()) {
+        const box = await link.boundingBox();
+        assert.ok(box && rect.y + rect.height <= box.y, `covered footer at ${width}px`);
+        await link.click({ trial: true, timeout: 1500 });
+      }
+      if (width > 1000) {
+        await page.getByRole("link", { name: "Cite" }).click();
+        assert.equal(await page.evaluate(() => location.hash), "#citation");
+      }
+      await button.click();
+      assert.equal(await button.getAttribute("aria-pressed"), "false");
+      assert.equal(await page.locator("p").innerText(), "First. Second.");
+      await button.press("Enter");
+      assert.equal(await button.getAttribute("aria-pressed"), "true");
+      await back.click();
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      await back.evaluate(el => { el.dataset.visible = "false"; });
+      assert.equal(await page.locator(".back-to-top").isVisible(), false);
+    }
+  });
+}
+
+test("a custom footer keeps its own return button placement", async t => {
+  const page = await articlePage(t, "custom", 768);
+  const back = page.locator(".back-to-top");
+  assert.equal((await back.boundingBox()).y, 840 - 68 - 32);
+});
