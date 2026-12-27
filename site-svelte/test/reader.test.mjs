@@ -225,7 +225,7 @@ async function articlePage(t, footer, width) {
     <aside class="localtoc">On this page</aside>
     <main class="sy-main">
       <article id="title"><p>First. Second.</p></article>
-      <button class="back-to-top" onclick="scrollTo(0, 0)">Back to top</button>
+      <button class="back-to-top" onclick="window.scrollTo(0, 0)">Back to top</button>
     </main>
     <footer class="${footer}">
       ${width > 1000 ? '<a href="#adoption">Usage</a><a href="#citation">Cite</a>' : ''}
