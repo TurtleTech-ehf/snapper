@@ -8,6 +8,9 @@ On a Shibuya page with a table of contents, scroll to the footer and then back u
 Back to top stays in the article column.
 You can click the reading switch and the citation links without jumping to the title.
 
+If the server is busy (HTTP 503) on the first run of `--neural`, Snapper can try twice more.
+All attempts share the two-minute limit.
+
 - - -
 ## v0.14.2 - 2026-12-24
 

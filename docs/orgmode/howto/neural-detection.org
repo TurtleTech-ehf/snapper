@@ -51,6 +51,11 @@ Available languages: =en=, =de=, =fr=, =no=, =sv=, =zh=, =tr=, =ru=, =uk=.
 
 Each model downloads on first use (~4MB each) and caches to =~/.cache/nnsplit/<lang>/=.
 
+If the server replies with HTTP 503, Snapper can make two more attempts.
+The two-minute limit covers all three requests.
+It checks the file against its published SHA-256 digest before saving it.
+For offline use, pass a local file with =--neural --model-path FILE=.
+
 * Custom models
 :PROPERTIES:
 :CUSTOM_ID: custom-models

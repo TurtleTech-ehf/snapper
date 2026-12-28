@@ -408,20 +408,54 @@ mod published {
         Ok(bytes)
     }
 
-    fn download(source: &Source) -> Result<Vec<u8>, String> {
-        let response = minreq::get(&source.url)
-            .with_timeout(source.timeout)
-            // The files are where the address says. A redirect could also lead
-            // from https to http.
-            .with_follow_redirects(false)
-            .send_lazy()
-            .map_err(|e| e.to_string())?;
-        if response.status_code != 200 {
-            return Err(format!(
+    fn fetch_with_busy_retries(source: &Source) -> Result<minreq::ResponseLazy, String> {
+        use std::time::{Duration, Instant};
+
+        let start = Instant::now();
+        let budget = Duration::from_secs(source.timeout);
+        let mut seconds = source.timeout;
+        let mut pauses = [1, 3].into_iter();
+        loop {
+            let response = minreq::get(&source.url)
+                .with_timeout(seconds)
+                .with_follow_redirects(false)
+                .send_lazy()
+                .map_err(|e| e.to_string())?;
+            if response.status_code == 200 {
+                return Ok(response);
+            }
+            let message = format!(
                 "the server answered {} {}",
                 response.status_code, response.reason_phrase
-            ));
+            );
+            let Some(delay) = pauses.next().filter(|_| response.status_code == 503) else {
+                return Err(message);
+            };
+            let retry_after = response
+                .headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("Retry-After"));
+            let wait = match retry_after {
+                None => delay,
+                Some((_, value)) => match value.trim().parse::<u64>() {
+                    Ok(seconds) if value.trim().bytes().all(|b| b.is_ascii_digit()) => seconds,
+                    _ => return Err(message),
+                },
+            };
+            drop(response);
+            if wait >= budget.saturating_sub(start.elapsed()).as_secs() {
+                return Err(message);
+            }
+            std::thread::sleep(Duration::from_secs(wait));
+            seconds = budget.saturating_sub(start.elapsed()).as_secs();
+            if seconds == 0 {
+                return Err(message);
+            }
         }
+    }
+
+    fn download(source: &Source) -> Result<Vec<u8>, String> {
+        let response = fetch_with_busy_retries(source)?;
         let mut bytes = Vec::new();
         response
             .take(MAX_BYTES + 1)
@@ -987,6 +1021,91 @@ mod tests {
             published::load(&source, Some(path.as_path())).unwrap(),
             body
         );
+    }
+
+    fn download_sequence(
+        replies: &[Vec<u8>],
+        expected: &[u8],
+        cached: &std::path::Path,
+    ) -> Result<Vec<u8>, String> {
+        use std::io::{BufRead, BufReader, ErrorKind, Write};
+        use std::time::Duration;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let digest = published::sha256(expected);
+        let source = published::Source {
+            url: format!("http://{}/en/model.onnx", listener.local_addr().unwrap()),
+            sha256: &digest,
+            timeout: 10,
+        };
+        std::thread::scope(|scope| {
+            let client = scope.spawn(|| published::load(&source, Some(cached)));
+            let mut requests = 0;
+            while !client.is_finished() {
+                let mut stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(e) => panic!("{e}"),
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = BufReader::new(&stream).lines();
+                assert_eq!(
+                    request.next().unwrap().unwrap(),
+                    "GET /en/model.onnx HTTP/1.1"
+                );
+                assert!(request.any(|line| line.unwrap().is_empty()));
+                stream.write_all(&replies[requests]).unwrap();
+                requests += 1;
+            }
+            let result = client.join().unwrap();
+            assert_eq!(requests, replies.len(), "{result:?}");
+            result
+        })
+    }
+
+    #[test]
+    fn a_busy_host_can_supply_the_file_on_a_later_request() {
+        let body = b"verified bytes";
+        let busy = b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n".to_vec();
+        let ok = ok_response(body.len() as u64, body);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("en/model.onnx");
+        let bytes = download_sequence(&[busy.clone(), ok], body, &path).unwrap();
+        assert_eq!(bytes, body);
+        assert_eq!(std::fs::read(&path).unwrap(), body);
+
+        let wrong = dir.path().join("other/model.onnx");
+        let error = download_sequence(&[busy, ok_response(5, b"other")], body, &wrong).unwrap_err();
+        assert!(error.contains("SHA-256"), "{error}");
+        assert_eq!(files_below(dir.path()), [path]);
+    }
+
+    #[test]
+    fn retries_stop_at_the_attempt_and_time_limits() {
+        let busy = |delay: &str| {
+            format!("HTTP/1.1 503 Busy\r\nretry-after: {delay}\r\nContent-Length: 0\r\n\r\n")
+                .into_bytes()
+        };
+        for replies in [
+            vec![busy("0"); 3],
+            vec![busy("10")],
+            vec![busy("invalid")],
+            vec![busy("+0")],
+            vec![busy("Sun, 06 Nov 1994 08:49:37 GMT")],
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("en/model.onnx");
+            let error = download_sequence(&replies, b"data", &path).unwrap_err();
+            assert!(error.contains("503 Busy"), "{error}");
+            assert!(files_below(dir.path()).is_empty());
+        }
     }
 
     #[test]
