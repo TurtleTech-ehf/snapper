@@ -170,10 +170,10 @@ For Shibuya or other themes with head/footer partials:
 - Add =<script defer src="https://snapper.turtletech.us/sembr.js"></script>= to =_templates/partials/extra-head.html= (or copy =sembr.js= into =_static/sembr.js= and use ={{ pathto('_static/sembr.js', 1) }}=).
 - Add the =.sembr-toggle= button inside =_templates/partials/site-foot.html=.
 
-On a Shibuya page with a table of contents, scroll to the footer and
-then up one line. *Back to top* stays in the article column so you can
-use the switch and open the links below it. Try the switch with a click
-and with the space bar. Then use *Back to top* to return to the title.
+On a Shibuya page with a table of contents, scroll to the footer and then up one line.
+*Back to top* stays in the article column, clear of the switch and links.
+Click the switch, then press the space bar to switch back.
+Use *Back to top* to return to the title.
 
 Alternatively, register the script in =conf.py=:
 
