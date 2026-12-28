@@ -2,6 +2,13 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.14.3 - 2026-12-28
+
+On a Shibuya page with a table of contents, scroll to the footer and then back up one line.
+Back to top stays in the article column.
+You can click the reading switch and the citation links without jumping to the title.
+
+- - -
 ## v0.14.2 - 2026-12-24
 
 A large LaTeX chapter finishes in about a second, and a display that closes before the end of its line ends there. 907 real files were formatted with this version and with v0.14.1. None of the 889 that both programs finished come out differently. Ten chapters of the HoTT book that did not finish in 60 seconds finish in 1 to 3 seconds, and none of their text is lost.
