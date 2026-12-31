@@ -542,11 +542,159 @@ source.addEventListener("keydown", (event) => {
 initTheme();
 updateStats("", "");
 
+const FORMAT_IDS = {
+  org: 0,
+  latex: 1,
+  markdown: 2,
+  rst: 3,
+  plaintext: 4,
+  typst: 5,
+  asciidoc: 6,
+};
+
+function registerWebMcp() {
+  const mc = typeof navigator !== "undefined" ? navigator.modelContext : null;
+  if (!mc || typeof mc.registerTool !== "function") return;
+  if (window.__snapperWebAppMcpRegistered) return;
+  window.__snapperWebAppMcpRegistered = true;
+
+  const tools = [
+    {
+      name: "reflow_semantic_linebreaks",
+      description: "Format prose with semantic line breaks entirely in browser WebAssembly without uploading text.",
+      annotations: { readOnlyHint: true },
+      inputSchema: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "Prose document to format" },
+          format: {
+            type: "string",
+            enum: Object.keys(FORMAT_IDS),
+            description: "Markup format (default: markdown)",
+          },
+          lang: {
+            type: "string",
+            enum: ["en", "de", "fr", "is", "pl"],
+            description: "Sentence language (default: en)",
+          },
+          max_width: { type: "integer", minimum: 0, description: "Optional line width limit (0 = unlimited)" },
+          clause_breaks: { type: "boolean", description: "Break long clauses inside sentences" },
+          lowercase_starts: { type: "boolean", description: "Allow sentences starting with lowercase letters" },
+          abbreviations: {
+            type: "array",
+            items: { type: "string" },
+            description: "Additional abbreviations that should not end sentences",
+          },
+          range: { type: "string", description: "Optional 1-indexed line range like 1:20" },
+          apply_to_editor: { type: "boolean", description: "Also place the input and formatted output into the page editor" },
+        },
+        required: ["text"],
+        additionalProperties: false,
+      },
+      execute: async (input) => {
+        if (!ready) throw new Error("Snapper WebAssembly formatter is still loading.");
+        const text = typeof input?.text === "string" ? input.text : "";
+        const formatKey =
+          typeof input?.format === "string" && Object.prototype.hasOwnProperty.call(FORMAT_IDS, input.format)
+            ? input.format
+            : "markdown";
+        const lang =
+          typeof input?.lang === "string" && ["en", "de", "fr", "is", "pl"].includes(input.lang)
+            ? input.lang
+            : "en";
+        const config = new plain.WasmConfig();
+        try {
+          config.set_format(FORMAT_IDS[formatKey]);
+          const width = Number(input?.max_width ?? 0);
+          config.set_max_width(Number.isFinite(width) && width > 0 ? Math.floor(width) : 0);
+          config.set_lang(lang);
+          config.set_clause_breaks(Boolean(input?.clause_breaks));
+          config.set_lowercase_starts(Boolean(input?.lowercase_starts));
+          if (Array.isArray(input?.abbreviations)) {
+            for (const item of input.abbreviations) {
+              const trimmed = String(item).trim();
+              if (trimmed) config.add_abbreviation(trimmed);
+            }
+          }
+          const range = typeof input?.range === "string" ? parseRange(input.range) : null;
+          const formatted = range
+            ? plain.formatRange(text, config, range.start, range.end)
+            : plain.formatText(text, config);
+          if (input?.apply_to_editor) {
+            formatSelect.value = String(FORMAT_IDS[formatKey]);
+            document.querySelector("#lang").value = lang;
+            source.value = text;
+            output.value = formatted;
+            updateStats(text, formatted);
+          }
+          return {
+            formatted,
+            lineCount: lineCount(formatted),
+            format: formatKey,
+            lang,
+            version: plain.version(),
+            localOnly: true,
+          };
+        } finally {
+          config.free();
+        }
+      },
+    },
+    {
+      name: "list_snapper_formats",
+      description: "Return supported formats, languages, sample names, and the loaded Snapper WebAssembly version.",
+      annotations: { readOnlyHint: true },
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      execute: async () => ({
+        formats: Object.keys(FORMAT_IDS),
+        languages: ["en", "de", "fr", "is", "pl"],
+        neuralLanguages: [...NEURAL_LANGS],
+        samples: Object.keys(SAMPLES),
+        version: ready ? plain.version() : "loading",
+        localOnly: true,
+      }),
+    },
+    {
+      name: "load_snapper_sample",
+      description: "Load one of the built-in prose samples into the Snapper Web editor and format it locally.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          sample: { type: "string", enum: Object.keys(SAMPLES) },
+        },
+        required: ["sample"],
+        additionalProperties: false,
+      },
+      execute: async (input) => {
+        const key = typeof input?.sample === "string" ? input.sample : "";
+        const sample = SAMPLES[key];
+        if (!sample) throw new Error(`Unknown sample: ${key}`);
+        formatSelect.value = sample.format;
+        source.value = sample.text;
+        formatNow(`Loaded ${key} sample.`);
+        return {
+          sample: key,
+          format: key,
+          input: sample.text,
+          formatted: output.value,
+        };
+      },
+    },
+  ];
+
+  for (const tool of tools) {
+    try {
+      mc.registerTool(tool);
+    } catch {}
+  }
+}
+
 const loading = init()
   .then(() => {
     ready = true;
     neuralBox.disabled = false;
     syncFormatButton();
+    registerWebMcp();
     status.textContent = `Ready. Snapper ${plain.version()}. Text stays in this browser.`;
     if (source.value) formatNow();
     if ("serviceWorker" in navigator) {

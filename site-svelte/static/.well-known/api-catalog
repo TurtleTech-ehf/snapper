@@ -1,0 +1,48 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://snapper.turtletech.us/",
+      "service-doc": [
+        {
+          "href": "https://snapper.turtletech.us/docs/",
+          "type": "text/html",
+          "title": "Snapper Documentation"
+        },
+        {
+          "href": "https://snapper.turtletech.us/llms.txt",
+          "type": "text/markdown",
+          "title": "Snapper Markdown Guide"
+        },
+        {
+          "href": "https://snapper.turtletech.us/docs/llms.txt",
+          "type": "text/markdown",
+          "title": "Snapper Documentation Markdown Guide"
+        }
+      ],
+      "describedby": [
+        {
+          "href": "https://snapper.turtletech.us/.well-known/agent-skills/index.json",
+          "type": "application/json",
+          "title": "Snapper Agent Skills Discovery Index"
+        },
+        {
+          "href": "https://snapper.turtletech.us/.well-known/agent-skills/snapper/SKILL.md",
+          "type": "text/markdown",
+          "title": "Snapper Agent Skill"
+        }
+      ],
+      "related": [
+        {
+          "href": "https://app.snapper.turtletech.us/",
+          "type": "text/html",
+          "title": "Snapper WebAssembly Formatter"
+        },
+        {
+          "href": "https://snapper.turtletech.us/sembr.js",
+          "type": "application/javascript",
+          "title": "Snapper Drop-In Web Reader Toggle"
+        }
+      ]
+    }
+  ]
+}
