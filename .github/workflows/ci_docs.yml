@@ -51,13 +51,24 @@ jobs:
         if: steps.ui.outputs.available == 'true'
         with:
           repository: TurtleTech-ehf/ttech-ui
+          ref: ac37a77fbcf6faa1fe2f7cab25972d362c22662f # v0.17.1
           token: ${{ secrets.TTECH_UI_TOKEN }}
           path: ttech-ui
+          persist-credentials: false
+
+      - name: Compare ttech-ui with the lock file
+        if: steps.ui.outputs.available == 'true'
+        run: |
+          test "$(jq -er .version ttech-ui/package.json)" = \
+            "$(jq -er '.packages["../../ttech-ui"].version' site-svelte/package-lock.json)"
 
       - uses: prefix-dev/setup-pixi@a0af7a228712d6121d37aba47adf55c1332c9c2e # v0.9.4
         with:
           cache: true
           environments: docs
+
+      - name: Check pinned UI contract
+        run: pixi run -e docs node --test site-svelte/test/ui-pin.test.mjs
 
       - name: Check published documentation URLs
         run: pixi run -e docs python scripts/check_published_doc_urls.py
