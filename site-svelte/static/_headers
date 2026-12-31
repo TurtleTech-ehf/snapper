@@ -43,7 +43,7 @@
   Access-Control-Allow-Origin: *
   Cache-Control: public, max-age=3600, must-revalidate
 
-/.well-known/agent-skills/*
+/.well-known/agent-skills/snapper/SKILL.md
   Content-Type: text/markdown; charset=utf-8
   Access-Control-Allow-Origin: *
   Cache-Control: public, max-age=3600, must-revalidate

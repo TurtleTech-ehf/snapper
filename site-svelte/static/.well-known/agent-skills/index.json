@@ -7,13 +7,6 @@
       "description": "Format prose with semantic line breaks using the Snapper command-line tool, WebAssembly formatter, or web reader toggle.",
       "url": "https://snapper.turtletech.us/.well-known/agent-skills/snapper/SKILL.md",
       "digest": "sha256:817688bb0885a28c9d0e642b5535ea6b148b321069b084aaaa42d402f497cc28"
-    },
-    {
-      "name": "snapper-guide",
-      "type": "guide",
-      "description": "Concise Markdown guide to Snapper semantic line break formatting, documentation, and integrations.",
-      "url": "https://snapper.turtletech.us/llms.txt",
-      "digest": "sha256:e2fd4874cff9f093593560916ceda67ad5d3ac5a7bd355d5c81748bfb45f217d"
     }
   ]
 }
