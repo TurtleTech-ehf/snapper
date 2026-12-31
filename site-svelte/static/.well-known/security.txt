@@ -1,0 +1,5 @@
+Contact: mailto:security@turtletech.us
+Expires: 2028-01-01T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://snapper.turtletech.us/.well-known/security.txt
+Policy: https://github.com/TurtleTech-ehf/snapper/blob/main/SECURITY.md
