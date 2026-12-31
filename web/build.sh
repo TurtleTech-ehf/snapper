@@ -106,13 +106,6 @@ index = {
             "url": "https://app.snapper.turtletech.us/.well-known/agent-skills/snapper-web/SKILL.md",
             "digest": sha(".well-known/agent-skills/snapper-web/SKILL.md"),
         },
-        {
-            "name": "snapper-web-guide",
-            "type": "guide",
-            "description": "Concise Markdown guide to the Snapper WebAssembly formatter.",
-            "url": "https://app.snapper.turtletech.us/llms.txt",
-            "digest": sha("llms.txt"),
-        },
     ],
 }
 (dist / ".well-known/agent-skills/index.json").write_text(
@@ -218,7 +211,7 @@ done
   echo "  Access-Control-Allow-Origin: *"
   echo "  Cache-Control: public, max-age=3600, must-revalidate"
   echo ""
-  echo "/.well-known/agent-skills/*"
+  echo "/.well-known/agent-skills/snapper-web/SKILL.md"
   echo "  Content-Type: text/markdown; charset=utf-8"
   echo "  Access-Control-Allow-Origin: *"
   echo "  Cache-Control: public, max-age=3600, must-revalidate"
