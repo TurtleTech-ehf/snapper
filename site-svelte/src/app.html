@@ -3,7 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="light dark">
 <meta name="author" content="TurtleTech ehf">
+<meta name="agent:skills" content="/.well-known/agent-skills/index.json">
+<link rel="api-catalog" href="/.well-known/api-catalog">
+<link rel="alternate" type="text/markdown" href="/llms.txt" title="Snapper Markdown Guide">
 <script>
   // Before the first paint. The switches in the header store the choice.
   const root = document.documentElement;
@@ -34,6 +38,7 @@
 <link rel="icon" href="%sveltekit.assets%/favicon.ico" type="image/x-icon">
 <link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png">
 <script defer src="https://antics-api.turtletech.us/antics.js" data-errors="true"></script>
+<script defer src="%sveltekit.assets%/js/webmcp.js"></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",

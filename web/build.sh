@@ -88,6 +88,75 @@ cat > "$dist/llms.txt" <<'EOF'
 - Source repository: https://github.com/TurtleTech-ehf/snapper
 EOF
 
+mkdir -p "$dist/.well-known/agent-skills/snapper-web"
+cp "$web/src/SKILL.md" "$dist/.well-known/agent-skills/snapper-web/SKILL.md"
+
+python3 - "$dist" <<'PY'
+import hashlib, json, pathlib, sys
+dist = pathlib.Path(sys.argv[1])
+def sha(rel):
+    return "sha256:" + hashlib.sha256((dist / rel).read_bytes()).hexdigest()
+index = {
+    "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+    "skills": [
+        {
+            "name": "snapper-web",
+            "type": "skill-md",
+            "description": "Format prose with semantic line breaks directly inside the browser using Snapper WebAssembly and browser model context tools.",
+            "url": "https://app.snapper.turtletech.us/.well-known/agent-skills/snapper-web/SKILL.md",
+            "digest": sha(".well-known/agent-skills/snapper-web/SKILL.md"),
+        },
+        {
+            "name": "snapper-web-guide",
+            "type": "guide",
+            "description": "Concise Markdown guide to the Snapper WebAssembly formatter.",
+            "url": "https://app.snapper.turtletech.us/llms.txt",
+            "digest": sha("llms.txt"),
+        },
+    ],
+}
+(dist / ".well-known/agent-skills/index.json").write_text(
+    json.dumps(index, indent=2) + "\n", encoding="utf-8"
+)
+catalog = {
+    "linkset": [
+        {
+            "anchor": "https://app.snapper.turtletech.us/",
+            "service-doc": [
+                {
+                    "href": "https://app.snapper.turtletech.us/llms.txt",
+                    "type": "text/markdown",
+                    "title": "Snapper Web Markdown Guide",
+                },
+                {
+                    "href": "https://snapper.turtletech.us/docs/",
+                    "type": "text/html",
+                    "title": "Snapper Documentation",
+                },
+            ],
+            "describedby": [
+                {
+                    "href": "https://app.snapper.turtletech.us/.well-known/agent-skills/index.json",
+                    "type": "application/json",
+                    "title": "Snapper Web Agent Skills Index",
+                }
+            ],
+        }
+    ]
+}
+(dist / ".well-known/api-catalog").write_text(
+    json.dumps(catalog, indent=2) + "\n", encoding="utf-8"
+)
+PY
+
+cat > "$dist/.well-known/security.txt" <<'EOF'
+Contact: mailto:security@turtletech.us
+Expires: 2028-01-01T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://app.snapper.turtletech.us/.well-known/security.txt
+Policy: https://github.com/TurtleTech-ehf/snapper/blob/main/SECURITY.md
+EOF
+
 mkdir -p "$dist/models"
 while IFS= read -r line || [[ -n "$line" ]]; do
   case "$line" in
@@ -135,6 +204,33 @@ done
   echo "  Cross-Origin-Resource-Policy: same-origin"
   echo "  Cross-Origin-Opener-Policy: same-origin"
   echo "  Permissions-Policy: interest-cohort=(), browsing-topics=()"
+  echo "  No-Vary-Search: params"
+  echo "  Content-Signal: ai-train=yes, search=yes, ai-input=yes"
+  echo '  Link: </llms.txt>; rel="alternate"; type="text/markdown", </.well-known/agent-skills/index.json>; rel="describedby"; type="application/json", </.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json"'
+  echo ""
+  echo "/llms.txt"
+  echo "  Content-Type: text/markdown; charset=utf-8"
+  echo "  Access-Control-Allow-Origin: *"
+  echo "  Cache-Control: public, max-age=3600, must-revalidate"
+  echo ""
+  echo "/.well-known/agent-skills/index.json"
+  echo "  Content-Type: application/json; charset=utf-8"
+  echo "  Access-Control-Allow-Origin: *"
+  echo "  Cache-Control: public, max-age=3600, must-revalidate"
+  echo ""
+  echo "/.well-known/agent-skills/*"
+  echo "  Content-Type: text/markdown; charset=utf-8"
+  echo "  Access-Control-Allow-Origin: *"
+  echo "  Cache-Control: public, max-age=3600, must-revalidate"
+  echo ""
+  echo "/.well-known/api-catalog"
+  echo "  Content-Type: application/linkset+json; charset=utf-8"
+  echo "  Access-Control-Allow-Origin: *"
+  echo "  Cache-Control: public, max-age=3600, must-revalidate"
+  echo ""
+  echo "/.well-known/security.txt"
+  echo "  Content-Type: text/plain; charset=utf-8"
+  echo "  Cache-Control: public, max-age=3600, must-revalidate"
   echo ""
   echo "/"
   echo "  Cache-Control: public, max-age=300, must-revalidate"
