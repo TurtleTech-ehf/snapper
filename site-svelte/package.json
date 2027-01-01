@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build",
+    "build": "vite build && node scripts/header-policy.mjs",
     "preview": "vite preview",
     "test:reader": "node --test test/reader.test.mjs",
     "test:hero": "node --test test/hero-docs-href.test.mjs",

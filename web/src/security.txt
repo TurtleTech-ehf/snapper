@@ -1,0 +1,17 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Contact: mailto:security@turtletech.us
+Expires: 2028-01-01T00:00:00.000Z
+Encryption: openpgp4fpr:74b1f67d8e43a94a755407689ccce36402cb49a6
+Preferred-Languages: en
+Canonical: https://app.snapper.turtletech.us/.well-known/security.txt
+Policy: https://github.com/TurtleTech-ehf/snapper/blob/main/SECURITY.md
+
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQTLWnIjE7Jxfx+YNxaG0nKo6W94UwUCazdNqQAKCRCG0nKo6W94
+U/52AP40WXofKBi9hEE3A1ESdObQxltyzPPp9+NRe48XHtnTZQEAgSxxjuwxnG40
+ElVCL4VIY02YoDczLSkv2V7Se8166QI=
+=q77c
+-----END PGP SIGNATURE-----

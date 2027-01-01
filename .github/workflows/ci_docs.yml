@@ -51,7 +51,7 @@ jobs:
         if: steps.ui.outputs.available == 'true'
         with:
           repository: TurtleTech-ehf/ttech-ui
-          ref: ac37a77fbcf6faa1fe2f7cab25972d362c22662f # v0.17.1
+          ref: e9274bf312d5f5025af8e0678a33ea1bd8113c3c # v0.18.1
           token: ${{ secrets.TTECH_UI_TOKEN }}
           path: ttech-ui
           persist-credentials: false

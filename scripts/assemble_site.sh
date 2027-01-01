@@ -56,10 +56,12 @@ required_files=(
   robots.txt
   sitemap.xml
   llms.txt
+  llms-full.txt
   .well-known/agent-skills/index.json
   .well-known/agent-skills/snapper/SKILL.md
   .well-known/api-catalog
   .well-known/security.txt
+  js/theme-init.js
   js/webmcp.js
   og-card.png
   snapper_logo.png

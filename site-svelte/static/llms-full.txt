@@ -1,0 +1,73 @@
+# snapper: semantic line breaks for academic writing (Full Reference)
+
+> Open-source Rust formatter for semantic line breaks across Org-mode, LaTeX, Markdown, reStructuredText, Typst, AsciiDoc, and plaintext. Produces clean git diffs for collaborative writing and research prose.
+
+- Operator: TurtleTech ehf. (Reykjavik, Iceland, https://turtletech.us/)
+- Website: https://snapper.turtletech.us/
+- In-browser WebAssembly formatter: https://app.snapper.turtletech.us/
+- Drop-in web reader toggle script: https://snapper.turtletech.us/sembr.js
+- Source repository: https://github.com/TurtleTech-ehf/snapper
+- License: MIT
+
+## Installation
+
+- Cargo (crates.io): `cargo install snapper-fmt`
+- Shell installer: `curl -LsSf https://github.com/TurtleTech-ehf/snapper/releases/latest/download/snapper-fmt-installer.sh | sh`
+- VS Code extension: https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper
+- Android app: https://play.google.com/store/apps/details?id=us.turtletech.snapper
+- Neovim plugin: https://github.com/TurtleTech-ehf/snapper/tree/main/editors/nvim
+- Vim plugin: https://github.com/TurtleTech-ehf/snapper/tree/main/editors/vim
+- Obsidian plugin: https://github.com/TurtleTech-ehf/snapper/tree/main/editors/obsidian
+- Word add-in: https://github.com/TurtleTech-ehf/snapper/tree/main/editors/word
+
+## Supported Formats and Languages
+
+- Formats: Org-mode (`.org`), LaTeX (`.tex`, `.latex`, `.ltx`), Markdown (`.md`, `.markdown`, `.mkd`, `.mdx`), reStructuredText (`.rst`, `.rest`), Typst (`.typ`, `.typst`), AsciiDoc (`.adoc`, `.asciidoc`), and plaintext (`.txt`, `.text`).
+- Sentence-boundary languages: English (`en`), German (`de`), French (`fr`), Icelandic (`is`), Polish (`pl`).
+- Optional neural sentence-boundary models (offline in-browser or native): `en`, `de`, `fr`.
+
+## Core CLI Usage
+
+```sh
+# Format a file in place
+snapper format paper.tex
+
+# Check formatting in CI without modifying files
+snapper --check --format org readme_src.org
+
+# Read from stdin and write formatted Markdown to stdout
+snapper --format markdown < draft.md
+
+# Enforce optional maximum line width and clause breaks
+snapper --max-width 88 --clause-breaks paper.md
+```
+
+## Web Reader Toggle (`sembr.js`)
+
+Sites publishing long-form prose can embed the drop-in reader toggle so visitors can switch between standard flowing paragraphs and semantic line breaks directly in the browser:
+
+```html
+<script defer src="https://snapper.turtletech.us/sembr.js"></script>
+```
+
+For WebAssembly sentence splitting, add `data-sembr-engine="wasm"`. Full recipes for Hugo, Jekyll, Sphinx, and SvelteKit live at https://snapper.turtletech.us/docs/howto/web-reader-toggle.
+
+## Machine Discovery Endpoints
+
+- Concise Markdown index: https://snapper.turtletech.us/llms.txt
+- Full Markdown reference: https://snapper.turtletech.us/llms-full.txt
+- Documentation Markdown index: https://snapper.turtletech.us/docs/llms.txt
+- Agent Skills 0.2.0 manifest: https://snapper.turtletech.us/.well-known/agent-skills/index.json
+- API Catalog (RFC 9727): https://snapper.turtletech.us/.well-known/api-catalog
+- Security policy (RFC 9116, OpenPGP clearsigned): https://snapper.turtletech.us/.well-known/security.txt
+- Sitemap: https://snapper.turtletech.us/sitemap.xml
+
+## Key Pages
+
+- [Home](https://snapper.turtletech.us/): Overview, install commands, editor integrations, and interactive before/after examples.
+- [Community](https://snapper.turtletech.us/community/): Sites with a reader switch, setup snippet, badge, and directory submission guide.
+- [Site Directory](https://snapper.turtletech.us/community/sites/): Curated list of websites using the Snapper semantic line break reader toggle.
+- [Documentation (EN)](https://snapper.turtletech.us/docs/): CLI, `.snapperrc.toml` configuration, editor and Android integrations, LSP, MCP, `sembr.js`, and format rules.
+- [Documentation (IS)](https://snapper.turtletech.us/docs/is/): Icelandic documentation.
+- [Documentation (PL)](https://snapper.turtletech.us/docs/pl/): Polish documentation.
+- [Snapper Web](https://app.snapper.turtletech.us/): Client-side WebAssembly semantic line break formatter; all text stays in the browser.

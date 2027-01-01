@@ -3,6 +3,16 @@ import adapter from '@sveltejs/adapter-static';
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
   kit: {
+    csp: {
+      mode: 'hash',
+      directives: {
+        'script-src': [
+          'self',
+          'https://antics-api.turtletech.us',
+          'https://static.cloudflareinsights.com',
+        ],
+      },
+    },
     adapter: adapter({
       pages: 'build',
       assets: 'build',

@@ -6,12 +6,7 @@
 <title>Page not found | snapper</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
-<script>
-  try {
-    const theme = localStorage.getItem("snapper-theme");
-    if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
-  } catch {}
-</script>
+<script src="/js/theme-init.js" integrity="sha384-6dwIu2Zv+1SzKgNFGuPVuZjn+YYYJtSS6zS5dT6WpFD4H3BvU5lNNKZWtCegqGvk" crossorigin="anonymous"></script>
 <style>
 :root { color-scheme:light; --bg:#fdfcf9; --text:#1a2e1f; --heading:#2d5a3d; --link:#004d40; }
 [data-theme=dark] { color-scheme:dark; --bg:#0d1a12; --text:#e0e8e2; --heading:#a5d6a7; --link:#26a69a; }
