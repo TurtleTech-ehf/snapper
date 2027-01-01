@@ -273,7 +273,7 @@ That guide covers desktop and editor MCP client configs.
 ## Pre-commit hook
 
     - repo: https://github.com/TurtleTech-ehf/snapper
-      rev: v0.14.4
+      rev: v0.15.0
       hooks:
         - id: snapper
 

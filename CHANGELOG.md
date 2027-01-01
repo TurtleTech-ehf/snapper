@@ -2,6 +2,18 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.15.0 - 2026-12-31
+
+Both `snapper.turtletech.us` and `app.snapper.turtletech.us` publish Agent Skills v0.2.0 metadata at `/.well-known/agent-skills/index.json` with SHA-256 digests for each `SKILL.md`.
+Both sites also publish `/.well-known/api-catalog` and `/.well-known/security.txt`.
+
+On both sites, requests with `Accept: text/markdown` return `/llms.txt` or `/docs/llms.txt` with `Vary: Accept` and `x-markdown-tokens`, and unknown paths under `/.well-known/` return HTTP 404 instead of an HTML page.
+Scoped `_routes.json` rules keep static files off the Cloudflare Pages Function, while public files (`sembr.js`, SVG badges, and `.well-known` documents) override `Cross-Origin-Resource-Policy` to `cross-origin`.
+When a browser exposes `navigator.modelContext`, the landing site registers three read-only metadata tools and the browser app registers local WebAssembly tools (`reflow_semantic_linebreaks`, `list_snapper_formats`, and `load_snapper_sample`) with no server upload.
+
+Git now tracks `site-svelte/package-lock.json` against the pinned `ttech-ui` commit (`0.17.1`), so the site build checks the lockfile cleanly.
+
+- - -
 ## v0.14.4 - 2026-12-30
 
 The website build script and documentation workflow pin the shared UI repository to an explicit commit instead of tracking its default branch.
