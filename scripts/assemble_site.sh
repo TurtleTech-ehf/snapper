@@ -44,6 +44,7 @@ required_files=(
   404.html
   _headers
   _redirects
+  _routes.json
   sembr.js
   "$sembr_archive"
   community/index.html
@@ -55,6 +56,11 @@ required_files=(
   robots.txt
   sitemap.xml
   llms.txt
+  .well-known/agent-skills/index.json
+  .well-known/agent-skills/snapper/SKILL.md
+  .well-known/api-catalog
+  .well-known/security.txt
+  js/webmcp.js
   og-card.png
   snapper_logo.png
   docs/index.html

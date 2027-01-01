@@ -25,10 +25,21 @@ fi
 ui_dir="$(cd "$ui_dir" && pwd)"
 
 cd "$repo_root/site-svelte"
-npm install --no-package-lock --legacy-peer-deps --no-audit --no-fund
+node -e '
+  const fs = require("node:fs");
+  const uiVersion = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).version;
+  const lockVersion = JSON.parse(fs.readFileSync("package-lock.json", "utf8"))
+    .packages["../../ttech-ui"].version;
+  if (uiVersion !== lockVersion) {
+    console.error(`ttech-ui version ${uiVersion} does not match site-svelte/package-lock.json (${lockVersion})`);
+    process.exit(1);
+  }
+' "$ui_dir/package.json"
+npm ci --legacy-peer-deps --no-audit --no-fund
 mkdir -p node_modules/@turtletech
 rm -rf node_modules/@turtletech/ui
 ln -s "$ui_dir" node_modules/@turtletech/ui
+npm --prefix "$ui_dir" ci --legacy-peer-deps --no-audit --no-fund
 npm --prefix "$ui_dir" run build:svelte
 npm run build
 

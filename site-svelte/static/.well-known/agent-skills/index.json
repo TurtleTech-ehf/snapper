@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+  "skills": [
+    {
+      "name": "snapper",
+      "type": "skill-md",
+      "description": "Format prose with semantic line breaks using the Snapper command-line tool, WebAssembly formatter, or web reader toggle.",
+      "url": "https://snapper.turtletech.us/.well-known/agent-skills/snapper/SKILL.md",
+      "digest": "sha256:817688bb0885a28c9d0e642b5535ea6b148b321069b084aaaa42d402f497cc28"
+    }
+  ]
+}
