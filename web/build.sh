@@ -204,25 +204,36 @@ done
   echo "/llms.txt"
   echo "  Content-Type: text/markdown; charset=utf-8"
   echo "  Access-Control-Allow-Origin: *"
+  echo "  ! Cross-Origin-Resource-Policy"
+  echo "  Cross-Origin-Resource-Policy: cross-origin"
   echo "  Cache-Control: public, max-age=3600, must-revalidate"
   echo ""
   echo "/.well-known/agent-skills/index.json"
   echo "  Content-Type: application/json; charset=utf-8"
   echo "  Access-Control-Allow-Origin: *"
+  echo "  ! Cross-Origin-Resource-Policy"
+  echo "  Cross-Origin-Resource-Policy: cross-origin"
   echo "  Cache-Control: public, max-age=3600, must-revalidate"
   echo ""
   echo "/.well-known/agent-skills/snapper-web/SKILL.md"
   echo "  Content-Type: text/markdown; charset=utf-8"
   echo "  Access-Control-Allow-Origin: *"
+  echo "  ! Cross-Origin-Resource-Policy"
+  echo "  Cross-Origin-Resource-Policy: cross-origin"
   echo "  Cache-Control: public, max-age=3600, must-revalidate"
   echo ""
   echo "/.well-known/api-catalog"
   echo "  Content-Type: application/linkset+json; charset=utf-8"
   echo "  Access-Control-Allow-Origin: *"
+  echo "  ! Cross-Origin-Resource-Policy"
+  echo "  Cross-Origin-Resource-Policy: cross-origin"
   echo "  Cache-Control: public, max-age=3600, must-revalidate"
   echo ""
   echo "/.well-known/security.txt"
   echo "  Content-Type: text/plain; charset=utf-8"
+  echo "  Access-Control-Allow-Origin: *"
+  echo "  ! Cross-Origin-Resource-Policy"
+  echo "  Cross-Origin-Resource-Policy: cross-origin"
   echo "  Cache-Control: public, max-age=3600, must-revalidate"
   echo ""
   echo "/"
@@ -267,6 +278,8 @@ done
   echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
   echo ""
   echo "/og-card.png"
+  echo "  ! Cross-Origin-Resource-Policy"
+  echo "  Cross-Origin-Resource-Policy: cross-origin"
   echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
   echo ""
   echo "/apple-touch-icon.png"
@@ -288,6 +301,22 @@ done
     echo "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800"
   done
 } > "$dist/_headers"
+
+cat > "$dist/_routes.json" <<'EOF'
+{
+  "version": 1,
+  "include": [
+    "/",
+    "/index.html",
+    "/.well-known/*"
+  ],
+  "exclude": [
+    "/.well-known/agent-skills/*",
+    "/.well-known/api-catalog",
+    "/.well-known/security.txt"
+  ]
+}
+EOF
 
 cat > "$dist/nginx.conf.snippet" <<EOF
 # Point root at the directory that contains index.html.

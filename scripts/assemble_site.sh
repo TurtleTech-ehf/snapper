@@ -44,6 +44,7 @@ required_files=(
   404.html
   _headers
   _redirects
+  _routes.json
   sembr.js
   "$sembr_archive"
   community/index.html

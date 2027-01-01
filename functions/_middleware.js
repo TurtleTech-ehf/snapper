@@ -65,6 +65,10 @@ export async function onRequest(context) {
       const body = await mdRes.text();
       const headers = new Headers({
         "content-type": "text/markdown; charset=utf-8",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-content-type-options": "nosniff",
+        "access-control-allow-origin": "*",
+        "cross-origin-resource-policy": "cross-origin",
         "vary": "Accept",
         "content-signal": CONTENT_SIGNAL,
         "x-markdown-tokens": estimateTokens(body),
