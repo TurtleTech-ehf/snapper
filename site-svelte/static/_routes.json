@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "include": [
+    "/",
+    "/index.html",
+    "/docs/",
+    "/docs/index.html",
+    "/docs/is/",
+    "/docs/pl/",
+    "/community/",
+    "/community/sites/",
+    "/.well-known/*"
+  ],
+  "exclude": [
+    "/.well-known/agent-skills/*",
+    "/.well-known/api-catalog",
+    "/.well-known/security.txt"
+  ]
+}
