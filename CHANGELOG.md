@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.14.4 - 2026-12-30
+
+The website build script and documentation workflow pin the shared UI repository to an explicit commit instead of tracking its default branch.
+The site package test verifies that the lockfile matches the pinned revision.
+
+- - -
 ## v0.14.3 - 2026-12-28
 
 On a Shibuya page with a table of contents, scroll to the footer and then back up one line.
