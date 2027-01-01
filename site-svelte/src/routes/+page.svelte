@@ -5,11 +5,11 @@
   import FeatureGrid from '@turtletech/ui/src/lib/components/FeatureGrid/FeatureGrid.svelte';
   import InstallCards from '@turtletech/ui/src/lib/components/InstallCards/InstallCards.svelte';
   import ProductFooter from '@turtletech/ui/src/lib/components/ProductFooter/ProductFooter.svelte';
-  import SiteNav from '$lib/SiteNav.svelte';
+  import SiteNav from '#lib/SiteNav.svelte';
   import NoiseTexture from '@turtletech/ui/src/lib/components/NoiseTexture/NoiseTexture.svelte';
   import ScrollReveal from '@turtletech/ui/src/lib/components/ScrollReveal/ScrollReveal.svelte';
-  import DemoSection from '$lib/DemoSection.svelte';
-  import { I18N } from '$lib/i18n';
+  import DemoSection from '#lib/DemoSection.svelte';
+  import { I18N } from '#lib/i18n.ts';
 
   let lang = $state('en');
   const t = $derived(I18N[lang] || I18N.en);

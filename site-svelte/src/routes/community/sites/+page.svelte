@@ -3,8 +3,8 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import ProductFooter from '@turtletech/ui/src/lib/components/ProductFooter/ProductFooter.svelte';
-  import SiteNav from '$lib/SiteNav.svelte';
-  import sites from '$lib/community.json';
+  import SiteNav from '#lib/SiteNav.svelte';
+  import sites from '#lib/community.json';
 
   const url = 'https://snapper.turtletech.us/community/sites/';
   const title = 'Sites using Snapper | Community directory';
@@ -46,7 +46,7 @@
   }
 
   function search(value: string) {
-    void goto(locationFor(value, 1), { replaceState: true, noScroll: true, keepFocus: true });
+    void goto(locationFor(value, 1), { replace: true, reset: false });
   }
 </script>
 
