@@ -1,7 +1,7 @@
 <script lang="ts">
   import DarkModeToggle from '@turtletech/ui/src/lib/components/DarkModeToggle/DarkModeToggle.svelte';
   import LangSelector from '@turtletech/ui/src/lib/components/LangSelector/LangSelector.svelte';
-  import { I18N } from '$lib/i18n';
+  import { I18N } from '#lib/i18n.ts';
 
   let { current, lang = 'en', onlanguage }: {
     current: 'home' | 'community' | 'directory';

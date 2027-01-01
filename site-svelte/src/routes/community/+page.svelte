@@ -1,5 +1,5 @@
 <script lang="ts">
-  import SiteNav from '$lib/SiteNav.svelte';
+  import SiteNav from '#lib/SiteNav.svelte';
   import ProductFooter from '@turtletech/ui/src/lib/components/ProductFooter/ProductFooter.svelte';
   import type { PageProps } from './$types';
   let { data }: PageProps = $props();
