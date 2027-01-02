@@ -8,12 +8,12 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   No-Vary-Search: params
   Content-Signal: ai-train=yes, search=yes, ai-input=yes
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://antics-api.turtletech.us https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' https://antics-api.turtletech.us https://static.cloudflareinsights.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://antics-api.turtletech.us; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' https://antics-api.turtletech.us; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests
   Link: </llms.txt>; rel="alternate"; type="text/markdown", </llms-full.txt>; rel="alternate"; type="text/markdown", </.well-known/agent-skills/index.json>; rel="describedby"; type="application/json", </.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json"
 
 /docs/*
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://snapper.turtletech.us https://app.snapper.turtletech.us https://antics-api.turtletech.us https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' https://app.snapper.turtletech.us https://antics-api.turtletech.us https://static.cloudflareinsights.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://snapper.turtletech.us https://app.snapper.turtletech.us https://antics-api.turtletech.us; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' https://app.snapper.turtletech.us https://antics-api.turtletech.us; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests
 
 /_app/immutable/*
   Cache-Control: public, max-age=31536000, immutable
