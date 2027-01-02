@@ -1014,7 +1014,7 @@ mod tests {
             published::load(&source, Some(path.as_path())).unwrap(),
             body
         );
-        assert_eq!(files_below(dir.path()), [path.clone()]);
+        assert_eq!(files_below(dir.path()), std::slice::from_ref(&path));
 
         source.url = unreachable_address();
         assert_eq!(

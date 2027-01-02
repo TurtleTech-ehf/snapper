@@ -797,10 +797,9 @@ fn is_env_name(name: &str) -> bool {
 fn env_brace(rest: &str) -> Option<(bool, usize)> {
     let (is_begin, after) = if let Some(after) = rest.strip_prefix("\\begin") {
         (true, after)
-    } else if let Some(after) = rest.strip_prefix("\\end") {
-        (false, after)
     } else {
-        return None;
+        let after = rest.strip_prefix("\\end")?;
+        (false, after)
     };
     if after.starts_with(|c: char| c.is_ascii_alphabetic()) {
         return None;
