@@ -70,6 +70,9 @@ jobs:
       - name: Check pinned UI contract
         run: pixi run -e docs node --test site-svelte/test/ui-pin.test.mjs
 
+      - name: Check the texts of the page
+        run: pixi run -e docs node --test site-svelte/test/i18n.test.ts
+
       - name: Check published documentation URLs
         run: pixi run -e docs python scripts/check_published_doc_urls.py
 

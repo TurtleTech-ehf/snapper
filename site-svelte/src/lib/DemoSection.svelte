@@ -47,7 +47,7 @@ We present a method for formatting prose documents with semantic line breaks, wh
   <div class="demo-panel" role="tabpanel" id="example-diff" aria-labelledby="example-tab-diff" class:active={activeTab === 'diff'}>
     <div class="diff-view">
       <div class="diff-scenario">
-        <span class="scenario-label">Without snapper: change one word, diff shows entire paragraph</span>
+        <span class="scenario-label">{t.diff_without}</span>
         <span class="diff-file">--- a/paper.org</span>
         <span class="diff-file">+++ b/paper.org</span>
         <span class="diff-hunk">@@ -1,3 +1,3 @@</span>
@@ -55,7 +55,7 @@ We present a method for formatting prose documents with semantic line breaks, wh
 <span class="diff-add">+We present a method for formatting prose documents with semantic line breaks, where each sentence occupies its own line. This approach <span class="diff-highlight">significantly</span> reduces noise in version control diffs when multiple authors collaborate on a manuscript. Our tool handles LaTeX, Org-mode, Markdown, and plaintext with format-aware parsing that preserves structural elements.</span>
       </div>
       <div class="diff-scenario">
-        <span class="scenario-label">With snapper: same change, diff shows one line</span>
+        <span class="scenario-label">{t.diff_with}</span>
         <span class="diff-file">--- a/paper.org</span>
         <span class="diff-file">+++ b/paper.org</span>
         <span class="diff-hunk">@@ -1,3 +1,3 @@</span>

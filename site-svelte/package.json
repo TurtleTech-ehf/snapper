@@ -10,6 +10,7 @@
     "test:reader": "node --test test/reader.test.mjs",
     "test:hero": "node --test test/hero-docs-href.test.mjs",
     "test:pin": "node --test test/ui-pin.test.mjs",
+    "test:texts": "node --test test/i18n.test.ts",
     "test:site": "node --test test/badges.test.mjs test/docs.test.mjs test/load.test.mjs test/meta.test.mjs test/pages.test.mjs test/sites.test.mjs test/ui-pin.test.mjs"
   },
   "dependencies": {
