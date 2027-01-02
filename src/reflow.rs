@@ -1352,10 +1352,8 @@ fn opens_unbounded(words: &[&str], format: Format, tail: Option<&Tail<'_>>, from
             .iter()
             .all(|word| !word.contains('\n') && !word.contains('\r')),
     };
-    if single_line {
-        if let Some(answer) = cached_suffix_opens(words, format, tail, from) {
-            return answer;
-        }
+    if single_line && let Some(answer) = cached_suffix_opens(words, format, tail, from) {
+        return answer;
     }
     let candidate = words.join(" ");
     note_chars(candidate.chars().count());

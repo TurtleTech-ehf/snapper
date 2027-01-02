@@ -209,7 +209,9 @@ fn other_filters(cwd: &Path) -> Result<Option<Vec<(String, String)>>> {
         .collect();
     Ok(Some(
         fields
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .filter(|field| !matches!(field[2].as_str(), "unspecified" | "snapper"))
             .map(|field| (field[0].clone(), field[2].clone()))
             .collect(),

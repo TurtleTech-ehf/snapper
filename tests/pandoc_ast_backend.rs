@@ -96,6 +96,11 @@ fn mixed_org_json_fixture_classifies_via_shipped_ast_mapper() {
 /// Real CLI entry: selected FFI backend with a bad library path must error
 /// (not print reflowed all-prose success). Uses a subprocess so process-global
 /// FFI OnceLock state from other tests cannot mask the failure.
+///
+/// A co-linked binary absorbs `libsnapper_pandoc.a` at link time and does not
+/// open `SNAPPER_PANDOC_LIB`, so this dynamic-loader check applies only when
+/// `pandoc-colink` is disabled.
+#[cfg(not(feature = "pandoc-colink"))]
 #[test]
 fn snapper_cli_ffi_bad_lib_is_explicit_error() {
     let bin = env!("CARGO_BIN_EXE_snapper");
@@ -133,6 +138,47 @@ fn snapper_cli_ffi_bad_lib_is_explicit_error() {
             || (!stdout.contains("Hello world.") && !stdout.contains("cargo binstall")),
         "must not emit all-prose success output on FFI failure: {stdout}"
     );
+}
+
+/// Co-linked CLI entry: the absorbed archive handles FFI parsing even when
+/// `SNAPPER_PANDOC_LIB` points nowhere, and fails closed if the writer is
+/// absent from PATH.
+#[cfg(feature = "pandoc-colink")]
+#[test]
+fn snapper_cli_colink_ignores_bad_lib_and_uses_absorbed_archive() {
+    let bin = env!("CARGO_BIN_EXE_snapper");
+    let input = fixture("numbered_heading.md");
+    let out = std::process::Command::new(bin)
+        .args([
+            "--use-pandoc",
+            "--pandoc-backend",
+            "ffi",
+            "--format",
+            "markdown",
+        ])
+        .arg(&input)
+        .env("SNAPPER_PANDOC_LIB", "/nonexistent/libsnapper_pandoc.so")
+        .env_remove("SNAPPER_PANDOC_LIB_DIR")
+        .env("SNAPPER_PANDOC_CACHE", "0")
+        .output()
+        .expect("spawn snapper");
+    if require_writer() {
+        assert!(
+            out.status.success(),
+            "co-linked FFI should parse via the absorbed archive; stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("Hello world.") && stdout.contains("```python"),
+            "expected formatted markdown output:\n{stdout}"
+        );
+    } else {
+        assert!(
+            !out.status.success(),
+            "reader-only co-linked FFI must fail without pandoc on PATH"
+        );
+    }
 }
 
 #[test]
@@ -1239,7 +1285,10 @@ fn a_library_in_the_working_directory_is_not_loaded() {
                 !marker.exists(),
                 "{place} ran inside snapper (LD_LIBRARY_PATH={search_path:?})"
             );
+            #[cfg(not(feature = "pandoc-colink"))]
             assert!(!out.status.success(), "there is no library to use");
+            #[cfg(feature = "pandoc-colink")]
+            let _ = out;
         }
         std::fs::remove_file(&library).unwrap();
     }
@@ -1247,7 +1296,10 @@ fn a_library_in_the_working_directory_is_not_loaded() {
 
 /// `snapper --in-place` on an rst file through a stand-in library whose parser
 /// and writer return the given C string literals.
-#[cfg(unix)]
+///
+/// A co-linked binary absorbs the archive and does not open
+/// `SNAPPER_PANDOC_LIB`, so this stand-in cannot run in that build.
+#[cfg(all(unix, not(feature = "pandoc-colink")))]
 fn format_with_stub_library(ast: &str, written: &str) -> (std::process::Output, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
     let library = dir.path().join("libsnapper_pandoc.so");
@@ -1275,10 +1327,13 @@ fn format_with_stub_library(ast: &str, written: &str) -> (std::process::Output, 
     (out, std::fs::read(&note).unwrap())
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(feature = "pandoc-colink")))]
 const STUB_SOURCE: &str = "One. Two.\n";
 
 /// C literal of a one-paragraph AST whose only word is `word`.
+///
+/// The cache test builds a fake pandoc from this, including a co-linked
+/// binary. Only the stand-in library loader is absent from that build.
 #[cfg(unix)]
 fn stub_ast(word: &str) -> String {
     format!(
@@ -1286,7 +1341,7 @@ fn stub_ast(word: &str) -> String {
     )
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(feature = "pandoc-colink")))]
 #[test]
 fn text_from_the_library_that_is_not_utf8_leaves_the_file_alone() {
     let (out, text) = format_with_stub_library(&stub_ast("One."), r#""Rewritten.\n""#);

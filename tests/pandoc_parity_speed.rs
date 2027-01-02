@@ -174,6 +174,7 @@ fn parity_org_multi_sentence() {
 }
 
 /// Always exercises fail-closed via a real snapper subprocess + bad lib path.
+#[cfg(not(feature = "pandoc-colink"))]
 #[test]
 fn fail_closed_still_holds() {
     let bin = env!("CARGO_BIN_EXE_snapper");
@@ -201,6 +202,38 @@ fn fail_closed_still_holds() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
         err.contains("unavailable") || err.contains("FFI") || err.contains("library"),
+        "explicit error: {err}"
+    );
+}
+
+/// Co-linked builds absorb the reader archive at link time; fail-closed still
+/// holds when no pandoc writer is reachable on PATH.
+#[cfg(feature = "pandoc-colink")]
+#[test]
+fn fail_closed_still_holds() {
+    let bin = env!("CARGO_BIN_EXE_snapper");
+    let input = fixture("pandoc_ast/math_code.md");
+    let out = std::process::Command::new(bin)
+        .args([
+            "--use-pandoc",
+            "--pandoc-backend",
+            "ffi",
+            "--format",
+            "markdown",
+        ])
+        .arg(&input)
+        .env("PATH", "/nonexistent-snapper-colink")
+        .env("SNAPPER_PANDOC_CACHE", "0")
+        .output()
+        .expect("spawn snapper");
+    assert!(
+        !out.status.success(),
+        "reader-only co-linked FFI without pandoc on PATH must fail; stdout={}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("PATH") || err.contains("writer") || err.contains("unavailable"),
         "explicit error: {err}"
     );
 }

@@ -196,14 +196,14 @@ impl Out<'_> {
         self.walk(inlines, &mut prose, &mut at, false);
         // A space at the end of a line is discarded. `&#32;` comes back as a space.
         if prose.is_empty() {
-            if self.regions.len() > before {
-                if let Some(region) = self.regions.last_mut() {
-                    match region {
-                        Region::Prose(text) | Region::Structure(text) if !text.ends_with('\n') => {
-                            protect_trailing_spaces(text);
-                        }
-                        _ => {}
+            if self.regions.len() > before
+                && let Some(region) = self.regions.last_mut()
+            {
+                match region {
+                    Region::Prose(text) | Region::Structure(text) if !text.ends_with('\n') => {
+                        protect_trailing_spaces(text);
                     }
+                    _ => {}
                 }
             }
         } else {
@@ -1450,10 +1450,10 @@ fn caption_inlines(caption: &Caption) -> Vec<Inline> {
             _ => {}
         }
     }
-    if out.is_empty() {
-        if let Some(short) = short {
-            return short.clone();
-        }
+    if out.is_empty()
+        && let Some(short) = short
+    {
+        return short.clone();
     }
     out
 }
@@ -1798,11 +1798,11 @@ fn block_marker(chars: &[char]) -> Option<(usize, String)> {
             return Some((3, "\\(@)".to_string()));
         }
     }
-    if chars[0] == '(' {
-        if let Some(end) = paren_marker(chars) {
-            let body: String = chars[1..end].iter().collect();
-            return Some((end + 1, format!("\\({body})")));
-        }
+    if chars[0] == '('
+        && let Some(end) = paren_marker(chars)
+    {
+        let body: String = chars[1..end].iter().collect();
+        return Some((end + 1, format!("\\({body})")));
     }
     if let Some(end) = dot_marker(chars) {
         let body: String = chars[..end].iter().collect();
