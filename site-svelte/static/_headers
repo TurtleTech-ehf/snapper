@@ -13,7 +13,7 @@
 
 /docs/*
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://snapper.turtletech.us https://app.snapper.turtletech.us https://antics-api.turtletech.us; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' https://app.snapper.turtletech.us https://antics-api.turtletech.us; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://snapper.turtletech.us https://antics-api.turtletech.us; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' https://snapper.turtletech.us https://antics-api.turtletech.us; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests
 
 /_app/immutable/*
   Cache-Control: public, max-age=31536000, immutable
@@ -38,6 +38,20 @@
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /sembr.js
+  Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/snapper_fmt.js
+  Content-Type: application/javascript; charset=utf-8
+  Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/snapper_fmt_bg.wasm
+  Content-Type: application/wasm
   Access-Control-Allow-Origin: *
   ! Cross-Origin-Resource-Policy
   Cross-Origin-Resource-Policy: cross-origin

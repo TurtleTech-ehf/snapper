@@ -9,6 +9,16 @@ after(() => site.close());
 
 const guide = "/docs/howto/web-reader-toggle";
 
+test("docs activate the wasm reader engine from snapper.turtletech.us alone", async () => {
+  const page = await site.page();
+  const hosts = [];
+  page.on("request", (request) => hosts.push(new URL(request.url()).host));
+  await page.goto(site.base + guide, { waitUntil: "load" });
+  await page.waitForSelector('html[data-sembr-active-engine="wasm"]');
+  assert.ok(!hosts.includes("app.snapper.turtletech.us"));
+  await page.context().close();
+});
+
 test("a jump to a heading ends right below the header", async () => {
   for (const width of widths) {
     for (const [target, reducedMotion] of [["#quick-drop-in", "reduce"], ["#hugo", "reduce"], ["#hugo", "no-preference"]]) {

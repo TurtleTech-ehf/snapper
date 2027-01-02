@@ -39,10 +39,12 @@ A reader's saved choice takes precedence. Add `class="no-sembr"` to
 a section to leave its layout alone.
 
 For the web app's deterministic formatter, set `data-sembr-engine="wasm"`
-on the same element. This loads the formatter from
-`https://app.snapper.turtletech.us/` when the switch is on.
-A page with a content security policy needs that address in `script-src` and
-`connect-src`, and `'wasm-unsafe-eval'` in `script-src`.
+on the same element. The reader loads `snapper_fmt.js` and its WebAssembly
+module beside `sembr.js` from `https://snapper.turtletech.us/` first, and falls
+back to `https://app.snapper.turtletech.us/` if unavailable.
+A page with a content security policy needs only `https://snapper.turtletech.us`
+in `script-src` and `connect-src`, plus `'wasm-unsafe-eval'` in `script-src`.
+Sites that also list `https://app.snapper.turtletech.us` keep working.
 If the download or initialization fails, the JavaScript reader handles the page.
 See the [setup guide](https://snapper.turtletech.us/docs/howto/web-reader-toggle)
 for examples.

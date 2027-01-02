@@ -9,6 +9,9 @@
   if (typeof document === "undefined" || window.toggleSembr) return;
   var root = document.documentElement;
   var options = document.currentScript || root;
+  var scriptSrc = document.currentScript && document.currentScript.src;
+  var HOST_FORMATTER = "https://snapper.turtletech.us/snapper_fmt.js";
+  var APP_FORMATTER = "https://app.snapper.turtletech.us/snapper_fmt.js";
   var defaultOn = (options.dataset.sembrDefault || root.dataset.sembrDefault) !== "off";
   var useWasm = (options.dataset.sembrEngine || root.dataset.sembrEngine) === "wasm";
   var formatter;
@@ -283,12 +286,28 @@
     }
   }
 
+  function formatterUrls() {
+    var urls = [];
+    if (scriptSrc) {
+      try { urls.push(new URL("snapper_fmt.js", scriptSrc).href); } catch (_) {}
+    }
+    if (urls.indexOf(HOST_FORMATTER) === -1) urls.push(HOST_FORMATTER);
+    if (urls.indexOf(APP_FORMATTER) === -1) urls.push(APP_FORMATTER);
+    return urls;
+  }
+
   async function loadFormatter() {
-    var api = await import("https://app.snapper.turtletech.us/snapper_fmt.js");
-    await api.default();
-    var config = new api.WasmConfig();
-    config.set_format(api.WasmFormat.Plaintext);
-    return function (text) { return api.formatText(text, config); };
+    var urls = formatterUrls();
+    for (var i = 0; i < urls.length; i++) {
+      try {
+        var api = await import(urls[i]);
+        await api.default();
+        var config = new api.WasmConfig();
+        config.set_format(api.WasmFormat.Plaintext);
+        return function (text) { return api.formatText(text, config); };
+      } catch (_) {}
+    }
+    return null;
   }
 
   function update() {

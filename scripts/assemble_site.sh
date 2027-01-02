@@ -24,6 +24,28 @@ cp -r "$docs_dir" "$dist_dir/docs"
 find "$dist_dir/docs" -name '.doctrees' -type d -prune -exec rm -rf {} +
 find "$dist_dir/docs" -name '.buildinfo' -type f -delete
 
+(
+  cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+  if [[ -d "$cargo_bin" ]]; then
+    export PATH="$cargo_bin:$PATH"
+  fi
+  if ! command -v wasm-pack >/dev/null 2>&1; then
+    printf 'wasm-pack is required to bundle snapper_fmt.js beside sembr.js\n' >&2
+    exit 1
+  fi
+  export CARGO_TARGET_DIR="${SNAPPER_WASM_TARGET_DIR:-$repo_root/web/.wasm-target}"
+  cd "$repo_root"
+  wasm-pack build \
+    --target web \
+    --out-dir "$repo_root/web/pkg" \
+    --out-name snapper_fmt \
+    -- \
+    --locked \
+    --no-default-features \
+    --features wasm
+)
+cp "$repo_root/web/pkg/snapper_fmt.js" "$repo_root/web/pkg/snapper_fmt_bg.wasm" "$dist_dir/"
+
 # Supply an installable copy even for sites that do not use a registry.
 sembr_manifest="$repo_root/packages/sembr/package.json"
 sembr_archive="$(node -p 'const p=require(process.argv[1]); `${p.name.replace(/^@/,"").replaceAll("/","-")}-${p.version}.tgz`' "$sembr_manifest")"
@@ -46,6 +68,8 @@ required_files=(
   _redirects
   _routes.json
   sembr.js
+  snapper_fmt.js
+  snapper_fmt_bg.wasm
   "$sembr_archive"
   community/index.html
   community/sites/index.html

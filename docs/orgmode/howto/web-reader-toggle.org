@@ -15,7 +15,7 @@ The reader preference persists in =localStorage= under the =sembr= key.
 A saved choice takes precedence over the site default.
 The standard script works offline once loaded.
 To use the Rust formatter from the Snapper app, set =data-sembr-engine="wasm"= on the script.
-The first activation loads the formatter from =app.snapper.turtletech.us=.
+The first activation loads the formatter beside =sembr.js= from =snapper.turtletech.us= first, and falls back to =app.snapper.turtletech.us= if needed.
 Text stays in the browser.
 If the download fails or takes over three seconds, the JavaScript reader handles the page.
 
@@ -212,7 +212,8 @@ This requires zero runtime =<style>= injection and zero extra CSP origins.
 If your site sets a =Content-Security-Policy= header and loads the hosted script:
 
 - Add =https://snapper.turtletech.us= to =script-src=.
-- With =data-sembr-engine="wasm"=, also add =https://app.snapper.turtletech.us= to =script-src= and =connect-src=, and ='wasm-unsafe-eval'= to =script-src=.
+- With =data-sembr-engine="wasm"=, also add =https://snapper.turtletech.us= to =connect-src=, and ='wasm-unsafe-eval'= to =script-src=.
+  Sites that already allow =https://app.snapper.turtletech.us= in =script-src= and =connect-src= keep working.
 - Either allow ='unsafe-inline'= in =style-src= (for the injected =#snapper-sembr-style= sheet) or copy the =[data-sembr="on"]= CSS rules into your own stylesheet.
 
 If you self-host =sembr.js= under =/js/sembr.js= and include the CSS rules in your main stylesheet, =script-src 'self'; style-src 'self'= works with no external origins.

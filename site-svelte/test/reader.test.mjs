@@ -76,10 +76,86 @@ test("saved preference overrides the site default and follows navigation", async
 
 test("an unavailable formatter leaves a working JavaScript reader", async t => {
   const page = await example(t, "<p>One? Two.</p>", 'data-sembr-default="off" data-sembr-engine="wasm"');
+  await page.route("https://snapper.turtletech.us/**", route => route.abort());
   await page.route("https://app.snapper.turtletech.us/**", route => route.abort());
   await page.locator("button").click();
   await page.waitForSelector('html[data-sembr-active-engine="js"]');
   assert.equal(await page.locator("p").innerText(), "One?\nTwo.");
+});
+
+const minimalWasm = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+const mockFormatterModule = `
+  export default async function init() {
+    const res = await fetch(new URL("snapper_fmt_bg.wasm", import.meta.url));
+    if (!res.ok) throw new Error("wasm fetch failed");
+    await WebAssembly.instantiate(await res.arrayBuffer());
+  }
+  export const WasmFormat = { Plaintext: 0 };
+  export class WasmConfig { set_format() {} }
+  export function formatText(text) { return text.replace(/\\?\\s+/g, "?\\n"); }
+`;
+
+async function cspHostPage(t, { csp, primaryAvailable = true, fallbackAvailable = true }) {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const requestedHosts = [];
+  page.on("request", req => requestedHosts.push(new URL(req.url()).host));
+
+  await page.route("https://site.example/**", route => route.fulfill({
+    contentType: "text/html; charset=utf-8",
+    headers: { "content-security-policy": csp },
+    body: `<!doctype html><main><p>First? Second.</p></main>
+      <button class="sembr-toggle">Reading <span class="sembr-state">off</span></button>
+      <script defer data-sembr-engine="wasm" src="https://snapper.turtletech.us/sembr.js"></script>`
+  }));
+  await page.route("https://snapper.turtletech.us/**", route => {
+    const { pathname } = new URL(route.request().url());
+    const cors = { "access-control-allow-origin": "*" };
+    if (pathname === "/sembr.js") {
+      return route.fulfill({ contentType: "application/javascript", headers: cors, body: reader });
+    }
+    if (primaryAvailable && pathname === "/snapper_fmt.js") {
+      return route.fulfill({ contentType: "application/javascript", headers: cors, body: mockFormatterModule });
+    }
+    if (primaryAvailable && pathname === "/snapper_fmt_bg.wasm") {
+      return route.fulfill({ contentType: "application/wasm", headers: cors, body: minimalWasm });
+    }
+    return route.fulfill({ status: 404, headers: cors, body: "not found" });
+  });
+  await page.route("https://app.snapper.turtletech.us/**", route => {
+    const { pathname } = new URL(route.request().url());
+    const cors = { "access-control-allow-origin": "*" };
+    if (fallbackAvailable && pathname === "/snapper_fmt.js") {
+      return route.fulfill({ contentType: "application/javascript", headers: cors, body: mockFormatterModule });
+    }
+    if (fallbackAvailable && pathname === "/snapper_fmt_bg.wasm") {
+      return route.fulfill({ contentType: "application/wasm", headers: cors, body: minimalWasm });
+    }
+    return route.fulfill({ status: 404, headers: cors, body: "not found" });
+  });
+  await page.goto("https://site.example/");
+  return { page, requestedHosts };
+}
+
+test("a page whose CSP allows only snapper.turtletech.us uses the wasm engine", async t => {
+  const { page, requestedHosts } = await cspHostPage(t, {
+    csp: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://snapper.turtletech.us; connect-src 'self' https://snapper.turtletech.us; style-src 'self' 'unsafe-inline'"
+  });
+  await page.waitForSelector('html[data-sembr-active-engine="wasm"]');
+  assert.equal(await page.locator("p").innerText(), "First?\nSecond.");
+  assert.ok(!requestedHosts.includes("app.snapper.turtletech.us"));
+});
+
+test("a page allowing both addresses uses wasm and falls back when primary is unavailable", async t => {
+  const bothCsp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://snapper.turtletech.us https://app.snapper.turtletech.us; connect-src 'self' https://snapper.turtletech.us https://app.snapper.turtletech.us; style-src 'self' 'unsafe-inline'";
+  const primary = await cspHostPage(t, { csp: bothCsp, primaryAvailable: true });
+  await primary.page.waitForSelector('html[data-sembr-active-engine="wasm"]');
+  assert.equal(await primary.page.locator("p").innerText(), "First?\nSecond.");
+
+  const fallback = await cspHostPage(t, { csp: bothCsp, primaryAvailable: false, fallbackAvailable: true });
+  await fallback.page.waitForSelector('html[data-sembr-active-engine="wasm"]');
+  assert.equal(await fallback.page.locator("p").innerText(), "First?\nSecond.");
+  assert.ok(fallback.requestedHosts.includes("app.snapper.turtletech.us"));
 });
 
 // A page script that made the text holds on to its text node.

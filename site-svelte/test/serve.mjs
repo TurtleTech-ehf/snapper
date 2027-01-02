@@ -10,7 +10,7 @@ export const dist = process.env.SITE_DIR ?? fileURLToPath(new URL("../../dist", 
 const types = {
   ".css": "text/css", ".html": "text/html; charset=utf-8", ".ico": "image/x-icon", ".js": "text/javascript",
   ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8",
-  ".webp": "image/webp", ".woff2": "font/woff2", ".xml": "application/xml",
+  ".wasm": "application/wasm", ".webp": "image/webp", ".woff2": "font/woff2", ".xml": "application/xml",
 };
 const isFile = (file) => existsSync(file) && statSync(file).isFile();
 
@@ -97,7 +97,13 @@ export async function open(browserType = chromium) {
       // The pages name their own public address. Answer it from the build.
       if (url.origin === "https://snapper.turtletech.us") {
         const { file } = resolve(url.pathname);
-        if (file) return route.fulfill({ path: file, contentType: types[path.extname(file)] });
+        if (file) {
+          return route.fulfill({
+            path: file,
+            contentType: types[path.extname(file)],
+            headers: { "access-control-allow-origin": "*" },
+          });
+        }
       }
       return route.abort();
     });
