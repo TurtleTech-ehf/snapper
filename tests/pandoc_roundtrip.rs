@@ -151,16 +151,14 @@ fn hoist_id_class(value: &mut Value) -> bool {
             "Header" => Some(1),
             _ => None,
         };
-        if let Some(index) = index {
-            if let Some(attr) = value
+        if let Some(index) = index
+            && let Some(attr) = value
                 .get_mut("c")
                 .and_then(Value::as_array_mut)
                 .and_then(|parts| parts.get_mut(index))
-            {
-                if rewrite_attr(attr) {
-                    changed = true;
-                }
-            }
+            && rewrite_attr(attr)
+        {
+            changed = true;
         }
     }
     match value {
@@ -264,16 +262,15 @@ fn clear_generated_ids(value: &mut Value, used: &mut BTreeSet<String>) {
             }
         }
         Value::Object(map) => {
-            if generated {
-                if let Some(id) = map
+            if generated
+                && let Some(id) = map
                     .get_mut("c")
                     .and_then(Value::as_array_mut)
                     .and_then(|parts| parts.get_mut(1))
                     .and_then(Value::as_array_mut)
                     .and_then(|attr| attr.first_mut())
-                {
-                    *id = json!("");
-                }
+            {
+                *id = json!("");
             }
             for child in map.values_mut() {
                 clear_generated_ids(child, used);
