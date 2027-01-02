@@ -24,9 +24,14 @@ else
   exit 1
 fi
 
+subset_cmd=(python3)
 if ! python3 -c 'import fontTools, brotli; assert fontTools.__version__ == "4.61.0"' >/dev/null 2>&1; then
-  python3 -m pip install --disable-pip-version-check --user --break-system-packages \
-    'fonttools==4.61.0' 'brotli==1.1.0'
+  if command -v uv >/dev/null 2>&1; then
+    subset_cmd=(uv run --no-project --with 'fonttools==4.61.0' --with 'brotli==1.1.0' python)
+  else
+    python3 -m pip install --disable-pip-version-check --user --break-system-packages \
+      'fonttools==4.61.0' 'brotli==1.1.0'
+  fi
 fi
 
 while IFS= read -r line || [[ -n "$line" ]]; do
@@ -53,4 +58,4 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 done < "$pins"
 
 export PYTHONDONTWRITEBYTECODE=1
-python3 "$web/subset-fonts.py" "$cache" "$build"
+"${subset_cmd[@]}" "$web/subset-fonts.py" "$cache" "$build"
