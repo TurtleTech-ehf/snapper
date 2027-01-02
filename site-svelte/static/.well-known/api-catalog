@@ -14,6 +14,11 @@
           "title": "Snapper Markdown Guide"
         },
         {
+          "href": "https://snapper.turtletech.us/llms-full.txt",
+          "type": "text/markdown",
+          "title": "Snapper Full Markdown Guide"
+        },
+        {
           "href": "https://snapper.turtletech.us/docs/llms.txt",
           "type": "text/markdown",
           "title": "Snapper Documentation Markdown Guide"

@@ -99,12 +99,20 @@ test("the built page carries the content security policy", () => {
   assert.equal(html.includes("__CSP__"), false);
   assert.match(html, /Your text stays in this browser\. It is not uploaded\./);
   assert.match(html, /<script defer src="https:\/\/antics-api\.turtletech\.us\/antics\.js" data-errors="true"><\/script>/);
-  assert.match(html, /<script type="module" src="app\.js"><\/script>/);
+  const appSri = createHash("sha384").update(fs.readFileSync(path.join(dist, "app.js"))).digest("base64");
+  assert.ok(
+    html.includes(`<script type="module" src="app.js" integrity="sha384-${appSri}" crossorigin="anonymous"></script>`),
+    "app.js SRI attribute missing or mismatched",
+  );
   assert.match(html, /<script type="application\/ld\+json">/);
   assert.equal((html.match(/<script/g) || []).length, 3);
   assert.equal(html.includes("onclick="), false);
   assert.equal(html.includes("style="), false);
   assert.equal(html.includes("<style"), false);
+
+  const security = read(".well-known/security.txt");
+  assert.ok(security.includes("-----BEGIN PGP SIGNED MESSAGE-----"), "security.txt must be OpenPGP clearsigned");
+  assert.ok(security.includes("Canonical: https://app.snapper.turtletech.us/.well-known/security.txt"));
 
   const headers = read("_headers");
   assert.ok(headers.includes(csp));

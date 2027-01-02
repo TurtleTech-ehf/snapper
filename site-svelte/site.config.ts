@@ -15,4 +15,10 @@ export default {
       throw new Error(`404: ${path}`);
     },
   },
+  csp: {
+    mode: 'hash',
+    directives: {
+      'script-src': ['self', 'https://antics-api.turtletech.us'],
+    },
+  },
 } satisfies Config;

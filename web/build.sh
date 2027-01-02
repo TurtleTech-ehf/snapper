@@ -142,13 +142,7 @@ catalog = {
 )
 PY
 
-cat > "$dist/.well-known/security.txt" <<'EOF'
-Contact: mailto:security@turtletech.us
-Expires: 2028-01-01T00:00:00.000Z
-Preferred-Languages: en
-Canonical: https://app.snapper.turtletech.us/.well-known/security.txt
-Policy: https://github.com/TurtleTech-ehf/snapper/blob/main/SECURITY.md
-EOF
+cp "$web/src/security.txt" "$dist/.well-known/security.txt"
 
 mkdir -p "$dist/models"
 while IFS= read -r line || [[ -n "$line" ]]; do
@@ -186,6 +180,18 @@ for name in app.js sw.js; do
     exit 1
   fi
 done
+
+python3 - "$dist/app.js" "$dist/index.html" <<'PY'
+import base64, hashlib, pathlib, sys
+app_js = pathlib.Path(sys.argv[1])
+index = pathlib.Path(sys.argv[2])
+sri = base64.b64encode(hashlib.sha384(app_js.read_bytes()).digest()).decode("ascii")
+old = '<script type="module" src="app.js"></script>'
+new = f'<script type="module" src="app.js" integrity="sha384-{sri}" crossorigin="anonymous"></script>'
+text = index.read_text(encoding="utf-8")
+assert old in text, "app.js module script tag missing from dist/index.html"
+index.write_text(text.replace(old, new, 1), encoding="utf-8")
+PY
 
 {
   echo "/*"
