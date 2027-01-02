@@ -107,12 +107,3 @@ jobs:
 
       - name: Check the build left tracked files untouched
         run: git diff --exit-code -- . ':!pixi.lock'
-
-      - name: Deploy to Cloudflare Pages
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: >-
-          pixi run -e docs npx --yes wrangler@4 pages deploy dist/
-          --project-name=snapper --branch=main --commit-dirty=true
