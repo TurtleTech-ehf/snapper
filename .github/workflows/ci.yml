@@ -5,7 +5,7 @@ on:
   push:
     # `main` takes a release commit only with these checks, and a run that was
     # started by hand does not count.
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
     branches: [main]
 
