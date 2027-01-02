@@ -40,7 +40,8 @@
   @media (prefers-color-scheme: dark) {
     :global(:root:not([data-theme="light"])) { color-scheme: dark; }
   }
-  :global(main:focus) { outline: none; }
+  :global(main:focus:not(:focus-visible)) { outline: none; }
+  :global(main:focus-visible) { outline: 3px solid var(--focus-ring, var(--primary)); outline-offset: 2px; }
   :global(a.skip) { position: absolute; top: -10rem; left: 1rem; z-index: 20; background: var(--bg); padding: 1rem; font-weight: 650; text-decoration: underline; }
   :global(a.skip:focus) { top: .5rem; }
   :global(footer .footer-sembr button.sembr-toggle) { color: var(--primary); opacity: 1; }
