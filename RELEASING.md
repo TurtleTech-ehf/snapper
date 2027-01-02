@@ -1,9 +1,9 @@
 # Releasing snapper
 
-A release fans out across several channels. Some fire automatically from the
-tag, some are manual. Every release must either complete **all** channels or
-**none**; the recovery rules below exist so a half-published version never
-lingers.
+A release fans out across the channels listed below. Some fire automatically
+from the tag, while others are manual. Every release must either complete
+**all** channels or **none**; the recovery rules below exist so a
+half-published version never lingers.
 
 ## Channel inventory
 
@@ -26,11 +26,11 @@ path the README, the quickstart, the npm wrapper README and the VS Code
 extension all hand to users. A release that skips it leaves that path serving
 an older CLI than the docs describe.
 
-### crates.io trusted publishing
+### Trusted publishing on crates.io
 
-No registry credential is stored in this repository. The publish job proves
-its identity with a GitHub OIDC token, which crates.io accepts only for the
-exact triple it has on file:
+No registry credential is stored in this repository. The publish job
+authenticates with a GitHub OpenID Connect (OIDC) token, which crates.io
+accepts only for the exact triple it has on file:
 
 | Field | Value |
 |---|---|
@@ -61,8 +61,8 @@ gh workflow run crates.yml --ref main -f dry_run=true
    scripts/check_release_ready.sh
    ```
 
-   Leave `conda/recipe.yaml`'s `sha256` untouched — it can only be computed
-   after the tag exists (see below). Never write a sha by hand.
+   Leave `conda/recipe.yaml`'s `sha256` untouched; compute it after the tag
+   exists (see below). Never write a sha by hand.
 2. Add the `## vX.Y.Z` CHANGELOG section.
 3. Run the full CI matrix locally-equivalent suite:
 
@@ -71,22 +71,25 @@ gh workflow run crates.yml --ref main -f dry_run=true
    cargo test --no-default-features --lib
    ```
 
-4. Open the release PR. `main` is branch-protected with `enforce_admins`:
-   `gh pr merge` is refused until the required checks are green (not pending).
+4. After the local test suite passes, open the release PR. `main` is
+   branch-protected with `enforce_admins`: `gh pr merge` waits until the
+   required checks are green (not pending).
    Required on every PR: `check (ubuntu-latest)`, `check (macos-latest)`,
    `Public availability contract`, `Link check`.
    Those include the dogfood `--check` on docs and examples.
-   `build-deploy` still runs (docs site on `main` / tags) but is not a
-   merge gate: a single `pages` lock cannot finish on every open PR head.
-   Path-filtered jobs (WASM, wheels, crates) are not required because they
-   do not run on every PR; still wait for them when they do run.
-   Use `gh pr merge --auto` to queue; do not merge while anything required
-   is pending.
+   `build-deploy` runs the docs site on `main` and tags as an advisory
+   workflow, since a single `pages` lock serializes builds across open PR
+   heads.
+   Path-filtered jobs (WASM, wheels, crates) run only when their watched paths
+   change; wait for them whenever they trigger.
+   Use `gh pr merge --auto` to queue the merge until every required check
+   finishes.
 
-   Without a pull request, the release commit itself has to carry the required
-   checks before `main` takes it. A push to a `release/` branch runs them; a
-   run started by hand does not count there. Start the other workflows by hand,
-   and push the very same commit to `main` when all of them are green:
+   Without a pull request, the release commit itself must carry the required
+   checks before `main` accepts it. A push to a `release/` branch triggers the
+   required runs, while manual workflow dispatch skips that check context.
+   Start the remaining workflows by hand, and push the exact same commit to
+   `main` once all of them are green:
 
    ```sh
    git push origin release/vX.Y.Z
@@ -98,8 +101,7 @@ gh workflow run crates.yml --ref main -f dry_run=true
 
 ## The tag
 
-Tag only the tip of `main`, only after every workflow that the push to `main`
-started is green:
+Wait until all `main` workflows pass, then tag the tip of `main`:
 
 ```sh
 git switch main && git pull
@@ -108,14 +110,14 @@ git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-Never tag a release branch head, and never push the tag while `main` CI is
-still running: the tag is consumed immediately by three workflows and cannot
-be rebuilt in place.
+Never tag a release branch head, and wait for `main` CI to finish before
+pushing the tag: three workflows consume the tag immediately and treat it as
+immutable.
 
 ## After the tag
 
-Watch **all four** tag-triggered workflows to completion; a release is not
-done while any of them is running or red:
+Watch **all four** tag-triggered workflows to completion; a release is still
+open while any of them is running or red:
 
 ```sh
 gh run list --branch vX.Y.Z
@@ -153,12 +155,11 @@ The decision rule is: **has any channel published?**
   the same version. A tag no consumer has seen may be recreated; a consumed
   one may not.
 - **Any channel published** (a GitHub Release exists, PyPI has the version,
-  or the tap formula moved): the version number is burned. Do not delete or
-  move the tag. Fix forward, bump to `vX.Y.(Z+1)`, and run the full release
-  again so every channel converges on the new version. PyPI in particular
-  can never re-accept a version, which is how a partial release becomes
-  permanent skew.
+  or the tap formula moved): the version number is burned. Keep the tag intact.
+  Fix forward, bump to `vX.Y.(Z+1)`, and run the full release again so every
+  channel converges on the new version. PyPI in particular can never re-accept
+  a version, which is how a partial release becomes permanent skew.
 
 Never re-run a publish job against a moved tag, and never leave a release
-with some channels on the new version and others on the old one overnight —
+with some channels on the new version and others on the old one overnight;
 either finish it or roll forward.

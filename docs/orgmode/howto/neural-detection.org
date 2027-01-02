@@ -1,4 +1,4 @@
-#+title: Neural Sentence Detection
+#+title: Neural sentence detection
 #+options: num:nil toc:nil
 
 * Overview
@@ -6,10 +6,10 @@
 :CUSTOM_ID: neural-detection-overview
 :END:
 
-Snapper includes a neural sentence boundary detector via [[https://github.com/bminixhofer/nnsplit][nnsplit]], a byte-level LSTM model running on [[https://github.com/sonos/tract][tract]] (pure Rust ONNX inference).
+Snapper includes a neural sentence boundary detector via [[https://github.com/bminixhofer/nnsplit][nnsplit]], a byte-level Long Short-Term Memory (LSTM) model running on [[https://github.com/sonos/tract][tract]] (pure Rust Open Neural Network Exchange (ONNX) inference).
 
 The rule-based detector (default) handles English academic text well: abbreviations (Dr., Fig., Eq.), inline tokens (links, math), and standard punctuation.
-The neural detector handles languages where rule-based splitting falls short.
+The neural detector handles languages that lack reliable abbreviation rules.
 
 * When to use neural
 :PROPERTIES:
@@ -18,7 +18,7 @@ The neural detector handles languages where rule-based splitting falls short.
 
 - Non-English text (German, French, Chinese, Russian, Turkish, etc.)
 - Text with unusual punctuation patterns
-- Mixed-language documents where abbreviation lists do not cover all languages
+- Mixed-language documents spanning languages beyond the built-in abbreviation lists
 
 For English academic papers, the rule-based detector produces better results (faster, no false breaks on abbreviations like "Fig.").
 
@@ -31,7 +31,7 @@ For English academic papers, the rule-based detector produces better results (fa
 snapper --neural paper.org
 #+end_src
 
-On first run, the English model (~4MB) downloads and caches to =~/.cache/nnsplit/en/=.
+On first run, the English model (~4 MB) downloads and caches to =~/.cache/nnsplit/en/=.
 Subsequent runs load from cache.
 
 * Non-English languages
@@ -49,7 +49,7 @@ snapper --neural --lang zh document_chinese.org
 
 Available languages: =en=, =de=, =fr=, =no=, =sv=, =zh=, =tr=, =ru=, =uk=.
 
-Each model downloads on first use (~4MB each) and caches to =~/.cache/nnsplit/<lang>/=.
+Each model downloads on first use (~4 MB each) and caches to =~/.cache/nnsplit/<lang>/=.
 
 If the server replies with HTTP 503, Snapper can make two more attempts.
 The two-minute limit covers all three requests.
@@ -76,11 +76,11 @@ Custom models must follow the nnsplit ONNX format (byte-level input, sigmoid out
 
 | Mode | Speed | Abbreviation handling | Best for |
 |------+-------+-----------------------+----------|
-| Rule-based (default) | ~5ms/file | Excellent (80+ rules) | English academic text |
-| Neural (=--neural=) | ~200ms/file | Model-dependent | Non-English, mixed text |
+| Rule-based (default) | ~5 ms/file | Strong (80+ rules) | English academic text |
+| Neural (=--neural=) | ~200 ms/file | Model-dependent | Non-English, mixed text |
 
 The rule-based detector starts instantly.
-The neural detector loads the model on first invocation (~100-500ms), then processes text at ~200ms per typical academic file.
+The neural detector loads the model on first invocation (~100-500 ms), then processes text at ~200 ms per typical academic file.
 
 * Combining with format-aware parsing
 :PROPERTIES:

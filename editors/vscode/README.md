@@ -1,19 +1,18 @@
-# snapper - Semantic Line Breaks
+# Semantic line breaks for VS Code
 
 Requires the **snapper** / **snapper-fmt** CLI **0.15.0+** on your PATH (or set `snapper.path`).
-The crate is `snapper-fmt`; installers ship both names.
+The crate is `snapper-fmt`; installers provide both names.
 If [openSUSE snapper](https://github.com/openSUSE/snapper) already owns `/usr/bin/snapper`, call `snapper-fmt` or set `snapper.path`.
 Install: `cargo install snapper-fmt` or the [release installer](https://github.com/TurtleTech-ehf/snapper/releases/tag/v0.15.0).
 
-
-Format prose so each sentence occupies its own line, producing clean git diffs for collaborative writing.
+Once the `snapper` CLI is installed, snapper formats prose so each sentence occupies its own line, producing clean git diffs for collaborative writing.
 Implements the [semantic line breaks](https://sembr.org/) convention for LaTeX, Org-mode, Markdown, reStructuredText, Typst, and plaintext.
 
-## Quick Start
+## Quick start
 
 1. **Install the `snapper` binary** (see [Requirements](#requirements) below)
 2. **Install this extension** from the VS Code Marketplace
-3. Open a Markdown, LaTeX, Org, RST, or plain text file
+3. Open a Markdown, LaTeX, Org, reStructuredText, or plain text file
 4. Run **snapper: Format Document** from the command palette (`Shift+Alt+F`)
 
 To format on save, add to your `settings.json`:
@@ -29,16 +28,18 @@ To format on save, add to your `settings.json`:
 
 ## Features
 
-- **Format on save** via the built-in LSP server (native line parsers; the extension does not follow the CLI pandoc default)
-- **Check / diff** via `snapper --native` so the CLI default cannot flip editor output
-- **Range formatting** -- format just the selected text
-- **Diagnostics** -- flags lines with multiple sentences as hints
-- **Quick fixes** -- code actions to split multi-sentence lines
-- **Project config** -- reads `.snapperrc.toml` for abbreviations, max width, per-format overrides
-- **Format-aware** -- understands Org-mode, LaTeX, Markdown, RST, Typst, and plaintext
-- **Abbreviation-aware** -- handles Dr., Fig., Eq., e.g., i.e., et al. and 80+ more
-- **Status bar** -- shows whether the LSP server is running
-- **Output channel** -- check Output > snapper for logs and diagnostics
+| Feature | Behavior |
+|---|---|
+| Format on save | Uses the built-in Language Server Protocol (LSP) server with native line parsers, independent of the CLI pandoc default. |
+| Check and diff | Runs `snapper --native` so editor output stays consistent regardless of CLI defaults. |
+| Range formatting | Formats only the selected text. |
+| Diagnostics | Flags lines with multiple sentences as hints. |
+| Quick fixes | Provides code actions to split multi-sentence lines. |
+| Project config | Reads `.snapperrc.toml` for abbreviations, max width, and per-format overrides. |
+| Format-aware | Understands Org-mode, LaTeX, Markdown, reStructuredText, Typst, and plaintext. |
+| Abbreviation-aware | Handles Dr., Fig., Eq., e.g., i.e., et al., and 80+ more. |
+| Status bar | Shows whether the LSP server is running. |
+| Output channel | Opens logs and diagnostics under Output > snapper. |
 
 ## How it works
 
@@ -59,12 +60,12 @@ See Fig. 3 for the results.
 Each sentence on its own line. A one-word edit produces a one-line diff instead of reflowing the entire paragraph.
 
 Format Document sends one edit for the whole buffer, including a trailing newline, and the replacement is the same text the `snapper` CLI would write.
-A file that already ends with one newline still ends with one newline, and formatting it again does not add another.
+A file that already ends with one newline keeps that single trailing newline on repeated formatting runs.
 
-Math environments (`\begin{equation}`...`\end{equation}`, `\[`...`\]`), tables, drawers, front matter, and export snippets pass through unchanged. Source blocks keep fences/open-close lines fixed; comment lines reflow when `[code.<lang>]` is configured in `.snapperrc.toml` (optional CLI `--format-code` for external formatters).
+During formatting, math environments (`\begin{equation}` through `\end{equation}`, `\[` through `\]`), tables, drawers, front matter, and export snippets pass through unchanged. Source blocks keep fences and open-close lines fixed; comment lines reflow when `[code.<lang>]` is configured in `.snapperrc.toml` (with optional CLI `--format-code` for external formatters).
 
-Abbreviations like Dr., Fig., Eq., e.g., i.e., et al. (80+ built-in across English, German, French, Icelandic, and Polish) do not cause false sentence breaks.
-Punctuation inside quotes or parentheses -- `"wow!"`, `(really?)` -- stays intact when the sentence continues.
+Built-in abbreviations like Dr., Fig., Eq., e.g., i.e., and et al. (80+ across English, German, French, Icelandic, and Polish) stay intact during formatting instead of splitting sentences.
+Punctuation inside quotes or parentheses, such as `"wow!"` or `(really?)`, stays intact when the sentence continues.
 
 ## Requirements
 
@@ -95,7 +96,7 @@ cargo install snapper-fmt
 
 The crate is `snapper-fmt`; the binary it installs is `snapper`.
 
-If the binary is not on your PATH, the extension will show an error with a link to the install guide. You can also set a custom path via the `snapper.path` setting.
+If the binary is not on your PATH, the extension will show an error with a link to the install guide. Set a custom path via the `snapper.path` setting when needed.
 
 ## Commands
 
@@ -119,7 +120,7 @@ If the binary is not on your PATH, the extension will show an error with a link 
 
 The LSP server reads `.snapperrc.toml` from your workspace root (or any parent directory).
 Run **snapper: Initialize Project** to generate one.
-Changes to `.snapperrc.toml` are picked up automatically -- no restart needed.
+Changes to `.snapperrc.toml` apply automatically with no restart needed.
 
 ```toml
 extra_abbreviations = ["GROMACS", "LAMMPS", "DFT"]
@@ -142,22 +143,23 @@ See the [configuration reference](https://snapper.turtletech.us/docs/reference/c
 - reStructuredText (`.rst`)
 - Plaintext (`.txt`)
 
-## VS Code OSS / VSCodium
+## Alternative builds (VSCodium and code-oss)
 
 This extension is published to the Microsoft Marketplace. If you use
-VSCodium, code-oss (Arch Linux), or another OSS build that cannot access
-the Marketplace:
+VSCodium, code-oss (Arch Linux), or another open-source build without
+Marketplace access, install the packaged Visual Studio Extension (VSIX) file
+directly:
 
 1. Download the `.vsix` file from
-   [GitHub Releases](https://github.com/TurtleTech-ehf/snapper/releases)
-2. Install manually:
+   [GitHub Releases](https://github.com/TurtleTech-ehf/snapper/releases).
+2. Install the `.vsix` package manually:
    ```bash
    codium --install-extension snapper-VERSION.vsix
    # or for Arch code-oss:
    code-oss --install-extension snapper-VERSION.vsix
    ```
-3. You can also install from the Extensions view: click the `...` menu,
-   select "Install from VSIX...", and pick the downloaded file.
+3. Alternatively, open the Extensions view, open the overflow menu,
+   select "Install from VSIX", and pick the downloaded file.
 
 ## Troubleshooting
 
@@ -166,7 +168,7 @@ the Marketplace:
 The extension needs the `snapper` CLI on your PATH.
 Run `snapper --version` in a terminal to verify.
 If installed to a non-standard location, set `snapper.path` to its full path in your user settings.
-A value in the settings of a workspace has no effect, and neither has a relative path, because both could start a program that came with the files you opened.
+Workspace settings and relative paths are ignored to prevent untrusted repositories from executing a local binary.
 
 **No formatting in Restricted Mode**
 
@@ -178,11 +180,11 @@ The extension starts after you trust the workspace.
 2. Open the Output panel (`View > Output`) and select "snapper" from the dropdown
 3. Run "snapper: Restart Language Server" from the command palette
 
-**Formatting does not run on save**
+**Formatting skipped on save**
 
 VS Code requires both `editor.formatOnSave: true` and the default formatter
 set to `TurtleTech.snapper` for the relevant language.
-See the [Quick Start](#quick-start) section above.
+See the [Quick start](#quick-start) section above.
 
 ## Links
 

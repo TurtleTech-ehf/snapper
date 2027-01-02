@@ -1,5 +1,5 @@
 #+OPTIONS: author:nil
-#+TITLE: Usage & Adoption Statistics
+#+TITLE: Usage and adoption statistics
 #+AUTHOR: TurtleTech ehf.
 
 Public, aggregate adoption and distribution metrics for =Snapper= are refreshed automatically each week from public registry and scholarly APIs.
@@ -38,7 +38,7 @@ Machine-readable snapshot (including longitudinal history): [[https://snapper.tu
    Cumulative tracked downloads as of 2026-12-28 UTC (updated weekly via GitHub Actions).
 #+end_export
 
-* Package Registries & Releases
+* Package registries and releases
 
 | Channel | Package / Artifact | Latest | Total Downloads | Recent / Notes |
 |---------+--------------------+--------+-----------------+----------------|
@@ -46,12 +46,12 @@ Machine-readable snapshot (including longitudinal history): [[https://snapper.tu
 | [[https://pypi.org/project/snapper-fmt/][PyPI]] | =snapper-fmt= | =0.14.2= | 373,804 | 87,623 (30d), 39 releases |
 | [[https://github.com/TurtleTech-ehf/snapper/releases][GitHub Releases]] | =Release assets & installers= | =v0.14.2= | 17,086 | 44 tagged releases |
 
-* Documentation Traffic
+* Documentation traffic
 
 Documentation pages on =snapper.turtletech.us= use cookieless, privacy-respecting [[https://antics.turtletech.us/][Antics]] analytics.
 View the live read-only public dashboard: [[https://antics.turtletech.us][Antics public dashboard]].
 
-* Updating These Statistics
+* Updating these statistics
 
 This page and =docs/source/_static/stats.json= are regenerated automatically each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
 Last updated: *2026-12-28T15:37:18Z*.

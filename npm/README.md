@@ -1,7 +1,7 @@
-# Snapper MCP wrapper source
+# Snapper server wrapper source
 
-This directory contains wrapper source for Snapper's MCP server.
-It is not published on npm and is not an installation channel.
+This directory contains wrapper source for Snapper's Model Context Protocol (MCP) server.
+It stays private in this repository rather than publishing on npm as an installation channel.
 
 ## Supported installation
 
@@ -35,10 +35,12 @@ Add to your MCP configuration:
 
 ## Tools
 
-- **format_text** -- Format text with semantic line breaks (supports Org, LaTeX, Markdown, RST, Typst, plaintext; `clause_breaks`, `range`, `max_width`)
-- **detect_format** -- Detect document format from content
-- **check_formatting** -- `would_reformat` (same as CLI `--check`) plus fused/wrap/long line diagnostics
-- **split_sentences** -- Split text into individual sentences
+| Tool | Behavior |
+|---|---|
+| `format_text` | Formats text with semantic line breaks (Org, LaTeX, Markdown, reStructuredText, Typst, plaintext; `clause_breaks`, `range`, `max_width`). |
+| `detect_format` | Detects document format from content. |
+| `check_formatting` | Reports `would_reformat` (matching CLI `--check`) plus fused, wrapped, and long line diagnostics. |
+| `split_sentences` | Splits text into individual sentences. |
 
 ## Links
 

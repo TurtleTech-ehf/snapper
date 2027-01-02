@@ -115,9 +115,9 @@ Commits follow conventional commits, managed by =cocogitto= (=cog=):
 pixi run -e docs docbld
 #+end_src
 
-That exports org to RST, refreshes the Icelandic and Polish gettext catalogs, and builds HTML for =en=, =is=, and =pl=.
-RST, =.pot=, =.mo=, and =docs/build/= are gitignored.
-When org reference text changes (especially =formats.org=), commit the updated =docs/locale/**/*.po= files so the next Pages build does not keep v0.11 msgids.
+That exports org to reStructuredText, refreshes the Icelandic and Polish gettext catalogs, and builds HTML for =en=, =is=, and =pl=.
+Exported reStructuredText, =.pot=, =.mo=, and =docs/build/= are gitignored.
+When org reference text changes (especially =formats.org=), commit the updated =docs/locale/**/*.po= files so the next Pages build refreshes the v0.11 msgids.
 
 Or manually:
 

@@ -1,4 +1,4 @@
-#+title: snapper
+#+title: Snapper
 #+options: toc:nil num:nil title:nil
 
 #+begin_export rst
@@ -13,7 +13,7 @@ snapper
 file:../../site-svelte/static/snapper_logo.webp
 
 A fast, format-aware semantic line break formatter.
-Reformats prose so each sentence occupies its own line, producing minimal and meaningful git diffs when collaborating on papers and documentation.
+Reformats prose so each sentence occupies its own line, producing minimal, clear git diffs when collaborating on papers and documentation.
 
 For websites, [[https://snapper.turtletech.us/community/][try the reading switch]], [[https://snapper.turtletech.us/community/sites/][browse the directory]] or [[https://snapper.turtletech.us/community/#badge][get the turtle badge]].
 

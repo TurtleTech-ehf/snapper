@@ -1,7 +1,7 @@
 #+title: FAQ
 #+options: num:nil toc:nil
 
-* Why not just wrap at 80 columns?
+* Why avoid wrapping at 80 columns?
 :PROPERTIES:
 :CUSTOM_ID: why-not-80-columns
 :END:
@@ -15,7 +15,8 @@ Sentence-per-line formatting means a one-word change produces a one-line diff.
 :CUSTOM_ID: rendering
 :END:
 
-No. LaTeX, Org-mode, Markdown, RST, and most prose formats treat single newlines as whitespace.
+No.
+LaTeX, Org-mode, Markdown, reStructuredText, and most prose formats treat single newlines as whitespace.
 Two consecutive newlines start a new paragraph.
 Snapper preserves paragraph breaks (blank lines) and only changes where single newlines occur within a paragraph.
 
@@ -25,11 +26,12 @@ Will this cause problems?
 :CUSTOM_ID: collaborators
 :END:
 
-No. The formatting affects only whitespace within paragraphs.
+No.
+The formatting affects only whitespace within paragraphs.
 Collaborators can edit normally and their changes will merge cleanly.
 For fully transparent integration, use a git smudge/clean filter (see the how-to guide).
 
-* Why does snapper handle "Dr. Smith" correctly?
+* How does snapper handle abbreviations like =Dr. Smith=?
 :PROPERTIES:
 :CUSTOM_ID: abbreviations
 :END:
@@ -37,7 +39,7 @@ For fully transparent integration, use a git smudge/clean filter (see the how-to
 Snapper maintains curated abbreviation lists for English (80+), German, French, Icelandic, and Polish.
 After Unicode sentence boundary detection, it merges any splits that occurred at known abbreviation periods.
 Select a language with =--lang de= (or set =lang = "de"= in =.snapperrc.toml=).
-You can also add project-specific abbreviations via =extra_abbreviations= in the config file.
+Add project-specific abbreviations via =extra_abbreviations= in the config file.
 
 * What about non-English text?
 :PROPERTIES:
@@ -48,13 +50,13 @@ Snapper supports non-English text in two ways:
 
 1. *Rule-based abbreviation sets* for German (=de=), French (=fr=), Icelandic (=is=), and Polish (=pl=).
 Select with =--lang de=.
-The Unicode UAX #29 sentence boundary algorithm works across all languages.
+The Unicode Standard Annex #29 sentence boundary algorithm works across all languages.
 
 2. *Neural sentence detection* via nnsplit for 9 languages (en, de, fr, no, sv, zh, tr, ru, uk).
 Enable with =--neural --lang de=.
-Models download on first use (~4MB, cached).
+Models download on first use (~4 MB, cached).
 
-The rule-based approach handles most academic text well and runs about 40x faster than neural (~5ms vs ~200ms per file; see the neural-detection howto).
+The rule-based approach handles most academic text well and runs roughly 40 times faster than neural (~5 ms vs ~200 ms per file; see the neural-detection howto).
 Use neural for languages where abbreviation rules fall short (Chinese, Turkish, etc.).
 
 * Why does =snapper= conflict with openSUSE?
@@ -62,8 +64,8 @@ Use neural for languages where abbreviation rules fall short (Chinese, Turkish, 
 :CUSTOM_ID: name-collision
 :END:
 
-[[https://github.com/openSUSE/snapper][openSUSE snapper]] is a different project (Btrfs/LVM volume snapshots) that also installs a =snapper= binary.
-This formatter's crate name is =snapper-fmt=; installers ship both =snapper= and =snapper-fmt= as names for the same program.
+[[https://github.com/openSUSE/snapper][openSUSE snapper]] is a different project (Btrfs and Logical Volume Manager (LVM) snapshots) that also installs a =snapper= binary.
+This formatter's crate name is =snapper-fmt=; installers provide both =snapper= and =snapper-fmt= as names for the same program.
 On systems where openSUSE already owns =/usr/bin/snapper=, invoke =snapper-fmt= (or put the TurtleTech install directory first on =PATH=).
 
 * Can I use snapper as a library?
@@ -90,17 +92,17 @@ let output = format_text(input, &config).unwrap();
 :CUSTOM_ID: faq-performance
 :END:
 
-Snapper processes typical academic papers (10-50 pages) in under 10ms with the rule-based splitter.
-Neural mode adds ~200ms per file (model load + inference via tract, pure Rust ONNX).
+Snapper processes typical academic papers (10-50 pages) in under 10 ms with the rule-based splitter.
+Neural mode adds ~200 ms per file (model load and inference via tract, a pure Rust Open Neural Network Exchange (ONNX) runtime).
 No external runtime dependencies.
 
-* What about CRLF line endings?
+* What about =CRLF= line endings?
 :PROPERTIES:
 :CUSTOM_ID: crlf
 :END:
 
-Snapper detects the input's line ending convention (LF or CRLF) and preserves it in the output.
-Internally, processing normalizes to LF and converts back before writing.
+Snapper detects the input's line ending convention (=LF= or =CRLF=) and preserves it in the output.
+Internally, processing normalizes to =LF= and converts back before writing.
 
 * Can I skip formatting for specific sections?
 :PROPERTIES:
@@ -114,10 +116,10 @@ Use =snapper:off= and =snapper:on= pragmas in comments:
 - LaTeX: =% snapper:off= / =% snapper:on=; =% snapper:no-preamble= on =\input= chapters
 - Markdown: =<!-- snapper:off -->= / =<!-- snapper:on -->=
 - Typst: =// snapper:off= / =// snapper:on= (or a one-line =/* snapper:off */=)
-- RST/Plaintext: =snapper:off= / =snapper:on= on their own line
+- reStructuredText / Plaintext: =snapper:off= / =snapper:on= on their own line
 
 Text between these markers passes through unchanged.
-Useful for poetry, aligned text, or ASCII art.
+Useful for poetry, aligned text, or plain-text diagrams.
 
 * What formats does snapper support?
 :PROPERTIES:

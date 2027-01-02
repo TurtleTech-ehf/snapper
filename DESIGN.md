@@ -25,13 +25,14 @@ components:
   button-primary:
     backgroundColor: "{colors.teal}"
     textColor: "{colors.background}"
+
 ---
 
-# Design System: Snapper
+# Design system: Snapper
 
 ## Overview
 
-**Creative North Star: "The forest page"**
+**Visual reference: "The forest page"**
 
 (Inferred from `site-svelte/`.) The landing page sets its own custom properties: deep teal, coral, cream, and forest greens, with Atkinson Hyperlegible Next for text and JetBrains Mono for code.
 
@@ -81,7 +82,7 @@ The logo uses a 28px radius. Controls use 8px. Panels and the demo close at 12px
 
 - Text uses `var(--sans)` and the teal custom properties.
 
-## Do's and Don'ts
+## Do and don't
 
 ### Do:
 

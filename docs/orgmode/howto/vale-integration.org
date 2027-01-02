@@ -1,4 +1,4 @@
-#+title: Vale Integration
+#+title: Vale integration
 #+options: num:nil toc:nil
 
 * Overview
@@ -6,7 +6,7 @@
 :CUSTOM_ID: vale-integration-overview
 :END:
 
-Snapper ships a vale style package with two rules that flag lines needing semantic line breaks.
+Snapper includes a vale style package with two rules that flag lines needing semantic line breaks.
 For precise enforcement, use =snapper --check= directly in CI.
 
 * Style package setup

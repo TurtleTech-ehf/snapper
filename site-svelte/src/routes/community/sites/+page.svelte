@@ -8,7 +8,7 @@
 
   const url = 'https://snapper.turtletech.us/community/sites/';
   const title = 'Sites using Snapper | Community directory';
-  const description = 'Find blogs, research groups and documentation that let you read one sentence per line with Snapper. Try the switch in each site’s footer.';
+  const description = "Find blogs, research groups and documentation that let you read one sentence per line with Snapper. Try the switch in each site's footer.";
   const size = 6;
   const structured = JSON.stringify({
     '@context': 'https://schema.org',
@@ -88,7 +88,7 @@
   <section id="results" tabindex="-1" aria-label="Sites">
     <p role="status" aria-atomic="true">
       {#if matches.length}
-        {start + 1}–{start + visible.length} of {matches.length} {matches.length === 1 ? 'site' : 'sites'}
+        {start + 1}-{start + visible.length} of {matches.length} {matches.length === 1 ? 'site' : 'sites'}
       {:else}
         No sites match your search. Try another word or clear the search.
       {/if}

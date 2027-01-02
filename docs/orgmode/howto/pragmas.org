@@ -1,4 +1,4 @@
-#+title: Skip Regions with Pragmas
+#+title: Skip regions with pragmas
 #+options: num:nil toc:nil
 
 * Overview
@@ -6,9 +6,9 @@
 :CUSTOM_ID: pragmas-overview
 :END:
 
-Sometimes you need to prevent snapper from reformatting specific regions: hand-formatted poetry, aligned text, carefully laid-out tables in prose, or any text where line breaks carry meaning.
+Sometimes specific regions need hand-formatted line breaks: poetry, aligned text, prose tables, or any passage where line breaks carry meaning.
 
-Use =snapper:off= and =snapper:on= pragmas to mark regions that should pass through unchanged.
+To preserve those line breaks, mark the regions with =snapper:off= and =snapper:on= pragmas.
 LaTeX chapter files included with =\input= can add =% snapper:no-preamble= so snapper treats the file as body instead of waiting for =\begin{document}=.
 
 * Syntax by format
@@ -79,7 +79,7 @@ More prose that gets reformatted.
 :END:
 
 A bare line (the same payload as plaintext).
-A =..= comment is /not/ stripped, so =.. snapper:off= is not a pragma.
+A =..= comment stays untouched, so =.. snapper:off= has no pragma effect.
 
 #+begin_src rst
 Some prose that gets reformatted normally.
@@ -137,7 +137,7 @@ More prose that gets reformatted.
 :END:
 
 - Poetry or verse with intentional line breaks
-- ASCII art or diagrams in comments
+- Plain-text art or diagrams in comments
 - Carefully aligned reference lists
 - License headers with specific formatting
 - Text that should match an external source exactly
@@ -147,7 +147,7 @@ More prose that gets reformatted.
 :CUSTOM_ID: nesting
 :END:
 
-Pragmas do not nest.
+Pragmas operate flatly without nesting.
 A =snapper:off= disables formatting until the next =snapper:on=.
 If the file ends without a =snapper:on=, the rest of the file passes through unchanged.
 

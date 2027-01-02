@@ -77,7 +77,7 @@ formatter = ["ruff", "format", "-"]
 :CUSTOM_ID: fields
 :END:
 
-** lang
+** Field: =lang=
 :PROPERTIES:
 :CUSTOM_ID: field-lang
 :END:
@@ -87,7 +87,7 @@ Language code for the built-in abbreviation set used by the rule-based splitter.
 One of: =en= (default), =de=, =fr=, =is=, =pl=.
 Also selectable via =--lang= CLI flag.
 
-** extra_abbreviations
+** Field: =extra_abbreviations=
 :PROPERTIES:
 :CUSTOM_ID: field-extra-abbreviations
 :END:
@@ -97,26 +97,26 @@ Each entry names an abbreviation that should not trigger a sentence break when f
 Merged with the built-in list for the selected language.
 Useful for domain-specific terms your papers use frequently.
 
-** ignore
+** Field: =ignore=
 :PROPERTIES:
 :CUSTOM_ID: field-ignore
 :END:
 
 String array of glob patterns.
 Files matching these patterns get skipped during =--in-place= and =--check= operations.
-Does not affect stdin/stdout mode.
-An entry that is not a valid glob, such as an unclosed =[= or a =**= inside a name, is an error when the config is loaded.
+Stdin and stdout mode ignores this list.
+Invalid glob entries, such as an unclosed =[= or a =**= inside a name, fail config loading with an error.
 
-** format
+** Field: =format=
 :PROPERTIES:
 :CUSTOM_ID: field-format
 :END:
 
 String.
-Default format when auto-detection from file extension does not apply.
+Default format when file-extension auto-detection is unavailable.
 One of: =org=, =latex=, =markdown=, =rst=, =typst=, =plaintext=.
 
-** max_width
+** Field: =max_width=
 :PROPERTIES:
 :CUSTOM_ID: field-max-width
 :END:
@@ -126,7 +126,7 @@ Sentences exceeding this width get wrapped at word boundaries.
 Set to =0= for unlimited (the default).
 Also respects =max_line_length= from =.editorconfig= if present.
 
-** clause_breaks
+** Field: =clause_breaks=
 :PROPERTIES:
 :CUSTOM_ID: field-clause-breaks
 :END:
@@ -135,16 +135,16 @@ Boolean.
 Default: =false=.
 Also selectable via =--clause-breaks=.
 
-When true, snapper inserts a soft break after independent-clause punctuation (comma, semicolon, colon, em dash, or ASCII =--=) that is already followed by whitespace.
+When true, snapper inserts a soft break after independent-clause punctuation (comma, semicolon, colon, em dash, or double hyphen =--=) that is already followed by whitespace.
 
 - =max_width = 0= (the default): every such mark starts a new line.
   A sentence that is already one independent clause stays one line.
 - =max_width > 0=: overflowing sentences prefer those marks; a sentence that already fits stays on one line.
 
-Tokens such as =1,000=, =10:30=, URLs, =--flags=, and unspaced dashes never split.
+Numeric tokens such as =1,000=, =10:30=, URLs, =--flags=, and unspaced dashes also stay on one line and never split.
 =--check= uses the same mode when this flag or config is on.
 
-** lowercase_starts
+** Field: =lowercase_starts=
 :PROPERTIES:
 :CUSTOM_ID: field-lowercase-starts
 :END:
@@ -156,9 +156,9 @@ Also selectable via =--lowercase-starts=.
 When true, a lowercase word after a terminator and a space opens a sentence.
 Abbreviations such as =e.g.= and =vs.= still join.
 A per-format =lowercase_starts= overrides this top-level value.
-Editors and the LSP read the same key.
+Editors and the Language Server Protocol (LSP) server read the same key.
 
-** use_pandoc
+** Field: =use_pandoc=
 :PROPERTIES:
 :CUSTOM_ID: field-use-pandoc
 :END:
@@ -173,7 +173,7 @@ A render mismatch leaves the file unchanged and warns on stderr.
 A list item or blockquote at the end of the file still splits when the final newline is missing.
 Editors, wasm, and LSP stay on the native parsers.
 
-** long_threshold
+** Field: =long_threshold=
 :PROPERTIES:
 :CUSTOM_ID: field-long-threshold
 :END:
@@ -190,16 +190,15 @@ A =long= finding is never the sole cause of =--check= exit 1 unless =--strict-lo
 
 Add =[org]=, =[latex]=, =[markdown]=, =[rst]=, =[typst]=, or =[plaintext]= sections to override settings for specific formats.
 
-Per-format =extra_abbreviations= merge with the top-level list.
-Per-format =max_width= overrides the top-level value.
-Per-format =lowercase_starts= overrides the top-level value.
+Each per-format =extra_abbreviations= list merges with the top-level list.
+Both =max_width= and =lowercase_starts= replace the corresponding top-level values when set in a format section.
 
-The following keys are meaningful under =[latex]= only.
+The following format section keys apply under =[latex]= only.
 Missing keys (or empty arrays) keep the built-in lists; present entries are added to those lists.
 A regex =other:= key is rejected.
 Latexindent's pattern-based extra matching is not supported, and the error names the unknown field.
 
-** verbatim_envs (latex)
+** LaTeX field: =verbatim_envs=
 :PROPERTIES:
 :CUSTOM_ID: field-verbatim-envs
 :END:
@@ -207,10 +206,9 @@ Latexindent's pattern-based extra matching is not supported, and the error names
 String array of environment names treated like =minted= / =lstlisting= / =verbatim= / =comment= (=Region::Code=, no reflow).
 Built-in: =minted= / =minted*=, =lstlisting= / =lstlisting*=, =verbatim=, =comment=, Overleaf =Verbatim= / =boxedverbatim= / =tcblisting= / =tcblisting*= / =codeexample= / =tcbverbatimwrite= / =tcbwritetemp= / leftover =tcboutputlisting= / =tcbexternal= / =dispExample= / =dispExample*= / =dispListing= / =dispListing*=, fancyvrb =BVerbatim= / =BVerbatim*= / =LVerbatim= / =LVerbatim*= / =Verbatim*= / =SaveVerbatim= / =VerbatimOut= / fvextra =VerbatimWrite= / =VerbatimBuffer= / =VerbEnv=, verbments.sty =pyglist=, texments.sty / pygmentex.sty =pygmented=, moreverb =verbatimtab= / =verbatimwrite= / =listing= / =listingcont= / =listing*= / =listingcont*=, leftover sverb.sty =verbwrite= / =ignore= / =demo= / =demo*=, standard =alltt=, spverbatim.sty =spverbatim=, piton.sty =Piton=, latexindent =filecontents= / =filecontents*=, filecontentsdef.sty =filecontentsdef= / =filecontentsgdef= / =filecontentsdefmacro= / =filecontentsgdefmacro= / =filecontentshere= and starred twins =filecontentsdef*= / =filecontentsgdef*= / =filecontentshere*= plus aliases =filecontentsdefstarred= / =filecontentsgdefstarred= / =filecontentsherestarred=, scontents.sty =scontents= / =verbatimsc=, tree-sitter-latex =sagesilent= / =sageblock=, sagetex.sty =sageverbatim= / =sageexample= / =sagecommandline=, pythontex.sty =pycode= / =pycode*= / =pyblock= / =pyblock*= / =pyverbatim= / =pyverbatim*= / =pyconsole= / =pyconsole*= / =pygments= / =sympycode= / =sympyblock= / =sympyverbatim= / =sympyconsole= / =pylabcode= / =pylabblock= / =pylabverbatim= / =pylabconsole= and starred twins, leftover default-family =pyconcode= / =pyconverbatim= / =pysub= / =pyconsub= / =sympyconcode= / =sympyconverbatim= / =sympysub= / =sympyconsub= / =pylabconcode= / =pylabconverbatim= / =pylabsub= / =pylabconsub= / =pythontexcustomcode=, option-family =usefamily= leftovers (=rubycode= representative; ruby / rb / julia / juliacon / jl / matlab / octave / bash / sage / rust / rs / R / Rcon / perl / pl / perlsix / psix / javascript / js), pythonhighlight.sty =python=, pyluatex.sty =pythonq= / =pythonrepl=, showexpl.sty =LTXexample=, luamplib.dtx =mplibcode=, luacode.sty leftover =luaexec=, and codehigh.sty =codehigh= / =demohigh= / =codehigh*= / =demohigh*=.
 
-
 Adding an unlisted name stops reflow of that environment.
 
-** structure_envs (latex)
+** LaTeX field: =structure_envs=
 :PROPERTIES:
 :CUSTOM_ID: field-structure-envs
 :END:
@@ -220,7 +218,7 @@ Built-in: the =NON_PROSE_ENVS= list (equation, align, tabular, tikzpicture, and 
 Figure/table chrome stays Structure; the =\caption= long argument is Prose.
 Adding =algorithm= stops reflow of that environment.
 
-** verbatim_commands (latex)
+** LaTeX field: =verbatim_commands=
 :PROPERTIES:
 :CUSTOM_ID: field-verbatim-commands
 :END:
@@ -228,38 +226,34 @@ Adding =algorithm= stops reflow of that environment.
 String array of extra command names tokenized like the built-in verb command before sentence split.
 The next character after the name is the delimiter.
 Built-in names are leftover =verb= / =verb*=, leftover =lstinline=, =lstinputlisting=, leftover =spverb=, leftover =mintinline=, =inputminted=, leftover =mint=, leftover fancyvrb =Verb= / =Verb*= / leftover =SaveVerb= / leftover =UseVerb= / leftover =UseVerbatim= / leftover =LUseVerbatim= / leftover =BUseVerbatim= / leftover =\DefineShortVerb= / =\UndefineShortVerb= / leftover fvextra =EscVerb= / leftover fvextra =VerbatimInsertBuffer= / =VerbatimClearBuffer= / =InsertBuffer= / =IterateBuffer= / =VerbatimInput= / =BVerbatimInput= / =LVerbatimInput=, piton.sty leftover =\piton= / =\PitonInputFile= / =\PitonInputFileT= / =\PitonInputFileF= / =\PitonInputFileTF=, tools/verbatim.sty =\verbatiminput=, tcolorbox =\tcbinputlisting=, pythontex.sty =\inputpy= / =\inputpycon= / =\inputpylab= / =\inputsympy= / leftover inline =\py= / =\pyc= / =\pys= / =\pyb= / =\pyv= / =\pycon= and twins / =\sympy= / =\pylab= and twins / leftover usefamily =\ruby= / =\rb= / =\julia= / =\jl= / =\matlab= / =\octave= / =\bash= / =\sage= / =\rust= / =\rs= / =\R= / =\perl= / =\pl= / =\perlsix= / =\psix= / =\javascript= / =\js= and twins / =\inputpygments= / =\pygment= / leftover =\pythontexcustomc=, pythonhighlight.sty =\inputpython= / =\inputpythonfile= / leftover =\pyth=, catchfilebetweentags.sty =\CatchFileBetweenTags= / =\CatchFileBetweenDelims= / =\ExecuteMetaData=, catchfile.sty leftover =\CatchFileDef= / =\CatchFileEdef=, moreverb =\listinginput= / leftover =\verbatimtabinput= / =\verbatimtabinput*= / leftover =\verbatimwrite= / =\verbatimwrite*= / leftover =\listingcont=, sagetex =\sageinput= / leftover inline =\sageplot= / =\sagestr=, scontents leftover =\Scontents= / =\Scontents*= / =\typestored= / =\getstored= / =\mergesc= / =\meaningsc= / =\foreachsc=; =lstinline= still accepts optional =[...]= and ={...}=.
-=verb= / =verb*= / =lstinline= / =spverb= take a delimiter or, for =lstinline=, optional =[...]= then a delimiter or ={...}=; following flush prose stays on its own line.
-=mintinline= / =mint= take optional =[...]=, a ={lang}= argument, then a delimiter or ={...}= body; following flush prose stays on its own line.
-=\inputminted= takes the same optional =[...]= and ={lang}= then a required ={filename}=; following flush prose stays on its own line.
-=SaveVerb= takes optional =[...]=, a ={name}= argument, then the same delimiter body as =Verb=; following flush prose stays on its own line.
-=UseVerb= / =UseVerb*= take optional =[...]= then a required ={name}=; =UseVerbatim= / =LUseVerbatim= / =BUseVerbatim= take optional =[...]= then a required ={name}=; following flush prose stays on its own line.
-leftover =\DefineShortVerb= takes optional =[...]= then a ={char}=; leftover =\UndefineShortVerb= takes a ={char}=; following flush prose stays on its own line.
-=Verb= takes a delimiter like =verb=; =EscVerb= takes a delimiter or ={code}=; following flush prose stays on its own line.
-=\VerbatimInsertBuffer= / =\InsertBuffer= take optional =[...]=; =\VerbatimClearBuffer= takes no args; =\IterateBuffer= takes optional =[...]= then a required ={cmd}=; following flush prose stays on its own line.
-=\piton|...|= is verb-like (interior =.!?%= stay one token); =\piton{...}= stays one token via the generic command argument; following flush prose stays on its own line.
-=\lstinputlisting= takes optional =[...]= then a required ={filename}=; following flush prose stays on its own line.
-=\VerbatimInput= / =\BVerbatimInput= / =\LVerbatimInput= take optional =[...]= then a required ={filename}=; following flush prose stays on its own line.
-=\verbatiminput= / =\verbatiminput*= take a required ={filename}=; following flush prose stays on its own line.
-=\PitonInputFile= takes optional =<...>=, optional =[...]=, then a required ={filename}=; following flush prose stays on its own line.
-=\PitonInputFileT= / =\PitonInputFileF= take the same optional args then ={file}= and one extra required brace; =\PitonInputFileTF= takes two extra braces; following flush prose stays on its own line.
-=\tcbinputlisting= takes one required ={keyval}= group; following flush prose stays on its own line.
-=\inputpy= / =\inputpycon= take optional =[...]= then a required ={filename}=; following flush prose stays on its own line.
-=\py= / =\pyc= / =\pys= / =\pyb= / =\pyv= / =\pycon= and twins / =\sympy= / =\pylab= and twins take optional =[...]= then a delimiter or ={body}=; following flush prose stays on its own line.
-=\inputpygments= takes optional =[...]=, ={lang}=, then a required ={filename}=; =\pygment= takes ={lang}= then a delimiter or ={code}= body; following flush prose stays on its own line.
-=\inputpython= takes required ={file}= ={first}= ={last}=; =\inputpythonfile= takes required ={file}= then optional =[first]= =[last]=; following flush prose stays on its own line.
-=\pyth= takes a delimiter or ={code}= body; following flush prose stays on its own line.
-=\CatchFileBetweenTags= takes ={macro}= ={file}= ={tag}=; =\CatchFileBetweenDelims= takes ={macro}= ={file}= ={start}= ={end}=; =\ExecuteMetaData= takes optional =[file]= then ={tag}=; following flush prose stays on its own line.
-=\CatchFileDef= / =\CatchFileEdef= take ={macro}= ={file}= ={setup}=; following flush prose stays on its own line.
-=\listinginput= takes optional =[interval]= then required ={start}= and ={filename}=; following flush prose stays on its own line.
-=\verbatimtabinput= / =\verbatimtabinput*= take optional =[tabwidth]= then a required ={filename}=; following flush prose stays on its own line.
-=\verbatimwrite= / =\verbatimwrite*= take a required ={filename}=; following flush prose stays on its own line.
-leftover =\listingcont= takes no args; following flush prose stays on its own line.
-=\sageinput= takes optional =[...]= then a required ={filename}=; following flush prose stays on its own line.
-=\sageplot= takes optional =[ltx opts]= =[fmt]= then a required ={graphics}=; =\sagestr= takes a required ={code}=; following flush prose stays on its own line.
-=\inputsc= takes optional =[...]= then a required ={name}=; following flush prose stays on its own line.
-=\pythontexcustomc= takes optional =[begin|end]=, a required ={type}=, then a delimiter or ={code}= body; following flush prose stays on its own line.
-=\Scontents= / =\Scontents*= take optional =[...]= then a standard or verbatim arg; =\typestored= / =\getstored= / =\mergesc= / =\meaningsc= / =\foreachsc= take optional =[...]= then a required ={seq}=; following flush prose stays on its own line.
-Adding another name keeps that command's delimited body atomic and treats an inner =%= as content, not a comment.
+After every command below, following flush prose stays on its own line:
+
+- =verb= / =verb*= / =lstinline= / =spverb= take a delimiter or, for =lstinline=, optional =[...]= then a delimiter or ={...}=.
+- =mintinline= / =mint= take optional =[...]=, a ={lang}= argument, then a delimiter or ={...}= body.
+- =\inputminted= takes optional =[...]=, ={lang}=, and a required ={filename}=.
+- =SaveVerb= takes optional =[...]=, a ={name}= argument, then the same delimiter body as =Verb=.
+- =UseVerb= / =UseVerb*= and =UseVerbatim= / =LUseVerbatim= / =BUseVerbatim= take optional =[...]= then a required ={name}=.
+- =\DefineShortVerb= takes optional =[...]= then a ={char}=; =\UndefineShortVerb= takes a ={char}=.
+- =Verb= takes a delimiter like =verb=; =EscVerb= takes a delimiter or ={code}=.
+- =\VerbatimInsertBuffer= / =\InsertBuffer= take optional =[...]=; =\VerbatimClearBuffer= accepts zero arguments; =\IterateBuffer= takes optional =[...]= then a required ={cmd}=.
+- =\piton|...|= is verb-like (interior =.!?%= stay one token); =\piton{...}= stays one token via the generic command argument.
+- =\lstinputlisting=, =\VerbatimInput= / =\BVerbatimInput= / =\LVerbatimInput=, =\inputpy= / =\inputpycon=, and =\sageinput= take optional =[...]= then a required ={filename}=.
+- =\verbatiminput= / =\verbatiminput*= and =\verbatimwrite= / =\verbatimwrite*= take a required ={filename}=.
+- =\PitonInputFile= takes optional =<...>=, optional =[...]=, then a required ={filename}=; =\PitonInputFileT= / =\PitonInputFileF= add one extra required brace; =\PitonInputFileTF= adds two extra braces.
+- =\tcbinputlisting= takes one required ={keyval}= group.
+- =\py= / =\pyc= / =\pys= / =\pyb= / =\pyv= / =\pycon= and twins / =\sympy= / =\pylab= and twins take optional =[...]= then a delimiter or ={body}=.
+- =\inputpygments= takes optional =[...]=, ={lang}=, then a required ={filename}=; =\pygment= takes ={lang}= then a delimiter or ={code}= body.
+- =\inputpython= takes required ={file}= ={first}= ={last}=; =\inputpythonfile= takes required ={file}= then optional =[first]= =[last]=.
+- =\pyth= takes a delimiter or ={code}= body.
+- =\CatchFileBetweenTags= takes ={macro}= ={file}= ={tag}=; =\CatchFileBetweenDelims= takes ={macro}= ={file}= ={start}= ={end}=; =\ExecuteMetaData= takes optional =[file]= then ={tag}=.
+- =\CatchFileDef= / =\CatchFileEdef= take ={macro}= ={file}= ={setup}=.
+- =\listinginput= takes optional =[interval]= then required ={start}= and ={filename}=; =\verbatimtabinput= / =\verbatimtabinput*= take optional =[tabwidth]= then a required ={filename}=; =\listingcont= requires zero arguments.
+- =\sageplot= takes optional =[ltx opts]= =[fmt]= then a required ={graphics}=; =\sagestr= takes a required ={code}=.
+- =\inputsc= takes optional =[...]= then a required ={name}=.
+- =\pythontexcustomc= takes optional =[begin|end]=, a required ={type}=, then a delimiter or ={code}= body.
+- =\Scontents= / =\Scontents*= take optional =[...]= then a standard or verbatim arg; =\typestored= / =\getstored= / =\mergesc= / =\meaningsc= / =\foreachsc= take optional =[...]= then a required ={seq}=.
+
+Adding another name keeps that command's delimited body atomic and treats an inner =%= as literal content.
 
 * Code-block sections (=[code.<lang>]=)
 :PROPERTIES:
@@ -269,7 +263,7 @@ Adding another name keeps that command's delimited body atomic and treats an inn
 Each =[code.<lang>]= table configures how fenced or delimited source blocks for that language are handled.
 =snapper init= writes seed entries for common languages (=rust=, =python=, =toml=, =lua=, =lisp=, =html=, =javascript=).
 
-** line_comment
+** Code field: =line_comment=
 :PROPERTIES:
 :CUSTOM_ID: field-line-comment
 :END:
@@ -278,10 +272,10 @@ String.
 Marker for single-line comments (for example ="//"= or ="#"=).
 Comment text after the marker is reflowed with the sentence splitter; the marker and indentation are preserved.
 
-A marker that repeats or decorates this one keeps its written form, so =///= and =//!= survive a split instead of collapsing to =//=.
+A comment marker that repeats or decorates this one keeps its written form, so =///= and =//!= survive a split instead of collapsing to =//=.
 A =#!= shebang is left alone.
 
-Where a grammar backs the language (see [[#grammar-backed-languages]]), the reflow also reaches a comment that follows code on the same line, aligning continuation sentences under the comment:
+When a grammar backs the language (see [[#grammar-backed-languages]]), comment marker reflow also reaches a comment that follows code on the same line, aligning continuation sentences under the comment:
 
 #+begin_src rust
 let n = 1; // First sentence.
@@ -291,7 +285,7 @@ let n = 1; // First sentence.
 Without a grammar the marker must open the line.
 That rule keeps the =//= inside ="// not a comment."= out of the reflow.
 
-** block_comment
+** Code field: =block_comment=
 :PROPERTIES:
 :CUSTOM_ID: field-block-comment
 :END:
@@ -301,7 +295,7 @@ One-line and multi-line block comments are reflowed as prose between the markers
 Both markers keep their written form, so =/**= and its =*= column survive.
 A comment whose rows already hold one sentence each stays as written, and so does a comment that shares its closing line with code.
 
-** string_delims
+** Code field: =string_delims=
 :PROPERTIES:
 :CUSTOM_ID: field-string-delims
 :END:
@@ -314,7 +308,7 @@ The tracking stays conservative: an unbalanced quote, such as a Rust lifetime or
 
 Grammar-backed languages ignore this field; the parse already knows which bytes belong to a string.
 
-** escape
+** Code field: =escape=
 :PROPERTIES:
 :CUSTOM_ID: field-escape
 :END:
@@ -322,16 +316,16 @@ Grammar-backed languages ignore this field; the parse already knows which bytes 
 String holding one character that escapes the next inside a string literal.
 Defaults to a backslash.
 
-** formatter
+** Code field: =formatter=
 :PROPERTIES:
 :CUSTOM_ID: field-formatter
 :END:
 
 String array treated as argv for =std::process::Command=.
 Only runs when the CLI flag =--format-code= is set.
-Missing binaries, non-zero exits, and a ~30s watchdog timeout each leave the reflowed body in place (non-fatal).
+Missing binaries, non-zero exits, and a ~30 s watchdog timeout each leave the reflowed body in place (non-fatal).
 
-If a language has no =[code.<lang>]= entry (or the fence has no language), the block body passes through unchanged aside from normal trailing-newline preservation.
+When a language has no =[code.<lang>]= entry (or the fence has no language), the block body likewise stays in place unchanged aside from normal trailing-newline preservation.
 
 ** Grammar-backed languages
 :PROPERTIES:
@@ -341,13 +335,13 @@ If a language has no =[code.<lang>]= entry (or the fence has no language), the b
 The =treesitter= feature, on by default, parses code blocks in =rust=, =python=, =javascript=, =c=, =cpp=, =go=, =bash= and =html= to tell a comment from a string.
 Fence aliases resolve as well: =rs=, =py=, =js=, =sh=.
 
-A build feature governs this, not a config field, and a =[code.<lang>]= entry remains required.
+A build feature governs this behavior alongside the required =[code.<lang>]= entry.
 The grammar decides which bytes form a comment; the entry supplies the markers used to re-emit it.
 
 Two builds carry no grammars and fall back to the scanner for every language:
 
-- =wasm32-unknown-unknown=, the target behind the Obsidian and Word integrations, where the C runtime and its grammars would need a =wasm= libc.
-- Any build configured with =--no-default-features= that does not opt back in.
+- =wasm32-unknown-unknown=, where the Obsidian and Word integrations omit the C runtime and its grammars to avoid bundling a =wasm= libc.
+- Any build configured with =--no-default-features= that leaves =treesitter= disabled.
 
 The VS Code extension runs the CLI rather than the wasm build, so it has grammars.
 
@@ -355,7 +349,7 @@ The scanner reads [[#field-string-delims][string_delims]] to find trailing comme
 A grammar still wins on raw strings, heredocs, triple-quoted strings and nested comments, where quote counting alone gives the wrong answer.
 
 Block comments stay on the scanner.
-A close marker inside a string does not end the comment, so =let s = "*/";= in a =/* ... */= block stays in the comment.
+A close marker inside a string leaves the comment open, so =let s = "*/";= in a =/* ... */= block stays in the comment.
 When the closer is itself a quote sequence (="""=, ='''=), the first match is the closer, which is how Python docstrings reflow.
 
 * Path rules
@@ -366,16 +360,16 @@ When the closer is itself a quote sequence (="""=, ='''=), the first match is th
 Add an ordered =[[path]]= array to override settings for files that match a glob.
 The first matching rule wins.
 Later rules are not consulted.
-Globs are relative to the directory that holds =.snapperrc.toml=.
+Globs are relative to the directory containing =.snapperrc.toml=.
 A relative path is joined to the working directory and then made relative to that directory.
-A path outside the config directory does not match.
+Paths outside the config directory stay unmatched.
 Both the file and the config directory are canonicalized, so a symlink to the tree still matches.
 A pattern with no slash also matches the file name, so =*.md= covers =docs/a.md=.
 A leading =./= is ignored, and a trailing slash means the directory and everything under it.
 =docs/= matches =docs/a.md= and =docs/sub/a.md=.
 Every =[[path]]= rule needs a non-empty =glob= or =globs= entry.
-A missing or empty pattern is an error and the run exits 1.
-An unknown key, such as =max_wdith=, is also an error and the message names the field.
+A missing or empty pattern causes config loading to exit 1.
+An unknown key, such as =max_wdith=, also fails with an error naming the field.
 =**= crosses directories.
 =*= and =?= stay inside one directory.
 Character classes, braces, escapes, and a =**= that is not its own segment are not matched as written.
@@ -402,7 +396,7 @@ Keys that the matching rule leaves unset fall through to the per-format section 
 It applies when the command line did not pass =--format=.
 =ignore = true= skips the file during =--check= and =--in-place=, the same way the top-level =ignore= list does.
 The same skip leaves stdin unchanged when =--stdin-filepath= matches, and the language server reports no diagnostics and makes no edits.
-The MCP =format_text= and =check_formatting= tools do the same when their =path= is set.
+The Model Context Protocol (MCP) =format_text= and =check_formatting= tools do the same when their =path= is set.
 The WASM API does the same when =set_path= and =add_ignore= name a match.
 Both use the =[[path]]= matcher.
 The language server reads the same width, break, abbreviation, and threshold keys.

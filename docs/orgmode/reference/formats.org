@@ -1,6 +1,6 @@
 #+OPTIONS: num:nil toc:nil
 
-* Supported Formats
+* Supported formats
 :PROPERTIES:
 :CUSTOM_ID: supported-formats
 :END:
@@ -18,22 +18,20 @@ The classification depends on the format.
 :PROPERTIES:
 :CUSTOM_ID: org-structure
 :END:
-- Non-source =#+BEGIN_*= ...
-=#+END_*= fences, and the bodies of literal blocks (example, export, comment, verse).
+- Non-source =#+BEGIN_*= through =#+END_*= fences, and the bodies of literal blocks (example, export, comment, verse).
 An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
-- Dynamic blocks (=#+BEGIN: NAME= ... =#+END:=), including the generated body
-- Quote, center, and special-block (NOTE and other unknown NAME) open/close lines
+- Dynamic blocks (=#+BEGIN: NAME= through =#+END:=), including the generated body
+- Quote, center, and special-block (=NOTE= and other unknown block names) open/close lines
 - Verse-block body (org-element verse-lines; leftover opaque walker, GitHub #395)
-- Special-block interiors (NOTE, ABSTRACT, WARNING, ...) reflow as prose
-- =:PROPERTIES:= ...
-=:END:= drawers
-- =#+KEYWORD:= directives (TITLE, AUTHOR, DATE, OPTIONS, NAME, ATTR_*, CAPTION, etc.), any case, including =#+CAPTION[short]:= and =#+CAPTION[short]+:=.
+- Special-block interiors (=NOTE=, =ABSTRACT=, =WARNING=, and others) reflow as prose
+- =:PROPERTIES:= through =:END:= drawers
+- =#+KEYWORD:= directives (=TITLE=, =AUTHOR=, =DATE=, =OPTIONS=, =NAME=, =ATTR_*=, =CAPTION=, and similar), any case, including =#+CAPTION[short]:= and =#+CAPTION[short]+:=.
   The whole line stays unchanged
 - Standalone bracket-link lines (=[[file:plot.png]]=)
 - Table rows (lines starting with =|=)
 - Comment lines (starting with =#= but not =#+= )
 - Column-0 diary-sexp lines (=%%(...)=; org-element-diary-sexp-parser)
-- Full headline lines (stars, optional TODO keyword, and title text), and the planning line right below one
+- Full heading lines (stars, optional =TODO= keyword, and title text), and the planning line right below one
 - Lines indented with a tab
 - List item markers (=-=, =+=, =1.=, including a tab after the bullet).
   An ordered marker is one or more digits.
@@ -43,14 +41,14 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
   Two blank lines end the plain list.
   An item also ends at a line indented less than or equal to its bullet, so a two-space line stays in a column-0 item.
   A line indented like a child bullet ends that child and stays in the parent
-- LaTeX environments (=\begin{equation}= ... =\end{equation}=, =\begin{align}=, etc.).
+- LaTeX environments (=\begin{equation}= through =\end{equation}=, =\begin{align}=, and similar).
   An unmatched =\begin{env}= is a paragraph (org-element latex-environment-parser)
-- Display math (=\[= ... =\]=)
+- Display math (=\[= through =\]=)
 - Line breaks (org-element-line-break-parser: =\\= plus optional spaces or tabs at end of line)
 - A line that is only an export snippet (=@@latex:\newpage@@=).
   Trailing prose after the closer stays Prose.
 
-*** Code regions (=#+BEGIN_SRC= ... =#+END_SRC=)
+*** Code regions (=#+BEGIN_SRC= through =#+END_SRC=)
 :PROPERTIES:
 :CUSTOM_ID: org-code
 :END:
@@ -64,12 +62,13 @@ An unmatched =#+BEGIN_EXPORT= is a paragraph (org-element export-block-parser)
 :PROPERTIES:
 :CUSTOM_ID: org-prose
 :END:
-- Paragraph text
-- List item text (after the marker); continuation sentences hang at the marker width so Org rejoins the item
-- Quote, center, and special-block inner text
+- Paragraph text.
+- List item text after the marker.
+  Continuation sentences hang at the marker width so Org rejoins the item.
+- Quote, center, and special-block inner text.
 - Indented text, which keeps its indent.
-  A paragraph whose lines start at different columns is reflowed one run of equal columns at a time
-- An overlong bracket link that opens a paragraph keeps the next word on its line.
+  A paragraph whose lines start at different columns is reflowed one run of equal columns at a time.
+- An overlong opening bracket link keeps the next word on its line.
   A line that is only the link is structure, and emitting it alone would take the paragraph out of the prose region
 - Column-0 =[fn:= remains beside the words already written there.
 - Wraps that end on =\\= pull the following word back up.
@@ -194,7 +193,7 @@ These tokens within prose are not split across lines:
 :CUSTOM_ID: markdown-structure
 :END:
 - Front matter (=---= or =+++=  delimited at file start)
-- Full ATX heading lines (=#= … =######= including title text)
+- Full ATX heading lines (=#= through =######=, including title text)
 - Empty ATX headings (a mark line with no title text) stay Structure
 - Setext headings (title line plus a line of one or more = or - characters).
   A wrap cut that would park a short underline at column 0 escapes it
@@ -249,7 +248,7 @@ These tokens within prose are not split across lines:
 - Strikethrough: =~~strike~~= (GFM)
 - Inline code: a run of =n= backticks closes on the next run of the same length
 - Links and images: =[text](url)=, =![alt](url)=
-- Inline math: =$...$= / =$$...$$=
+- Inline math: =$x$= / =$$x$$=
 
 ** reStructuredText (=--format rst=)
 :PROPERTIES:
@@ -268,22 +267,18 @@ These tokens within prose are not split across lines:
   A paragraph whose text is only =::= is that marker, and so is =::= on the last line of a paragraph.
   A two-character title underlined with =::= stays a section
 - Section titles and underlines (=====, =-----=, etc.).
-  A wrap cut that would park a solid Docutils =Body.line= adornment at column 0 skip-cuts the token onto the previous line.
-  A wrap cut that would park a Docutils simple-table border at column 0 skip-cuts the token onto the previous line.
-  A wrap cut that would park a Docutils grid-table top (=+---+=) at column 0 skip-cuts the token onto the previous line.
-  A wrap cut that would park a Jinja statement (=\{% ... %\}=) or a Docutils anonymous target (=__ uri=) at column 0 skip-cuts the token onto the previous line.
-  The indented link block under that target stays structure until a blank line.
-  A wrap cut that would park a plus fragment (=+===+=, =+foo=) at column 0 skip-cuts the token onto the previous line.
-- Field lists (=:Author:=, =:Date:=, etc.)
-- Empty list items, empty doctest openers, and empty field-list markers at EOL stay Structure
+  Whenever wrapping would move a solid Docutils =Body.line= adornment, a simple-table border, a grid-table top (=+---+=), a plus fragment (=+===+=, =+foo=), a Jinja statement (=\{% stmt %\}=), or an anonymous target (=__ uri=) to column 0, snapper skip-cuts that token onto the previous line.
+  Any indented link block beneath an anonymous target stays structure until a blank line.
+- Field lists (=:Author:=, =:Date:=, etc.).
+- Empty markers at end of line stay Structure (list items, doctest openers, and field-list markers).
 - Comments (=..= without a directive name and =::= behind it).
-  A comment that mentions =std::vector= is a comment
-- Grid and simple tables (lines starting with =|= or =+=)
-- A term and the first block of its definition
-- =.. parsed-literal::= and =.. line-block::= with more than one line
-- A paragraph that starts like a numbered item but goes on at the same column, which Docutils reads as text
-- The first line behind a marker, when a later paragraph of the same body starts at another column
-- Lines indented with a tab
+  A comment that mentions =std::vector= remains a comment.
+- Grid and simple tables (lines starting with =|= or =+=).
+- A term and the first block of its definition.
+- Multi-line =.. parsed-literal::= and =.. line-block::= blocks.
+- Numbered-style paragraphs that continue at the same column, which Docutils parses as text.
+- The first line behind a marker stays Structure when a later paragraph of the same body starts at another column.
+- Lines indented with a tab.
 
 *** Code regions (=.. code-block:: LANG=)
 :PROPERTIES:
@@ -306,8 +301,8 @@ These tokens within prose are not split across lines:
 :CUSTOM_ID: rst-inline
 :END:
 - Substitution references: =|fig. 1|= / =|version|= / =|name|_= / =|name|__= (Docutils Inliner.substitution_ref).
-  Interior punctuation is not a sentence or wrap boundary.
-  The use stays Prose, not Structure (line-block is =|= plus space or EOL)
+  Interior punctuation stays inside the token rather than splitting or wrapping.
+  The reference stays in Prose, whereas a line block opens with =|= followed by a space or end of line.
 
 *** Auto-detection
 :PROPERTIES:
@@ -321,8 +316,7 @@ Extensions: =.rst=, =.rest=
 :END:
 
 Native markup for =.typ= files.
-Pandoc's typst reader is still available with =--use-pandoc=.
-The default path does not call pandoc.
+Pandoc's typst reader remains available via =--use-pandoc=, while the default path runs the native parser directly.
 
 *** Structure regions (unchanged)
 :PROPERTIES:
@@ -334,7 +328,7 @@ The default path does not call pandoc.
 - Every line that starts inside code, a string, raw text, or an equation
 - A content closer (=]=) and the rest of its line
 - Line comments (=//=) and block comments (=/* */=)
-- Display math: the lines of a =$= block, or a line that starts with =$ ... $=
+- Display math: the lines of a =$= block, or a line that starts with =$ x $=
 - An item that opens with a block of its own (=- = Title=, =- - nested=)
 - Lines indented with a tab
 - =// snapper:off= / =// snapper:on= and =/* snapper:off */=
@@ -355,8 +349,8 @@ The default path does not call pandoc.
 - List (=-=, =+=, =1.=) and term bodies, hung at the marker
 - Bodies of content blocks, hung at their indent
 - An equation that runs over a line end inside a sentence is joined
-- A line keeps its end when it holds a =#= expression, ends in a comment, or ends in a hard break (=\=)
-- A line end next to Chinese or Japanese text stays, and no line break goes next to it: Typst does not read it like a space
+- A line keeps its end when it contains a =#= expression, ends in a comment, or ends in a hard break (=\=).
+- Line ends adjacent to Chinese or Japanese text stay untouched, and no line break goes next to them, since Typst treats that break literally rather than as a space.
 - A closed content call on a prose line (=#emph[Dr. Smith.]=) stays in the sentence
 - Typst equals headings join the prior clause after a period.
 - A Typst marker keeps its line when the next word would open a block.
@@ -378,21 +372,21 @@ Extensions: =.typ=, =.typst=.
 A path with one of those extensions is Typst even when the text looks like another format.
 
 With no path, snapper scores the whole document.
-Lines inside a closed backtick fence are ignored, and a marker is a fence only when a matching closer exists.
-A ~~~ line is not a fence, because ~ is a non-breaking space in Typst.
-A heading inside a backtick fence is not a heading.
+Lines inside a closed backtick fence stay ignored, and a backtick marker opens a fence only when a matching closer exists.
+A =~~~= line parses as prose since =~= is a non-breaking space in Typst.
+Any heading line inside a backtick fence stays code text.
 
-A Typst signal is a statement Typst 0.15.1 accepts to the end of that statement.
-A =#let= or =#set= counts when its parentheses close and the right-hand side is finished, including =#let x = 1 + 2=.
-An unclosed parenthesis keeps the following lines inside that statement, so a later =#set= there is not a separate signal.
+A Typst signal is a complete statement accepted by Typst 0.15.1.
+A =#let= or =#set= counts once its parentheses close and the right-hand side finishes, including =#let x = 1 + 2=.
+An unclosed parenthesis keeps the following lines inside that same statement, absorbing any later =#set= inside it.
 Delimiters and hashes count in code, outside strings and comments.
 Each opener closes on its matching closer, and a mismatched closer in code ends that statement.
-A parenthesis or brace inside a content block is markup, so the code bracket stays open.
+A parenthesis or brace inside a content block stays markup, leaving the outer code bracket open.
 An unclosed string keeps the following lines inside that string.
 Block comments nest, and a line comment ends on its own line.
-A dotted selector names a real element, and a show body is a name that compiles in that position.
-=#show: h=, =#show heading: h=, and =#let ieee( bring the figures.= are not signals.
-A hyphenated word such as =#import-export= is one identifier, not a keyword.
+A dotted selector names a real element, and a show body names an expression valid in that position.
+Incomplete or bare forms such as =#show: h=, =#show heading: h=, and =#let ieee( bring the figures.= score zero.
+A hyphenated word such as =#import-export= parses as a single identifier.
 
 ** AsciiDoc (=--format asciidoc=)
 :PROPERTIES:
@@ -400,17 +394,16 @@ A hyphenated word such as =#import-export= is one identifier, not a keyword.
 :END:
 
 Native markup for =.adoc= and =.asciidoc=.
-Pandoc's asciidoc reader is still available with =--use-pandoc=.
-The default path does not call pandoc.
-=.asc= is left alone, because that extension is also OpenPGP armor.
+Pandoc's asciidoc reader remains available via =--use-pandoc=, while the default path runs the native parser directly.
+Snapper skips =.asc= files since OpenPGP armor shares that extension.
 
 *** Structure regions (unchanged)
 :PROPERTIES:
 :CUSTOM_ID: asciidoc-structure
 :END:
-- Column-0 headings (one or more equals signs or hash signs, then a space and a title)
-- A two-line heading: a title, then a line of equals signs, hyphens, =~=, =^=, or =+= that is as long as the title, give or take one character.
-  A longer or shorter line of hyphens opens a listing
+- Column-0 headings (one or more equals signs or hash signs, followed by a space and a title).
+- Two-line headings: a title underlined by equals signs, hyphens, =~=, =^=, or =+= within one character of the title length.
+  A longer or shorter line of hyphens opens a listing.
 - The document header: every line below the title up to the first blank one
 - Attribute lines (=:author: Name=), with the lines a value goes on over, and block titles (=.Title=)
 - Comments (=//=), anchors (=[[id]]=), and attribute lists (=[source,rust]=)
@@ -429,10 +422,8 @@ The default path does not call pandoc.
 :PROPERTIES:
 :CUSTOM_ID: asciidoc-code
 :END:
-- A listing or literal that follows =[source]= or =[source,lang]=
-- A backtick fence of three or more marks, with an optional language tag
-- Fence lines stay fixed
-- Comment lines reflow when =[code.<lang>]= is set
+- Snapper treats =[source]= and =[source,lang]= listings, literals, and three-backtick fences (with an optional language tag) as code blocks.
+- Delimiter lines remain untouched, while comments inside the block reflow according to =[code.<lang>]=.
 
 *** Prose regions (reflowed)
 :PROPERTIES:
@@ -466,33 +457,29 @@ A heading alone stays plaintext.
 Everything is prose.
 Blank lines are preserved as paragraph separators.
 
-** Sentence Detection
+** Sentence detection
 :PROPERTIES:
 :CUSTOM_ID: sentence-detection
 :END:
 
-~snapper~ uses Unicode UAX #29 sentence boundary detection as a baseline (or optional =--neural= / nnsplit), then applies the same post-pipeline: abbreviation merges, then delimiter-span rejoin so dialogue and balanced =()[]{}= spans are not fractured.
+~snapper~ uses Unicode Standard Annex #29 sentence boundary detection as a baseline (or optional =--neural= / nnsplit), then applies the same post-pipeline: abbreviation merges, then delimiter-span rejoin so dialogue and balanced =()[]{}= spans are not fractured.
 
 *** Delimiter-span policy (residual cases)
 :PROPERTIES:
 :CUSTOM_ID: delimiter-span-policy
 :END:
-- Balanced ASCII/curly/guillemet quotes, LaTeX double-backtick quotes, and =()[]{}= must not gain a semantic line break mid-span (see =tests/sentence_delim_props.rs=).
-- Unclosed ="= (or open =‘= without =’=) glues the rest of the paragraph; snapper does not invent closers.
-- Nested semantic ASCII quotes (=say "hi" now= with an inner pair) remain toggle-ambiguous; prefer typographic quotes or escapes in source.
-- Apostrophes in contractions (=don't=, =it's=) are not treated as dialogue openers.
+- Balanced straight, curly, or guillemet quotes, LaTeX double-backtick quotes, and =()[]{}= spans stay unbroken across semantic line breaks (see =tests/sentence_delim_props.rs=).
+- Unclosed ="= (or open =‘= without =’=) glues the rest of the paragraph; snapper leaves missing closers unadded.
+- Nested straight quotes (=say "hi" now= with an inner pair) remain toggle-ambiguous; prefer typographic quotes or escapes in source.
+- Apostrophes in contractions (=don't=, =it's=) stay contractions rather than opening dialogue.
 - After d, o, or l, a quote stays an apostrophe when another quote follows within 8192 bytes.
-  A run of whitespace counts as one byte.
-  A wrap does not move that limit.
-  A window that ends on an apostrophe stays open.
-  An apostrophe in the last 21 bytes of the window stays open.
+  A run of whitespace counts as one byte, and line wrapping preserves that limit.
+  A window that ends on an apostrophe stays open, as does an apostrophe in the last 21 bytes of the window.
   The quote closes when no other quote follows and the window reaches the end of the text.
-  A window that the limit cut keeps the apostrophe.
-  A blank line does not end that window.
-  A contraction closes only when no later quote sits in the window.
-  Examples are don't and it's.
-  A bare n't closes when the current sentence has no closer.
-- Markdown fences (three backticks) are not treated as LaTeX double-backtick openers.
+  A window truncated by the limit keeps the apostrophe, and blank lines continue the window without closing it.
+  A contraction closes only when no later quote sits in the window, as in =don't= and =it's=.
+  A bare =n't= closes when the current sentence has no closer.
+- Markdown fences (three backticks) stay fenced code rather than opening LaTeX double-backtick quotes.
 - =--neural= runs the same abbreviation + span post-pipeline after the model proposes cuts (English papers can still prefer the rules path for fully offline, deterministic CI).
 
 ~snapper~ merges false splits caused by known abbreviations:
@@ -519,19 +506,18 @@ e.g., i.e., et al., cf., etc., viz., ibid., ca., approx.
 :PROPERTIES:
 :CUSTOM_ID: abbr-initials
 :END:
-A., B., C., ...
-Z.
+A. through Z.
 
 *** Date and time
 :PROPERTIES:
 :CUSTOM_ID: abbr-datetime
 :END:
-Jan., Feb., ..., Dec., Mon., Tue., ..., Sun., a.m., p.m.
+Jan. through Dec., Mon. through Sun., a.m., p.m.
 
 *** Quoted and parenthesized punctuation
 :PROPERTIES:
 :CUSTOM_ID: quoted-punct
 :END:
-Sentence punctuation inside quotes or parentheses does not trigger a false split when the next word starts lowercase.
-For example, =He said "wow!" and left.= stays on one line because ="!"= followed by lowercase =and= signals a continuation, not a new sentence.
+Sentence punctuation inside quotes or parentheses avoids splitting when the next word starts lowercase.
+For example, =He said "wow!" and left.= stays on one line since ="!"= followed by lowercase =and= continues the same sentence.
 Patterns handled: =!"=, =?"=, =."=, =!)=, =?)=, =.)=, and similar combinations with single quotes or brackets.

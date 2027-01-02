@@ -1,4 +1,4 @@
-#+title: Abbreviation Handling
+#+title: Abbreviation handling
 #+options: num:nil toc:nil
 
 * How abbreviation detection works
@@ -6,8 +6,8 @@
 :CUSTOM_ID: how-it-works
 :END:
 
-Snapper uses Unicode UAX #29 sentence boundary detection as a baseline.
-UAX #29 sometimes splits at periods that belong to abbreviations rather than sentence endings.
+Snapper uses Unicode Standard Annex #29 sentence boundary detection as a baseline.
+That baseline sometimes splits at periods that belong to abbreviations rather than sentence endings.
 Snapper post-processes the split results, merging segments where the break occurred at a known abbreviation.
 
 Select a language with =--lang= to use the appropriate abbreviation set:
@@ -20,7 +20,7 @@ snapper --lang fr article.md   # French abbreviations
 Available languages: =en= (default), =de=, =fr=, =is=, =pl=.
 Set in config: =lang = "de"= in =.snapperrc.toml=.
 
-* Built-in abbreviations (English, default)
+* English built-in abbreviations (default)
 :PROPERTIES:
 :CUSTOM_ID: english
 :END:
@@ -72,13 +72,15 @@ A. through Z. (for names like J. K. Rowling).
 :CUSTOM_ID: journals
 :END:
 
-Reference lists print journal titles in ISO 4 form, as a run of abbreviated words (=J. Chem. Phys.=, =SIAM J. Sci. Comput.=, =ACM Trans. Math. Softw.=).
-ISO 4 abbreviates the same words whatever the language, so this list applies under every =--lang=:
+Reference lists print journal titles in International Organization for Standardization (ISO) 4 form, as a run of abbreviated words (=J. Chem. Phys.=, =SIAM J. Sci. Comput.=, =ACM Trans. Math. Softw.=).
+ISO 4 abbreviates the same words whatever the language, so this journal list applies under every =--lang=:
 
+#+begin_example
 Acad., Adv., Am., Anal., Angew., Annu., Appl., Arch., Astron., Astrophys., Biochem., Biol., Biophys., Bull., Catal., Chem., Chim., Clin., Comb., Commun., Comp., Comput., Crystallogr., Curr., Electrochem., Electron., Eng., Environ., Eur., Exp., Geophys., Ind., Inf., Inorg., Instrum., Int., Jpn., Lett., Lond., Macromol., Mater., Math., Mech., Med., Microsc., Mol., Nanotechnol., Natl., Nucl., Numer., Opt., Optim., Philos., Photochem., Phys., Polym., Proc., Psychol., Rep., Res., Sci., Ser., Simul., Soc., Softw., Spectrosc., Stat., Struct., Surf., Syst., Technol., Theor., Thermodyn.
+#+end_example
 
-Words that also end ordinary sentences (=Front.=, =Org.=, =Ann.=) are left out.
-A run still holds across them: a capitalised word and its period stay joined to the next piece when that piece opens with a listed journal word, so =Front. Chem. 8= and =J. Org. Chem.= stay on one line.
+Journal words that also end ordinary sentences (=Front.=, =Org.=, =Ann.=) are left out.
+A run still stays joined across them: a capitalised word and its period stay joined to the next piece when that piece opens with a listed journal word, so =Front. Chem. 8= and =J. Org. Chem.= stay on one line.
 A title or a figure reference after the period still opens a sentence, so =We used Python. Fig. 3 shows= splits.
 Add a missing journal word with =extra_abbreviations=.
 
@@ -89,7 +91,7 @@ Add a missing journal word with =extra_abbreviations=.
 
 Hr., Fr., Dr., Prof., Abb., Bd., Hrsg., Kap., Nr., S., Verl., Aufl., Jg., Anm., Anh., Beil., Tab., Gl., Abschn., Bsp., Str., Pl., bzw., ca., etc., evtl., ggf., vgl., usw.
 
-Multi-word: z.B., d.h., u.a., o.g., s.o., u.U.
+German multi-word: z.B., d.h., u.a., o.g., s.o., u.U.
 
 * French abbreviations (=--lang fr=)
 :PROPERTIES:
@@ -98,7 +100,7 @@ Multi-word: z.B., d.h., u.a., o.g., s.o., u.U.
 
 M., Mme., Mlle., Dr., Prof., Me., fig., eq., chap., vol., p., pp., ed., trad., n., t., av., apr., env., cf., etc.
 
-Multi-word: c.-a-d., p.ex.
+French multi-word: c.-a-d., p.ex.
 
 * Icelandic abbreviations (=--lang is=)
 :PROPERTIES:
@@ -107,7 +109,7 @@ Multi-word: c.-a-d., p.ex.
 
 Hr., Fr., Dr., sbr., frk., sk., nr.
 
-Multi-word: m.a., o.fl.
+Icelandic multi-word: m.a., o.fl.
 
 * Polish abbreviations (=--lang pl=)
 :PROPERTIES:
@@ -116,7 +118,7 @@ Multi-word: m.a., o.fl.
 
 dr., mgr., prof., doc., rys., tab., wyd., red., t., s., nr., poz., zob., por., ul., al., pl., os.
 
-Multi-word: m.in., t.j., j.w., t.zw., b.r.
+Polish multi-word: m.in., t.j., j.w., t.zw., b.r.
 
 * Adding project-specific abbreviations
 :PROPERTIES:
@@ -142,7 +144,7 @@ Periods inside inline tokens never trigger sentence breaks, regardless of abbrev
 - Org macros: ={{{cite(Smith. 2020)}}}=, ={{{title}}}=
 - Org radio / angle targets: =<<<the Fourier. transform>>>=, =<<sec. intro>>=
 - Org inline footnotes: =[fn:: the Fourier. transform]=, =[fn:note: the Fourier. transform]=
-- RST substitution references: =|fig. 1|=, =|version|=, =|name|_=, =|name|__=
+- reStructuredText substitution references: =|fig. 1|=, =|version|=, =|name|_=, =|name|__=
 - LaTeX math: =$x = 3.14$=, =\( x = 1. \)=, =\(\alpha. \beta\)=
 - LaTeX commands: =\cite{smith.2024}=, =\sqrt[2]{a. b}=
 - Markdown links: =[Example Inc.](url)=, =[the Fourier. transform][wiki]=

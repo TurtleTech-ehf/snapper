@@ -57,8 +57,8 @@ nix build github:TurtleTech-ehf/snapper
 #+end_src
 
 The crate is =snapper-fmt= on all registries.
-Each install ships two CLI names for the same program: =snapper= and =snapper-fmt=.
-If [[https://github.com/openSUSE/snapper][openSUSE snapper]] (Btrfs/LVM snapshots) already owns =/usr/bin/snapper=, call this formatter as =snapper-fmt=.
+Each install provides two CLI names for the same program: =snapper= and =snapper-fmt=.
+If [[https://github.com/openSUSE/snapper][openSUSE snapper]] (Btrfs and Logical Volume Manager (LVM) snapshots) already owns =/usr/bin/snapper=, call this formatter as =snapper-fmt=.
 
 ** Basic usage
 :PROPERTIES:
@@ -89,7 +89,7 @@ The CLI uses the native line parsers unless =--use-pandoc= is set or =.snapperrc
 Markdown on that path is read and written as =gfm=.
 A render mismatch leaves the input unchanged and warns on stderr.
 A list item or blockquote at the end of the file still splits when the final newline is missing.
-Editors, wasm, and LSP stay native.
+Editors, wasm, and the Language Server Protocol (LSP) server stay native.
 
 ** What it does
 :PROPERTIES:
@@ -121,13 +121,13 @@ Source blocks are code regions: fences stay fixed and configured language commen
 
 ~snapper~ auto-detects the format from the file extension:
 
-- =.org= -- Org-mode
-- =.tex=, =.latex= -- LaTeX
-- =.md=, =.markdown= -- Markdown
-- =.rst=, =.rest= -- reStructuredText
-- =.typ=, =.typst= -- Typst
-- =.adoc=, =.asciidoc= -- AsciiDoc
-- =.txt= -- plaintext
+- =.org=: Org-mode
+- =.tex=, =.latex=: LaTeX
+- =.md=, =.markdown=: Markdown
+- =.rst=, =.rest=: reStructuredText
+- =.typ=, =.typst=: Typst
+- =.adoc=, =.asciidoc=: AsciiDoc
+- =.txt=: plaintext
 
 Unknown extensions (=.rs=, =.py=, no extension) are refused unless =--format= is explicit.
 
@@ -163,7 +163,7 @@ Auto-reformat files on save:
 snapper watch '*.org' 'sections/*.tex'
 #+end_src
 
-Monitors files and runs =--in-place= on change (200ms debounce).
+Monitors files and runs =--in-place= on change (200 ms debounce).
 Press Ctrl+C to stop.
 
 ** Project setup
@@ -180,12 +180,12 @@ snapper init
 Detects which formats exist and generates =.snapperrc.toml=, =.gitattributes=, pre-commit config, and Apheleia snippets.
 Use =--dry-run= to preview.
 
-** MCP server (AI assistants)
+** Server for AI assistants (=mcp=)
 :PROPERTIES:
 :CUSTOM_ID: mcp
 :END:
 
-Published =snapper= / =snapper-fmt= binaries include the MCP server.
+Published =snapper= / =snapper-fmt= binaries include the Model Context Protocol (MCP) server.
 Configure an MCP client to run the stdio command:
 
 #+begin_src bash
@@ -225,7 +225,7 @@ Exits with code 1 if any file would change:
 snapper --check paper.org
 #+end_src
 
-For GitHub Code Scanning, use SARIF output:
+For GitHub Code Scanning, use Static Analysis Results Interchange Format (SARIF) output:
 
 #+begin_src bash
 snapper --check --output-format sarif paper.org > snapper.sarif
@@ -255,13 +255,13 @@ Requires a Rust toolchain so pre-commit can build the hook from this repo.
 :CUSTOM_ID: editor-integration
 :END:
 
-*** VS Code
+*** Extension for =VS Code=
 :PROPERTIES:
 :CUSTOM_ID: quickstart-vscode
 :END:
 
 Install [[https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper][TurtleTech.snapper]] from the Marketplace.
-Provides format-on-save, range formatting, diagnostics, and code actions out of the box.
+Provides format-on-save, range formatting, diagnostics, and code actions immediately after install.
 
 *** Android
 :PROPERTIES:
@@ -282,7 +282,7 @@ See the [[https://github.com/TurtleTech-ehf/snapper/tree/main/editors/nvim][snap
 autocmd FileType org setlocal formatprg=snapper\ --native\ --format\ org
 #+end_src
 
-*** Emacs (Apheleia)
+*** Emacs with =apheleia=
 :PROPERTIES:
 :CUSTOM_ID: emacs
 :END:

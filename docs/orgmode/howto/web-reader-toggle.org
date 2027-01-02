@@ -1,4 +1,4 @@
-#+title: Web Reader Toggle (sembr.js)
+#+title: Web reader toggle (=sembr.js=)
 #+options: num:nil toc:nil
 
 * Overview
@@ -33,7 +33,8 @@ Load the canonical script from =snapper.turtletech.us= (served with =Access-Cont
 <script defer src="https://snapper.turtletech.us/sembr.js"></script>
 #+end_src
 
-For a bundled site, install the versioned package and import it in the browser once the page has mounted.
+For a bundled site, install the versioned package from npm.
+Import it in the browser entry point once the page has mounted.
 
 #+begin_src bash
 npm install @turtletech/sembr
@@ -66,7 +67,7 @@ When the script initializes, it binds click delegation to every =.sembr-toggle= 
 :CUSTOM_ID: web-reader-toggle-community
 :END:
 
-1. Open a page with several sentences in a paragraph.
+1. Open a page with multiple sentences in a paragraph.
 2. Tab to the footer button and press Space.
    The text should switch between flowing prose and one sentence per line.
 3. Reload the page.
@@ -75,10 +76,10 @@ When the script initializes, it binds click delegation to every =.sembr-toggle= 
 
 The [[https://snapper.turtletech.us/community/#badge][Read with Snapper badge]] is optional.
 Choose HTML for a footer or Markdown for a README, then copy the snippet.
-The image links to the community page and works without JavaScript.
+The image links to the Snapper directory page and works without JavaScript.
 The button controls the text.
 
-Check the [[https://snapper.turtletech.us/community/sites/][directory]] for your domain.
+After checking the button and badge, check the [[https://snapper.turtletech.us/community/sites/][directory]] for your domain.
 With the site owner's permission, use the [[https://snapper.turtletech.us/community/#join][submission template]] to add a site, correct its entry or request removal.
 Include a public page where a reviewer can try the switch.
 
@@ -91,7 +92,8 @@ Include a public page where a reviewer can try the switch.
 
 1. *Pre-snapped prose* :: When a static site generator preserves the newlines written by =snapper= inside =<p>= elements (every non-final line ends in sentence punctuation), the script marks the paragraph with =data-snapper-preline="1"= and lets CSS apply =white-space: pre-line= when =data-sembr="on"= is set on =<html>=.
 The reader checks for additional sentence boundaries within each line.
-2. *Collapsed HTML prose* :: When HTML generators wrap or collapse newlines, activating semantic line breaks lazily walks text nodes inside prose =<p>= elements (=main=, =article=, =section=, =.post-content=, =.content=, =.yue=) and replaces sentence-separating spaces with:
+2. *Collapsed HTML prose* :: When HTML generators wrap or collapse newlines, activating semantic line breaks lazily walks text nodes inside prose =<p>= elements (=main=, =article=, =section=, =.post-content=, =.content=, =.yue=).
+The walker replaces sentence-separating spaces with:
 
 #+begin_src html
 <span class="snapper-br" aria-hidden="true"><span> </span></span>
@@ -125,7 +127,7 @@ Inline links (=<a>=), emphasis (=<em>=, =<strong>=), inline code (=<code>=), and
 - Text that the page updates later, for example after a language switch, replaces its old sentences and is split again.
   The page's own text node stays in front of the sentences, emptied, so scripts can go on writing to it, moving it or removing it.
 - Browser translators work on the split sentences.
-- The injected stylesheet resets bare =button= layout properties (=display: inline=, =width: auto=, =padding: 0 2px=, =border-radius: 0=, =background: transparent=) on =button.sembr-toggle= so CSS frameworks that style bare =button= elements (such as Pico CSS) do not turn the inline toggle into a block button.
+- The injected stylesheet resets bare =button= layout properties (=display: inline=, =width: auto=, =padding: 0 2px=, =border-radius: 0=, =background: transparent=) on =button.sembr-toggle= so CSS frameworks that style bare =button= elements (such as Pico CSS) keep the inline toggle inline instead of turning it into a block button.
 
 * Framework recipes
 :PROPERTIES:
@@ -144,9 +146,9 @@ Create =layouts/partials/snapper-sembr.html=:
 #+end_src
 
 Include it from your head partial (=extend-head.html= or =head.html=) and add the toggle button to your footer partial.
-To serve =sembr.js= from your own origin instead (for strict =script-src 'self'= CSPs), copy =sembr.js= into =static/js/sembr.js= and load =<script defer src="/js/sembr.js"></script>=.
+To serve =sembr.js= from your own origin instead (for strict =script-src 'self'= Content Security Policy (CSP) setups), copy =sembr.js= into =static/js/sembr.js= and load =<script defer src="/js/sembr.js"></script>=.
 
-You can also format your Org or Markdown sources with =snapper= before running =hugo=:
+Format your Org or Markdown sources with =snapper= before running =hugo=:
 
 #+begin_src bash
 snapper -i --lowercase-starts content-org/*.org
@@ -202,9 +204,9 @@ Sites that disallow ='unsafe-inline'= in =style-src= or third-party origins in =
 :global([data-sembr="on"] .snapper-br > span) { display: none; }
 #+end_src
 
-This requires zero runtime =<style>= injection and zero extra CSP origins.
+That static setup requires zero runtime =<style>= injection and zero extra CSP origins.
 
-* Content Security Policy
+* Content security policy
 :PROPERTIES:
 :CUSTOM_ID: web-reader-toggle-csp
 :END:

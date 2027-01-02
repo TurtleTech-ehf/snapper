@@ -1,4 +1,4 @@
-# @turtletech/sembr
+# Browser reader package (@turtletech/sembr)
 
 Give readers a switch between flowing paragraphs and one sentence per line.
 The browser handles the text locally. The reader works without runtime dependencies.

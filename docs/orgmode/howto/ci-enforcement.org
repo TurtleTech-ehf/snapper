@@ -1,7 +1,7 @@
-#+title: CI Enforcement
+#+title: CI enforcement
 #+options: num:nil toc:nil
 
-* GitHub Action (recommended)
+* Composite action (recommended)
 :PROPERTIES:
 :CUSTOM_ID: github-action
 :END:
@@ -17,7 +17,7 @@ Add to your workflow:
 
 This installs snapper and runs =--check= on the specified files.
 
-For GitHub Code Scanning integration (SARIF annotations on PRs):
+For GitHub Code Scanning integration (Static Analysis Results Interchange Format (SARIF) annotations on pull requests):
 
 #+begin_src yaml
 - uses: TurtleTech-ehf/snapper@v0.15.0
@@ -45,7 +45,7 @@ This runs =snapper --in-place= on changed files matching =.org=, =.tex=/=.latex=
 Other =.txt= files are still formatted.
 Requires a Rust toolchain to build the hook from this repo.
 
-* Manual GitHub Actions
+* Manual workflow setup
 :PROPERTIES:
 :CUSTOM_ID: manual-github-actions
 :END:
@@ -78,7 +78,7 @@ For structured output:
 
 Use =--changed= when a repository already contains paragraphs that are not one sentence per line.
 The check then reports only paragraphs that contain a line added or modified since the base ref.
-That base is the merge base of the ref and HEAD.
+That base is the merge base of the ref and =HEAD=.
 
 #+begin_src yaml
 - name: Check new prose

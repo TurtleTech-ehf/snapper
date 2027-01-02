@@ -1,7 +1,7 @@
-#+title: Editor Integration
+#+title: Editor integration
 #+options: num:nil toc:nil
 
-* Emacs (Apheleia)
+* Emacs with =apheleia=
 :PROPERTIES:
 :CUSTOM_ID: emacs-apheleia
 :END:
@@ -26,7 +26,7 @@
 =--format= does not auto-detect from the buffer name.
 Each mode must pass the matching format token (=org=, =latex=, =markdown=, =rst=, =typst=, =asciidoc=, =plaintext=).
 
-* Vim / Neovim
+* Neovim and vim
 :PROPERTIES:
 :CUSTOM_ID: vim-neovim
 :END:
@@ -63,7 +63,7 @@ require("conform").setup({
 })
 #+end_src
 
-* VS Code extension (recommended)
+* Extension for =VS Code= (recommended)
 :PROPERTIES:
 :CUSTOM_ID: editor-integration-vscode
 :END:
@@ -71,7 +71,7 @@ require("conform").setup({
 Install [[https://marketplace.visualstudio.com/items?itemName=TurtleTech.snapper][TurtleTech.snapper]] from the VS Code Marketplace.
 
 The extension provides:
-- Format-on-save via the built-in LSP server
+- Format-on-save via the built-in Language Server Protocol (LSP) server
 - Range formatting (format just the selected text)
 - Diagnostics (flags lines with multiple sentences)
 - Code actions (quick fixes to split multi-sentence lines)
@@ -100,7 +100,7 @@ To use a custom binary path:
 The extension also works with VSCodium and code-oss (Arch Linux).
 Download the =.vsix= from [[https://github.com/TurtleTech-ehf/snapper/releases][GitHub Releases]] and install manually if the Marketplace is unavailable.
 
-** Manual VS Code setup (without extension)
+** Manual setup for =VS Code= (without extension)
 :PROPERTIES:
 :CUSTOM_ID: vscode-manual
 :END:
@@ -120,23 +120,23 @@ Use the "Run on Save" extension with a custom command:
 }
 #+end_src
 
-* LSP (any editor with LSP support)
+* Generic LSP setup
 :PROPERTIES:
 :CUSTOM_ID: lsp
 :END:
 
-Snapper ships a Language Server Protocol implementation.
+Snapper includes a Language Server Protocol implementation.
 Start it with:
 
 #+begin_src bash
 snapper lsp
 #+end_src
 
-This provides document formatting, range formatting, and diagnostics (flags lines with multiple sentences) over the standard LSP protocol on stdin/stdout.
+This server provides document formatting, range formatting, and diagnostics (flags lines with multiple sentences) over the standard LSP protocol on stdin/stdout.
 
 The formatting edit covers the whole document, including a final newline, and matches the command-line formatter byte for byte.
 A file that ends in one newline still ends in one newline.
-Formatting again does not append another trailing newline.
+Formatting again keeps that single trailing newline.
 
 ** Neovim (snapper.nvim plugin)
 :PROPERTIES:
@@ -170,7 +170,7 @@ vim.api.nvim_create_autocmd("FileType", {
              '((org-mode latex-mode markdown-mode) "snapper" "lsp"))
 #+end_src
 
-** VS Code
+** Generic client for =VS Code=
 :PROPERTIES:
 :CUSTOM_ID: lsp-vscode
 :END:
@@ -213,25 +213,25 @@ args = ["lsp"]
 
 Development preview; not listed in Community Plugins.
 
-The plugin uses a WebAssembly build of snapper -- no binary installation needed.
+The plugin uses a WebAssembly build of snapper, with no binary installation needed.
 
 Commands:
-- "Format entire note" -- formats the active note
-- "Format selection" -- formats the selected text
+- "Format entire note": formats the active note
+- "Format selection": formats the selected text
 
 Settings: format-on-save, max line width, language, extra abbreviations.
 Format auto-detects from the note's file extension.
 
-The repository does not publish an installable Obsidian artifact.
+GitHub releases omit a prebuilt Obsidian artifact.
 Development builds use the source in =editors/obsidian= and the build sequence in =.github/workflows/wasm.yml=.
 
-* Microsoft Word
+* Word add-in
 :PROPERTIES:
 :CUSTOM_ID: editor-integration-word
 :END:
 
 The snapper Word add-in provides a task pane for formatting documents with semantic line breaks.
-It uses a WebAssembly build -- no binary installation needed.
+It uses a WebAssembly build, with no binary installation needed.
 
 ** Availability
 :PROPERTIES:
@@ -249,9 +249,9 @@ Build the WASM wrapper and Word add-in using the source under =packages/snapper-
 The =.github/workflows/wasm.yml= build sequence is the executable reference.
 Sideload =editors/word/manifest.xml= after starting the local development server described in =editors/word/README.md=.
 
-The task pane provides:
-- "Format Document" -- formats all paragraphs
-- "Format Selection" -- formats the selected text
+From that local server, the task pane provides:
+- "Format Document": formats all paragraphs
+- "Format Selection": formats the selected text
 - Settings for max width, language, and extra abbreviations
 
 * Android

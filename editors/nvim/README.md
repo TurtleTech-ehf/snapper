@@ -1,10 +1,10 @@
-# snapper.nvim
+# Neovim plugin for snapper
 
-Neovim plugin for [snapper](https://github.com/TurtleTech-ehf/snapper) - the semantic line break formatter.
+Neovim plugin for [snapper](https://github.com/TurtleTech-ehf/snapper), the semantic line break formatter.
 
 ## Features
 
-- Full LSP integration (formatting, diagnostics, code actions)
+- Full Language Server Protocol (LSP) integration (formatting, diagnostics, code actions)
 - Format-on-save support
 - Range formatting
 - conform.nvim integration
@@ -18,7 +18,7 @@ Neovim plugin for [snapper](https://github.com/TurtleTech-ehf/snapper) - the sem
 
 ## Installation
 
-### lazy.nvim
+### Install with lazy.nvim
 
 ```lua
 {
@@ -38,13 +38,13 @@ Neovim plugin for [snapper](https://github.com/TurtleTech-ehf/snapper) - the sem
 }
 ```
 
-### rocks.nvim
+### Install with rocks.nvim
 
 ```vim
 :Rocks install snapper.nvim
 ```
 
-### vim-plug
+### Install with vim-plug
 
 ```vim
 Plug 'TurtleTech-ehf/snapper', { 'rtp': 'editors/nvim' }
@@ -96,10 +96,9 @@ require("conform").setup({
 })
 ```
 
-### Manual LSP (no nvim-lspconfig snapper config)
+### Manual LSP setup
 
-nvim-lspconfig does not ship a `snapper` server.
-Start it with `vim.lsp.start`:
+Configure the `snapper` server directly with `vim.lsp.start` instead of `nvim-lspconfig`:
 
 ```lua
 vim.api.nvim_create_autocmd("FileType", {
@@ -114,10 +113,10 @@ vim.api.nvim_create_autocmd("FileType", {
 })
 ```
 
-## Vim Compatibility
+## Vim compatibility
 
 For Vim 8+ or older Neovim installations, the plugin also supports traditional Vim formatting via `formatprg` and `formatexpr`.
 
 ## License
 
-MIT
+Massachusetts Institute of Technology (MIT) License
