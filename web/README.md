@@ -128,9 +128,9 @@ The page catches an error raised while formatting.
 It shows that error in the status line.
 The script does not redact a message.
 It sends the first 160 characters of an uncaught one as written.
-Antics sends nothing when `navigator.globalPrivacyControl` is true.
-A page that sets `window.__anticsOptOut` to true also sends nothing.
-Both switches cover every send, error reports included.
+Antics keeps counting when a browser sets `navigator.globalPrivacyControl` or `navigator.doNotTrack`.
+Visitors switch analytics off in the footer, and a page can set `window.__anticsOptOut` to true.
+Both switches stop every send, error reports included.
 `script-src` includes `'wasm-unsafe-eval'` because Chromium will not compile WebAssembly under a policy that lacks it.
 That keyword does not allow `eval` of JavaScript. The page uses no inline script, and styles live in `app.css`.
 
