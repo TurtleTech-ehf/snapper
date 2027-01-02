@@ -101,6 +101,17 @@ jobs:
         working-directory: site-svelte
         run: npm run test:site
 
+      # The folder that the checks above read, for the host that serves it.
+      - name: Keep the assembled site
+        if: steps.ui.outputs.available == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: site
+          path: dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build docs only
         if: steps.ui.outputs.available != 'true'
         run: |
