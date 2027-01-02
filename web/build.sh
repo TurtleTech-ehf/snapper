@@ -308,22 +308,6 @@ PY
   done
 } > "$dist/_headers"
 
-cat > "$dist/_routes.json" <<'EOF'
-{
-  "version": 1,
-  "include": [
-    "/",
-    "/index.html",
-    "/.well-known/*"
-  ],
-  "exclude": [
-    "/.well-known/agent-skills/*",
-    "/.well-known/api-catalog",
-    "/.well-known/security.txt"
-  ]
-}
-EOF
-
 cat > "$dist/nginx.conf.snippet" <<EOF
 # Point root at the directory that contains index.html.
 add_header Content-Security-Policy "${csp}; frame-ancestors 'none'" always;
