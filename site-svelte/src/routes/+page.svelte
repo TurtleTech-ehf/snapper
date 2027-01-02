@@ -41,7 +41,6 @@
 
   // Falls back to English for keys a translation has not caught up on.
   const tr = (key: string) => t[key] || I18N.en[key] || '';
-  const heroTitle = $derived((t.hero_title || I18N.en.hero_title).replace(/<\/?accent>/g, ''));
 
   const integrations = [
     { name: 'Browser', key: 'int_web', href: 'https://app.snapper.turtletech.us/' },
@@ -95,7 +94,7 @@
 </script>
 
 <svelte:head>
-  <title>snapper | Semantic line breaks for academic writing</title>
+  <title>{tr('page_title')}</title>
   <meta name="description" content="Format-aware semantic line break formatter for Org-mode, LaTeX, Markdown, RST, Typst, AsciiDoc, and plaintext. Clean git diffs for collaborative writing.">
   <meta name="keywords" content="semantic line breaks, formatter, LaTeX, Org-mode, Markdown, git diff, academic writing, sentence splitting, pre-commit">
   <link rel="canonical" href="https://snapper.turtletech.us/">
@@ -107,7 +106,7 @@
 </svelte:head>
 
 <NoiseTexture />
-<a class="skip" href="#content">Skip to content</a>
+<a class="skip" href="#content">{tr('skip')}</a>
 <SiteNav current="home" {lang} onlanguage={(l) => (lang = l)} />
 
 <main id="content" tabindex="-1">
@@ -115,8 +114,7 @@
 <HeroSection
   logoSrc="/snapper_logo.webp"
   logoAlt="Snapper, a green turtle"
-  title={heroTitle}
-  accentWord="diff-friendly"
+  title={tr('hero_title')}
   tagline={t.hero_tagline}
   primaryCta={{ text: t.cta_github, href: 'https://github.com/TurtleTech-ehf/snapper', icon: githubIcon }}
   secondaryCta={{ text: t.cta_docs, href: '/docs/', icon: docsIcon, reload: true }}

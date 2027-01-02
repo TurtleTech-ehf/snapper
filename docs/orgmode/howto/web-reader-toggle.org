@@ -212,6 +212,7 @@ This requires zero runtime =<style>= injection and zero extra CSP origins.
 If your site sets a =Content-Security-Policy= header and loads the hosted script:
 
 - Add =https://snapper.turtletech.us= to =script-src=.
+- With =data-sembr-engine="wasm"=, also add =https://app.snapper.turtletech.us= to =script-src= and =connect-src=, and ='wasm-unsafe-eval'= to =script-src=.
 - Either allow ='unsafe-inline'= in =style-src= (for the injected =#snapper-sembr-style= sheet) or copy the =[data-sembr="on"]= CSS rules into your own stylesheet.
 
 If you self-host =sembr.js= under =/js/sembr.js= and include the CSS rules in your main stylesheet, =script-src 'self'; style-src 'self'= works with no external origins.
