@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## v0.16.0 - 2027-01-02
+
+Both `snapper.turtletech.us` and `app.snapper.turtletech.us` enforce hash-pinned script Content-Security-Policy without `'unsafe-inline'`, attach Subresource Integrity (`sha384-`) hashes to local scripts, serve self-hosted webfonts, and publish OpenPGP clearsigned `/.well-known/security.txt` documents plus `/llms-full.txt`.
+The browser app builds as static files without Cloudflare Pages Functions, upgrades the site toolchain to SvelteKit 3.7.0, Vite 8, and `@turtletech/ui` v0.20.1, restores Icelandic and Polish glyph coverage in web pages, and adds `uv` fallback handling when fetching webfonts.
+
+Co-linked Pandoc filter builds gate Linux linker flags on `!shared` and align roundtrip tests and clippy checks with Rust 1.100.
+
+- - -
 ## v0.15.0 - 2026-12-31
 
 Both `snapper.turtletech.us` and `app.snapper.turtletech.us` publish Agent Skills v0.2.0 metadata at `/.well-known/agent-skills/index.json` with SHA-256 digests for each `SKILL.md`.
