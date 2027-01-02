@@ -1464,10 +1464,30 @@ fn regions_of(json: &str) -> Result<Vec<Region>, String> {
     regions_from_pandoc_json(json)
 }
 
+fn strip_api_version(value: &mut Value) -> Option<Vec<u64>> {
+    let map = value.as_object_mut()?;
+    let ver = map.remove("pandoc-api-version")?;
+    ver.as_array()?.iter().map(Value::as_u64).collect()
+}
+
 fn roundtrip_json(original: &str) -> Result<(Value, Value), String> {
     let again = pandoc_json("markdown", &join_regions(&regions_of(original)?))?;
-    let left: Value = serde_json::from_str(original).map_err(|err| err.to_string())?;
-    let right: Value = serde_json::from_str(&again).map_err(|err| err.to_string())?;
+    let mut left: Value = serde_json::from_str(original).map_err(|err| err.to_string())?;
+    let mut right: Value = serde_json::from_str(&again).map_err(|err| err.to_string())?;
+    // Fixtures record the pandoc-types patch version active when they were
+    // generated (e.g. [1, 23, 1]), whereas newer pandoc releases emit a fourth
+    // patch component (e.g. [1, 23, 1, 1] or [1, 23, 1, 2]) for the same
+    // schema. Verify major.minor match and compare the document tree itself.
+    let left_ver = strip_api_version(&mut left);
+    let right_ver = strip_api_version(&mut right);
+    match (left_ver, right_ver) {
+        (Some(l), Some(r)) if l.len() >= 2 && r.len() >= 2 && l[..2] == r[..2] => {}
+        (l, r) => {
+            return Err(format!(
+                "incompatible pandoc-api-version: fixture {l:?} vs pandoc {r:?}"
+            ));
+        }
+    }
     Ok((left, right))
 }
 
