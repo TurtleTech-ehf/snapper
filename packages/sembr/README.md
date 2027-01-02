@@ -41,6 +41,8 @@ a section to leave its layout alone.
 For the web app's deterministic formatter, set `data-sembr-engine="wasm"`
 on the same element. This loads the formatter from
 `https://app.snapper.turtletech.us/` when the switch is on.
+A page with a content security policy needs that address in `script-src` and
+`connect-src`, and `'wasm-unsafe-eval'` in `script-src`.
 If the download or initialization fails, the JavaScript reader handles the page.
 See the [setup guide](https://snapper.turtletech.us/docs/howto/web-reader-toggle)
 for examples.
